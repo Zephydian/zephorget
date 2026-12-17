@@ -1,0 +1,35 @@
+import type { ChatMessage, ChatState } from '../chat/session.ts';
+import type { Profile } from '../core/fields.ts';
+import type { Settings } from '../core/store.ts';
+import type { Broker, Group, Review, Site, View } from '../web/view.ts';
+
+export type { Broker, ChatMessage, ChatState, Group, Profile, Review, Settings, Site, View };
+export interface ChatView { state: ChatState; messages: ChatMessage[] }
+
+/** The private link carries a token after the #. Keep it for this tab only and take it out of the address bar. */
+function readToken(): string {
+  const given = /^#([\w-]{40,})$/.exec(location.hash)?.[1];
+  if (given) {
+    sessionStorage.setItem('token', given);
+    history.replaceState(null, '', '/#/');
+  }
+  return sessionStorage.getItem('token') ?? '';
+}
+const token = readToken();
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly fields: Record<string, string>;
+  constructor(status: number, message: string, fields: Record<string, string> = {}) { super(message); this.status = status; this.fields = fields; }
+}
+
+export async function api<T = unknown>(path: string, body?: unknown): Promise<T> {
+  const response = await fetch(`/api/${path}`, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: { Authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }).catch(() => { throw new ApiError(0, 'Zephorget has stopped'); });
+  const data = await response.json() as { message?: string; fields?: Record<string, string> };
+  if (!response.ok) throw new ApiError(response.status, data.message ?? 'Something went wrong', data.fields);
+  return data as T;
+}
