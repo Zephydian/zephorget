@@ -6,7 +6,8 @@ export const daysFrom = (iso: string, now = new Date()) => Math.round((startOfDa
 
 export function date(iso: string): string {
   const d = new Date(iso);
-  return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', ...(d.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) });
+  const thisYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(thisYear ? { weekday: 'short' } : { year: 'numeric' }) });
 }
 export function day(iso: string): string {
   const n = daysFrom(iso);
