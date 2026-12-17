@@ -1,9 +1,9 @@
-import type { ChatMessage, ChatState } from '../chat/session.ts';
+import type { ChatMessage, ChatState, ChatTask } from '../chat/session.ts';
 import type { Profile } from '../core/fields.ts';
 import type { Settings } from '../core/store.ts';
 import type { Broker, Group, Review, Site, View } from '../web/view.ts';
 
-export type { Broker, ChatMessage, ChatState, Group, Profile, Review, Settings, Site, View };
+export type { Broker, ChatMessage, ChatState, ChatTask, Group, Profile, Review, Settings, Site, View };
 export interface ChatView { state: ChatState; messages: ChatMessage[] }
 
 /** The private link carries a token after the #. Keep it for this tab only and take it out of the address bar. */

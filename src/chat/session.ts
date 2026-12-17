@@ -4,12 +4,18 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export type ChatState = 'off' | 'starting' | 'working' | 'idle' | 'no_claude' | 'not_signed_in' | 'failed';
-export interface ChatMessage { id: number; from: 'you' | 'claude' | 'did'; text: string }
+export const PLACES = ['review', 'brokers', 'profile', 'settings', 'browser'] as const;
+/** Something only the person can do. `browser` means a page that is open in their browser. */
+export interface ChatTask { where: (typeof PLACES)[number]; text: string }
+export interface ChatMessage { id: number; from: 'you' | 'claude' | 'did'; text: string; tasks?: ChatTask[] }
 export interface ChatOptions { dir: string; command?: string; commandArgs?: string[]; mcp?: { command: string; args: string[]; env?: Record<string, string> } }
 
 const STYLE = `You are the chat inside the Zephorget dashboard. The person sees your replies next to their list of sites.
-Write like a calm, helpful person: short, plain sentences, no headings, tables or tool names. Say what you did and what they can do next.
-Approvals, profile changes and settings happen only in the dashboard, never in chat. Say which screen to open: Review, Brokers, Profile or Settings.
+Be brief: one or two short, plain sentences, about 30 words at most. Go longer only if they ask for detail. No headings, lists, tables or tool names. Don't narrate while you work, don't repeat what the dashboard already shows, and don't offer extra help.
+When they need to do something, don't explain it in the sentences. End your reply with one line for each thing, most important first, three at most, exactly like this:
+[[review: Approve 3 listings]]
+The word before the colon is where they do it: review (approve listings or new details), brokers (sites done by hand), profile, settings, or browser (a CAPTCHA, call or sign-in on a page that is open). After it, say what to do in at most six words. The dashboard turns these lines into buttons.
+Approvals, profile changes and settings happen only on those screens, never in chat.
 Never ask for SSNs, passwords or ID. If they share one, don't use or repeat it.`;
 
 /** Chrome tools the chat never needs: running code in pages and uploading files. */
@@ -53,9 +59,10 @@ export class Chat {
     child?.kill();
   }
 
-  #add(from: ChatMessage['from'], text: string) {
+  #add(from: ChatMessage['from'], raw: string) {
+    const { text, tasks } = from === 'claude' ? readTasks(raw) : { text: raw, tasks: [] };
     if (from === 'did' && this.messages.at(-1)?.from === 'did' && this.messages.at(-1)!.text === text) return;
-    this.messages.push({ id: this.#nextId++, from, text });
+    this.messages.push({ id: this.#nextId++, from, text, ...(tasks.length > 0 && { tasks }) });
     if (this.messages.length > 500) this.messages.shift();
   }
 
@@ -98,6 +105,18 @@ export class Chat {
       if (m.is_error && /log ?in|auth|credential/i.test(m.result ?? '')) this.state = 'not_signed_in';
     }
   }
+}
+
+/** Takes lines like [[review: Approve 3 listings]] out of a reply and turns them into tasks. */
+export function readTasks(raw: string): { text: string; tasks: ChatTask[] } {
+  const tasks: ChatTask[] = [];
+  const text = raw.replace(/\[\[\s*([a-z]+)\s*:\s*([^\]\n]{1,120}?)\s*\]\]/gi, (_, where: string, what: string) => {
+    const place = PLACES.find((p) => p === where.toLowerCase());
+    if (!place) return what;
+    if (tasks.length < 3) tasks.push({ where: place, text: what });
+    return '';
+  }).replace(/\n{3,}/g, '\n\n').trim();
+  return { text, tasks };
 }
 
 /** One plain line per thing Claude does. Site names only, never the details it typed. */
