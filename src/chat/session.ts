@@ -1,5 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -9,6 +9,9 @@ export const PLACES = ['review', 'brokers', 'profile', 'settings', 'browser'] as
 export interface ChatTask { where: (typeof PLACES)[number]; text: string }
 export interface ChatMessage { id: number; from: 'you' | 'claude' | 'did'; text: string; tasks?: ChatTask[] }
 export interface ChatOptions { dir: string; command?: string; commandArgs?: string[]; mcp?: { command: string; args: string[]; env?: Record<string, string> } }
+
+/** The same guide the plugin uses, without its header. */
+const GUIDE = readFileSync(new URL('../../skills/zephorget/SKILL.md', import.meta.url), 'utf8').replace(/^---[\s\S]*?---\s*/, '');
 
 const STYLE = `You are the chat inside the Zephorget dashboard. The person sees your replies next to their list of sites.
 Be brief: one or two short, plain sentences, about 30 words at most. Go longer only if they ask for detail. No headings, lists, tables or tool names. Don't narrate while you work, don't repeat what the dashboard already shows, and don't offer extra help.
@@ -41,7 +44,7 @@ export class Chat {
       '--tools', '', '--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: { zephorget: mcp } }),
       '--allowedTools', 'mcp__zephorget,mcp__claude-in-chrome', '--disallowedTools', BLOCKED.join(','),
       '--permission-prompts', 'none', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence',
-      '--append-system-prompt', STYLE,
+      '--append-system-prompt', `${GUIDE}\n# How to talk\n\n${STYLE}`,
     ];
   }
 
