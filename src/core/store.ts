@@ -53,8 +53,13 @@ export interface Approval {
 export const SETTINGS = {
   approval_mode: ['once_per_run', 'every_submission'],
   email_method: ['webmail', 'self'],
+  theme: ['system', 'dark', 'light'],
+  chat: ['open', 'closed'],
+  drop_done: ['no', 'yes'],
 } as const;
-export type Settings = { [K in keyof typeof SETTINGS]: (typeof SETTINGS)[K][number] } & { recheck_days: number };
+/** Smallest and largest allowed value. */
+export const NUMBER_SETTINGS = { recheck_days: [7, 365], chat_width: [320, 1200] } as const;
+export type Settings = { [K in keyof typeof SETTINGS]: (typeof SETTINGS)[K][number] } & { [K in keyof typeof NUMBER_SETTINGS]: number };
 
 export function defaultDir(): string {
   if (process.env.ZEPHORGET_HOME) return process.env.ZEPHORGET_HOME;
@@ -190,7 +195,7 @@ export class Store {
 
   settings(): Settings {
     const saved = Object.fromEntries(this.db.prepare('SELECT key, value FROM settings').all().map((r) => [r.key, JSON.parse(r.value as string)]));
-    return { approval_mode: 'once_per_run', email_method: 'webmail', recheck_days: 90, ...saved };
+    return { approval_mode: 'once_per_run', email_method: 'webmail', theme: 'system', chat: 'open', drop_done: 'no', recheck_days: 90, chat_width: 500, ...saved };
   }
 
   listing(id: string): Listing {
@@ -241,6 +246,10 @@ export class Store {
       kind: r.kind as string, at: r.at as string,
       note: r.data ? this.vault.open<string>(r.data as Uint8Array, `event:${r.at}`) : undefined,
     }));
+  }
+
+  recentEvents(limit: number) {
+    return this.db.prepare('SELECT broker_id, kind, at FROM events ORDER BY id DESC LIMIT ?').all(limit) as { broker_id: string; kind: string; at: string }[];
   }
 
   /** The approval that is still usable or in progress, if any. Expired ones are still returned. */
