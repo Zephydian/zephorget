@@ -42,11 +42,12 @@ export async function startDashboard(options: DashboardOptions) {
   const owner = new Owner(store, recipes);
   const chat = new Chat({ dir, ...options.chat });
   const token = randomBytes(32).toString('base64url');
+  const logos = [...recipes.keys()].filter((name) => existsSync(join(root, 'brokers/logos', `${name}.png`)));
   let lastSeen = Date.now();
   let closing: Promise<void> | undefined;
 
   const actions: Record<string, (body: unknown) => unknown> = {
-    'GET /api/view': () => buildView(store, owner, recipes),
+    'GET /api/view': () => ({ ...buildView(store, owner, recipes), logos }),
     'GET /api/chat': () => ({ state: chat.state, messages: chat.messages }),
     'POST /api/chat': (b) => { chat.send(bodies.chat.parse(b).text); return {}; },
     'POST /api/chat/stop': () => { chat.stop(); return {}; },
@@ -127,7 +128,7 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
 function sendFile(path: string, recipes: ReadonlyMap<string, Recipe>, send: (status: number, body: string | Buffer, type?: string) => void) {
   const logo = /^\/logos\/([a-z0-9-]+)\.png$/.exec(path)?.[1];
   const file = path === '/' ? join(root, 'dist/ui/index.html')
-    : /^\/(app\.(js|css)|fonts\/[a-z0-9-]+\.woff2)$/.test(path) ? join(root, 'dist/ui', path)
+    : /^\/(app\.(js|css)|icon\.svg|fonts\/[a-z0-9-]+\.woff2)$/.test(path) ? join(root, 'dist/ui', path)
       : logo && recipes.has(logo) ? join(root, 'brokers/logos', `${logo}.png`) : null;
   if (!file || !existsSync(file)) return send(404, 'Not found', 'text/plain');
   send(200, readFileSync(file), TYPES[extname(file)]);

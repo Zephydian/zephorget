@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { api, ApiError, type View } from './api.ts';
 import { ChatPanel, useChat } from './chat.tsx';
-import { Dart, Icon, type IconName } from './parts.tsx';
+import { Dart, Icon, Logos, type IconName } from './parts.tsx';
 import { Brokers, Home, ProfileScreen, ReviewScreen, SettingsScreen } from './screens.tsx';
 import { day } from './words.ts';
 
@@ -46,7 +46,7 @@ function App() {
   const props = { view, refresh, ask };
   const searched = view.brokers.map((b) => b.searched_at).filter((d) => d !== null).sort().at(-1);
   return (
-    <div className={`shell ${open ? 'talk' : ''}`} style={{ '--chat': `${chatWidth}px` } as React.CSSProperties}>
+    <Logos value={view.logos}><div className={`shell ${open ? 'talk' : ''}`} style={{ '--chat': `${chatWidth}px` } as React.CSSProperties}>
       <div className="side">
         <a className="brand" href="#/"><Dart />Zephorget</a>
         <nav aria-label="Main"><ul>{SCREENS.map(([id, label]) => <li key={id}><a href={`#/${id === 'home' ? '' : id}`} aria-current={route.screen === id ? 'page' : undefined}><Icon name={id} /><span>{label}</span>{id === 'review' && view.review.length > 0 && <b>{view.review.length}</b>}</a></li>)}</ul></nav>
@@ -61,7 +61,7 @@ function App() {
         {route.screen === 'settings' && <SettingsScreen {...props} onDeleted={() => setGate({ title: 'Everything is deleted', text: 'You can close this page. Run “zephorget” to start fresh.' })} />}
       </main>
       {open && <ChatPanel talk={talk} width={chatWidth} onWidth={resize} onClose={() => setOpen(false)} />}
-    </div>
+    </div></Logos>
   );
 }
 

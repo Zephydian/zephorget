@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { createContext, useContext, useState, type ReactNode } from 'react';
 
 const ICONS = {
   home: 'M3 11 12 4l9 7M5.5 9.5V20h13V9.5', review: 'M4 4h16v16H4ZM8 12l3 3 5-6', brokers: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
@@ -9,10 +9,8 @@ export const Icon = ({ name }: { name: IconName }) => <svg className="i" viewBox
 export const Dart = ({ kind = 'leaving', className }: { kind?: 'leaving' | 'trace'; className?: string }) => <svg className={className} aria-hidden="true"><use href={`#s-${kind}`} /></svg>;
 
 /** A site's own logo, or its first letter when there isn't one. */
-export function Logo({ id, name }: { id: string; name: string }) {
-  const [missing, setMissing] = useState(false);
-  return <span className="logo">{missing ? name[0] : <img src={`/logos/${id}.png`} alt="" onError={() => setMissing(true)} />}</span>;
-}
+export const Logos = createContext<string[]>([]);
+export const Logo = ({ id, name }: { id: string; name: string }) => <span className="logo">{useContext(Logos).includes(id) ? <img src={`/logos/${id}.png`} alt="" /> : name[0]}</span>;
 
 /** Site names break between words, never inside one. */
 export const Name = ({ children }: { children: string }) => <>{children.split(/(?<=[a-z])(?=[A-Z])/).map((w, i) => <span key={i}>{i > 0 && <wbr />}{w}</span>)}</>;
