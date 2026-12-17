@@ -20,6 +20,7 @@ function App() {
   const refresh = useCallback(() => void api<View>('view').then((v) => { setView((old) => (JSON.stringify(old) === JSON.stringify(v) ? old : v)); setGate(null); }, (e: ApiError) => {
     if (e.status === 401) setGate({ title: 'This link has expired', text: 'Run “zephorget” again to get a fresh one.' });
     else if (e.status === 0) setGate({ title: 'Zephorget has stopped', text: 'Run “zephorget” again to pick up where you left off. Nothing was lost.' });
+    else setGate({ title: 'Zephorget can’t open your data', text: e.message });
   }), []);
   // Claude writes to the same database, so look again every couple of seconds.
   useEffect(() => { refresh(); const t = setInterval(refresh, 2000); document.addEventListener('visibilitychange', refresh); return () => { clearInterval(t); document.removeEventListener('visibilitychange', refresh); }; }, [refresh]);
