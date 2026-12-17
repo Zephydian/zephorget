@@ -161,7 +161,7 @@ export class Agent {
       checks_due: listings.filter((l) => l.due_at && l.due_at <= now && l.phase !== 'opt_out').map((l) => ({ ...ref(l), url: l.data.url, shown: l.data.shown })),
       to_search: [...this.#recipes.keys()].filter((id) => !searches.has(id) || searches.get(id)! <= now),
       waiting_for_user: listings.filter((l) => l.status === 'needs_you' || (['found', 'not_removed', 'relisted', 'submitting', 'awaiting_verification'].includes(l.status) && !usable.some((x) => x.l.id === l.id)))
-        .map((l) => ({ ...ref(l), why: l.needs?.note ?? 'Needs approval in the dashboard' })),
+        .map((l) => ({ ...ref(l), why: l.needs?.note ?? (this.#recipe(l.broker_id).tier === 'manual' ? 'The user does this one by hand, with the steps on the Brokers screen' : 'Needs approval on the Review screen') })),
     };
   }
 
