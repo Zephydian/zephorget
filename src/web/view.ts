@@ -19,6 +19,8 @@ export interface View {
   brokers: Broker[];
   /** Ids of sites whose logo ships with Zephorget. */
   logos: string[];
+  /** False where reminders don't exist yet. */
+  can_remind: boolean;
 }
 
 const STALE_DAYS = 120;
@@ -31,7 +33,7 @@ export function groupOf(l: Pick<Listing, 'status'>): Group | null {
 }
 
 /** Everything the dashboard shows, read in one go. */
-export function buildView(store: Store, owner: Owner, recipes: ReadonlyMap<string, Recipe>): Omit<View, 'logos'> {
+export function buildView(store: Store, owner: Owner, recipes: ReadonlyMap<string, Recipe>): Omit<View, 'logos' | 'can_remind'> {
   const now = store.now();
   const changed = new Map(store.db.prepare('SELECT listing_id, max(at) AS at FROM events WHERE listing_id IS NOT NULL GROUP BY listing_id').all().map((r) => [r.listing_id, r.at as string]));
   const searched = new Map(store.db.prepare('SELECT * FROM brokers').all().map((r) => [r.broker_id, r]));
