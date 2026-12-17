@@ -1,0 +1,114 @@
+import { randomUUID } from 'node:crypto';
+import { Refusal } from './errors.ts';
+import { profileSchema, type Field, type Profile } from './fields.ts';
+import type { Recipe } from './recipe.ts';
+import { SETTINGS, type GrantedStep, type Listing, type Settings, type Store } from './store.ts';
+
+export const APPROVAL_DAYS = 7;
+
+/**
+ * What only the person can do: edit the profile, change settings and approve opt-outs.
+ * The dashboard uses this. The MCP server must never import this file; a test checks that.
+ */
+export class Owner {
+  readonly #store: Store;
+  readonly #recipes: ReadonlyMap<string, Recipe>;
+
+  constructor(store: Store, recipes: ReadonlyMap<string, Recipe>) {
+    this.#store = store;
+    this.#recipes = recipes;
+  }
+
+  saveProfile(input: unknown): Profile {
+    const profile = profileSchema.parse(input);
+    const store = this.#store;
+    store.write(() => store.db.prepare('INSERT OR REPLACE INTO profile VALUES (1, ?)').run(store.vault.seal(profile, 'profile')));
+    return profile;
+  }
+
+  saveSettings(changes: Partial<Settings>) {
+    for (const [key, value] of Object.entries(changes)) {
+      const valid = key === 'recheck_days'
+        ? Number.isInteger(value) && Number(value) >= 7 && Number(value) <= 365
+        : (SETTINGS as Record<string, readonly unknown[]>)[key]?.includes(value);
+      if (!valid) throw new Refusal('bad_setting', `That value is not allowed for ${key}`);
+    }
+    this.#store.write(() => {
+      for (const [key, value] of Object.entries(changes)) {
+        this.#store.db.prepare('INSERT OR REPLACE INTO settings VALUES (?, ?)').run(key, JSON.stringify(value));
+      }
+    });
+  }
+
+  /** Exactly what each broker would receive, and what the person would be certifying. */
+  review() {
+    return this.#store.listings().filter((l) => this.#canApprove(l)).map((l) => {
+      const recipe = this.#recipeFor(l);
+      const approval = this.#store.liveApproval(l.id);
+      return {
+        listing_id: l.id, broker: recipe.name, status: l.status, match: l.match, ...l.data, needs: l.needs,
+        /** Uncertain matches start unticked. */
+        ticked: l.match === 'strong',
+        approved: approval !== null && approval.expires_at > this.#store.now(),
+        steps: recipe.steps.map((s) => {
+          const granted = this.#grant(recipe, l, []).find((g) => g.id === s.id)!;
+          return {
+            id: s.id, kind: s.kind, attestation: s.attestation, optional: s.optional_fields,
+            details: granted.fields.map((f) => ({ field: f, value: this.#store.value(f, l) })),
+          };
+        }),
+      };
+    });
+  }
+
+  /** Approves one or more listings. Each approval works for one submission and lasts 7 days. */
+  approve(listingIds: string[], options: { include_optional?: Field[] } = {}) {
+    const store = this.#store;
+    return store.write(() => {
+      if (store.settings().approval_mode === 'every_submission') {
+        const open = store.listings().some((l) => {
+          const a = store.liveApproval(l.id);
+          return a && a.expires_at > store.now() && !listingIds.includes(l.id);
+        });
+        if (listingIds.length > 1 || open) throw new Refusal('one_at_a_time', 'Your settings approve one submission at a time. Finish the current one first.');
+      }
+      return listingIds.map((id) => {
+        const listing = store.listing(id);
+        const recipe = this.#recipeFor(listing);
+        if (!this.#canApprove(listing)) throw new Refusal('wrong_status', `${recipe.name} has nothing to approve right now`);
+        if (recipe.tier === 'manual') throw new Refusal('manual_broker', `${recipe.name} is handled by hand`);
+        if (listing.needs?.manual) throw new Refusal('manual_step', `${recipe.name} asked for something Zephorget never shares. Finish this one yourself.`);
+        const steps = this.#grant(recipe, listing, options.include_optional ?? []);
+        const missing = [...new Set(steps.flatMap((s) => s.fields))].filter((f) => !store.value(f, listing));
+        if (missing.length) throw new Refusal('missing_details', `${recipe.name} needs details you haven't added: ${missing.join(', ')}`);
+
+        store.db.prepare("UPDATE approvals SET state = 'void' WHERE listing_id = ? AND state IN ('ready', 'in_use')").run(id);
+        store.db.prepare("INSERT INTO approvals (id, listing_id, state, digest, steps, approved_at, expires_at) VALUES (?, ?, 'ready', ?, ?, ?, ?)")
+          .run(randomUUID(), id, store.approvalDigest(recipe, listing, steps), JSON.stringify(steps), store.now(), store.inDays(APPROVAL_DAYS));
+        store.addEvent(listing.broker_id, id, 'approved');
+        return { listing_id: id, expires_at: store.inDays(APPROVAL_DAYS) };
+      });
+    });
+  }
+
+  #recipeFor(listing: Listing): Recipe {
+    const recipe = this.#recipes.get(listing.broker_id);
+    if (!recipe) throw new Refusal('unknown_broker', 'This broker is no longer in the list');
+    return recipe;
+  }
+
+  /** Includes unfinished submissions, so an expired approval can be renewed. */
+  #canApprove(l: Listing) { return !['submitted', 'removed', 'couldnt_check'].includes(l.status); }
+
+  /** Required details, anything the form asked for later, and optional ones the person chose to add. */
+  #grant(recipe: Recipe, listing: Listing, optional: Field[]): GrantedStep[] {
+    return recipe.steps.map((s) => ({
+      id: s.id,
+      fields: [...new Set([
+        ...s.required_fields,
+        ...(listing.needs?.step === s.id ? listing.needs.fields : []),
+        ...s.optional_fields.filter((f) => optional.includes(f)),
+      ])],
+    }));
+  }
+}
