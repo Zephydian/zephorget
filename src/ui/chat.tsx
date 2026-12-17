@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import { api, type ChatState, type ChatView } from './api.ts';
+import { api, type ChatState, type ChatTask, type ChatView } from './api.ts';
 import { useAction, Oops } from './parts.tsx';
 
 const STATES: Record<ChatState, string> = {
@@ -30,6 +30,8 @@ export function ChatPanel({ talk, width, onWidth, onClose }: { talk: Talk; width
   const list = useRef<HTMLOListElement>(null);
   const { error, run } = useAction(() => {});
   const busy = state === 'working' || state === 'starting';
+  // Only the newest reply can still be waiting on the person.
+  const latest = busy || messages.at(-1)?.from === 'you' ? undefined : messages.findLast((m) => m.from === 'claude')?.id;
   useEffect(() => { list.current?.scrollTo({ top: list.current.scrollHeight }); }, [messages.length, busy]);
   const send = (t: string) => { if (t.trim()) void run(() => talk.send(t.trim())).then((ok) => ok && setText('')); };
   return (
@@ -41,7 +43,7 @@ export function ChatPanel({ talk, width, onWidth, onClose }: { talk: Talk; width
       </header>
       <ol className="msgs" ref={list} aria-live="polite">
         {!messages.length && <li className="hello"><b>What should we do first?</b>I can find your listings, send the opt-outs you approve, and check that you’re gone.</li>}
-        {messages.map((m) => <li key={m.id} className={m.from}>{m.from === 'claude' ? bold(m.text) : m.text}</li>)}
+        {messages.map((m) => <li key={m.id} className={m.from}>{m.from === 'claude' ? <>{m.text && <p>{rich(m.text)}</p>}{m.tasks && <Tasks tasks={m.tasks} now={m.id === latest} done={() => send('Done. Please continue.')} />}</> : m.text}</li>)}
         {busy && <li className="busy">Working</li>}
         {HELP[state] && <li className="did">{HELP[state]}</li>}
       </ol>
@@ -56,7 +58,25 @@ export function ChatPanel({ talk, width, onWidth, onClose }: { talk: Talk; width
   );
 }
 
-const bold = (text: string) => text.split(/\*\*(.+?)\*\*/g).map((part, i) => (i % 2 ? <strong key={i}>{part}</strong> : part));
+/** Bold text, with the dashboard's own screens turned into links. */
+const rich = (text: string) => text.split(/\*\*(.+?)\*\*|\b(?<=(?:open|in|on|to|under|check|see|your) (?:the )?)(Review|Brokers|Profile|Settings)\b/gi).map((part, i) => {
+  if (!part || i % 3 === 0) return part;
+  const screen = /^(review|brokers|profile|settings)$/i.exec(part)?.[1];
+  if (screen && /^[A-Z]/.test(part)) return <a key={i} className="link" href={`#/${screen.toLowerCase()}`}>{part}</a>;
+  return i % 3 === 1 ? <strong key={i}>{part}</strong> : part;
+});
+
+const GO: Record<ChatTask['where'], string> = { review: 'Open Review', brokers: 'Open Brokers', profile: 'Open Profile', settings: 'Open Settings', browser: 'I’ve done it' };
+function Tasks({ tasks, now, done }: { tasks: ChatTask[]; now: boolean; done: () => void }) {
+  return (
+    <section className={`turn ${now ? 'now' : ''}`} aria-label="Your turn">
+      <h3>{now ? 'Your turn' : 'Was your turn'}</h3>
+      <ul>{tasks.map((t) => <li key={t.where + t.text}><span>{t.text}</span>{now && (t.where === 'browser'
+        ? <button className="btn" type="button" onClick={done}>{GO.browser}</button>
+        : <button className="btn" type="button" onClick={() => { location.hash = `#/${t.where}`; }}>{GO[t.where]}</button>)}</li>)}</ul>
+    </section>
+  );
+}
 
 function Edge({ width, onWidth }: { width: number; onWidth: (w: number, done: boolean) => void }) {
   const fit = (w: number) => Math.round(Math.min(widest(), Math.max(MIN, w)));
