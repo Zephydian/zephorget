@@ -1,0 +1,170 @@
+import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
+import { request } from 'node:http';
+import { connect } from 'node:net';
+import { networkInterfaces } from 'node:os';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { test, type TestContext } from 'node:test';
+import { Chat, describe } from '../src/chat/session.ts';
+import type { View } from '../src/web/view.ts';
+import { PERSON } from './helpers/fixtures.ts';
+import { startDemo } from './helpers/demo.ts';
+
+async function demo(t: TestContext, options: Parameters<typeof startDemo>[0] = {}) {
+  const d = await startDemo(options);
+  t.after(() => d.close());
+  /** Plain requests, so tests can send a Host or Origin a browser would not. */
+  const call = (method: string, path: string, { body, headers = {}, token = d.token }: { body?: unknown; headers?: Record<string, string>; token?: string } = {}) => new Promise<{ status: number; text: string; data: any }>((done, fail) => {
+    const req = request({ host: '127.0.0.1', port: d.port, method, path, headers: { ...(token && { Authorization: `Bearer ${token}` }), ...headers } }, (res) => {
+      let text = '';
+      res.on('data', (c) => { text += c; }).on('end', () => done({ status: res.statusCode!, text, data: text.startsWith('{') || text.startsWith('[') ? JSON.parse(text) : null }));
+    }).on('error', fail);
+    req.end(body === undefined ? undefined : JSON.stringify(body));
+  });
+  const view = async () => (await call('GET', '/api/view')).data as View;
+  return { ...d, call, view };
+}
+
+test('P3-2 requests without the token, or from another website, are rejected', async (t) => {
+  const { call, port } = await demo(t);
+  assert.equal((await call('GET', '/api/view')).status, 200);
+  for (const token of ['', 'wrong', 'x'.repeat(43)]) {
+    const r = await call('GET', '/api/view', { token });
+    assert.equal(r.status, 401);
+    assert.ok(!r.text.includes(PERSON.last_name));
+  }
+  assert.equal((await call('GET', '/api/view', { headers: { Origin: 'https://evil.test' } })).status, 403);
+  assert.equal((await call('GET', '/api/view', { headers: { Host: `evil.test:${port}` } })).status, 403);
+  assert.equal((await call('GET', '/api/view', { headers: { Host: `localhost:${port}` } })).status, 403);
+  assert.equal((await call('POST', '/api/approve', { token: '', body: { listing_ids: [] } })).status, 401);
+});
+
+test('P3-3 the dashboard is only reachable from this computer', async (t) => {
+  const { port } = await demo(t);
+  const others = Object.values(networkInterfaces()).flat().filter((n) => n && !n.internal && n.family === 'IPv4');
+  for (const { address } of others as { address: string }[]) {
+    const reached = await new Promise((done) => { const s = connect({ host: address, port, timeout: 1500 }, () => { s.destroy(); done(true); }); s.on('error', () => done(false)).on('timeout', () => { s.destroy(); done(false); }); });
+    assert.equal(reached, false, address);
+  }
+});
+
+test('only the page itself is served without the token, and nothing outside its folder', async (t) => {
+  const { call } = await demo(t);
+  const page = await call('GET', '/', { token: '' });
+  assert.equal(page.status, 200);
+  assert.ok(!page.text.includes(PERSON.last_name));
+  assert.equal((await call('GET', '/logos/spokeo.png', { token: '' })).status, 200);
+  for (const path of ['/../package.json', '/%2e%2e/package.json', '/fonts/../../cli.js', '/logos/nope.png', '/logos/../peoplefinders.yaml']) assert.equal((await call('GET', path)).status, 404, path);
+});
+
+test('P3-1 approving sends only what was chosen, and a missing ZIP code blocks that one', async (t) => {
+  const { call, view } = await demo(t);
+  const v = await view();
+  assert.deepEqual([v.groups.listed.length, v.groups.leaving.length, v.groups.gone.length], [4, 4, 5]);
+  const id = (name: string) => v.review.find((r) => r.broker === name)!.listing_id;
+  const refused = await call('POST', '/api/approve', { body: { listing_ids: [id('USPhonebook')] } });
+  assert.equal(refused.status, 409);
+  assert.match(refused.data.message, /zip/);
+  assert.equal((await call('POST', '/api/approve', { body: { listing_ids: [id('Radaris')] } })).status, 200);
+  const after = await view();
+  assert.ok(!after.review.some((r) => r.broker === 'Radaris'));
+  assert.equal(after.groups.listed.find((s) => s.name === 'Radaris')!.approved, true);
+  await call('POST', '/api/profile', { body: PERSON });
+  assert.equal((await call('POST', '/api/approve', { body: { listing_ids: [id('USPhonebook')] } })).status, 200);
+});
+
+test('P3-1 a site can be tracked by hand from start to finish', async (t) => {
+  const { call, view } = await demo(t, { empty: true });
+  assert.equal((await view()).profile, null);
+  await call('POST', '/api/profile', { body: PERSON });
+  const site = async () => (await view()).brokers.find((b) => b.id === 'mylife')!;
+  assert.equal((await call('POST', '/api/search', { body: { broker_id: 'mylife', outcome: 'listed', url: 'https://elsewhere.test/x' } })).status, 409);
+  await call('POST', '/api/search', { body: { broker_id: 'mylife', outcome: 'listed', url: 'https://www.mylife.example/me' } });
+  const { listing_id } = (await site()).listings[0]!;
+  assert.equal((await view()).review.length, 0, 'sites done by hand are not offered for approval');
+  await call('POST', '/api/resolve', { body: { listing_id, event: 'by_hand' } });
+  assert.equal((await site()).listings[0]!.status, 'submitted');
+  await call('POST', '/api/check', { body: { listing_id, seen: 'not_listed' } });
+  assert.equal((await view()).groups.gone.length, 1);
+});
+
+test('"Not me" takes a listing away for good', async (t) => {
+  const { call, view } = await demo(t);
+  const { listing_id } = (await view()).review.find((r) => r.broker === 'Whitepages')!;
+  await call('POST', '/api/resolve', { body: { listing_id, event: 'dismiss' } });
+  const v = await view();
+  assert.ok(!v.review.some((r) => r.listing_id === listing_id));
+  assert.equal(v.groups.listed.length, 3);
+});
+
+test('mistakes in the profile are explained per field, and nothing is saved', async (t) => {
+  const { call, view } = await demo(t, { empty: true });
+  const r = await call('POST', '/api/profile', { body: { ...PERSON, state: 'Illinois', ssn: '000-00-0000' } });
+  assert.equal(r.status, 400);
+  assert.ok(r.data.fields.state);
+  assert.equal((await view()).profile, null);
+});
+
+test('P3-5 "Delete everything" needs the exact words, then removes the data and key', async (t) => {
+  const { call, dir } = await demo(t);
+  assert.equal((await call('POST', '/api/delete-everything', { body: {} })).status, 400);
+  assert.ok(readdirSync(dir).includes('zephorget.db'));
+  assert.equal((await call('POST', '/api/delete-everything', { body: { confirm: 'delete everything' } })).status, 200);
+  assert.deepEqual(readdirSync(dir).filter((f) => f !== 'chat'), []);
+});
+
+test('P3-6 the server stops when no page is open', async (t) => {
+  let closed = false;
+  const { call } = await demo(t, { idleMs: 300, onClose: () => { closed = true; } });
+  for (let i = 0; i < 4; i++) { await sleep(150); await call('GET', '/api/view'); }
+  assert.equal(closed, false, 'an open page keeps it running');
+  await sleep(900);
+  assert.equal(closed, true);
+});
+
+test('P3-11 the chat gets Chrome and Zephorget, and no command line, files or saved settings', async (t) => {
+  const args = Chat.args({ command: 'node', args: [] });
+  const after = (flag: string) => args[args.indexOf(flag) + 1];
+  assert.equal(after('--tools'), '', 'no built-in tools');
+  assert.equal(after('--setting-sources'), '');
+  assert.equal(after('--permission-prompts'), 'none');
+  assert.equal(after('--allowedTools'), 'mcp__zephorget,mcp__claude-in-chrome');
+  for (const flag of ['--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence']) assert.ok(args.includes(flag), flag);
+  assert.match(after('--disallowedTools')!, /javascript_tool/);
+  const { call, token } = await demo(t);
+  await call('POST', '/api/chat', { body: { text: 'show args' } });
+  await sleep(700);
+  const shown = (await call('GET', '/api/chat')).text;
+  assert.ok(shown.includes('strict-mcp-config') && !shown.includes(token), 'P3-4 Claude is never given the token');
+});
+
+test('the chat answers, remembers the conversation, and recovers from a crash', async (t) => {
+  const { call } = await demo(t);
+  const chat = async (text: string) => { await call('POST', '/api/chat', { body: { text } }); await sleep(800); return (await call('GET', '/api/chat')).data; };
+  const first = await chat('Find my listings');
+  assert.equal(first.state, 'idle');
+  assert.deepEqual(first.messages.map((m: { from: string }) => m.from), ['you', 'did', 'did', 'claude']);
+  assert.ok(first.messages.some((m: { text: string }) => m.text === 'Opened radaris.example'));
+  assert.ok(!JSON.stringify(first).includes('name=secret'), 'only the site name is shown, not the address');
+  assert.equal((await chat('crash')).state, 'failed');
+  assert.equal((await chat('Hello again')).state, 'idle');
+});
+
+test('the chat explains a missing Claude Code and a missing sign-in', async (t) => {
+  const missing = await demo(t, { chat: { command: 'no-such-claude' } });
+  await missing.call('POST', '/api/chat', { body: { text: 'hi' } });
+  await sleep(300);
+  assert.equal((await missing.call('GET', '/api/chat')).data.state, 'no_claude');
+  process.env.FAKE_CLAUDE = 'signed-out';
+  t.after(() => { delete process.env.FAKE_CLAUDE; });
+  const out = await demo(t);
+  await out.call('POST', '/api/chat', { body: { text: 'hi' } });
+  await sleep(700);
+  assert.equal((await out.call('GET', '/api/chat')).data.state, 'not_signed_in');
+});
+
+test('activity lines never show what was typed', () => {
+  assert.equal(describe('mcp__claude-in-chrome__computer', { action: 'type', text: PERSON.street }), null);
+  assert.equal(describe('mcp__claude-in-chrome__navigate', { url: 'www.spokeo.com/Quillon-Testerby' }), 'Opened spokeo.com');
+  assert.equal(describe('mcp__claude-in-chrome__browser_batch', { actions: [{ name: 'navigate', input: { url: 'https://radaris.com/p/x' } }] }), 'Opened radaris.com');
+});
