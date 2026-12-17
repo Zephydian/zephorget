@@ -3,6 +3,7 @@ import { readdirSync } from 'node:fs';
 import { request } from 'node:http';
 import { connect } from 'node:net';
 import { networkInterfaces } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
 import { Chat, describe, readTasks } from '../src/chat/session.ts';
@@ -124,9 +125,12 @@ test('mistakes in the profile are explained per field, and nothing is saved', as
 test('P3-5 "Delete everything" needs the exact words, then removes the data and key', async (t) => {
   const { call, dir } = await demo(t);
   assert.equal((await call('POST', '/api/delete-everything', { body: {} })).status, 400);
+  assert.equal((await call('POST', '/api/settings', { body: { reminders: 'on' } })).status, 200);
+  assert.equal(readdirSync(join(dir, 'LaunchAgents')).length, 1);
   assert.ok(readdirSync(dir).includes('zephorget.db'));
   assert.equal((await call('POST', '/api/delete-everything', { body: { confirm: 'delete everything' } })).status, 200);
-  assert.deepEqual(readdirSync(dir).filter((f) => f !== 'chat'), []);
+  assert.deepEqual(readdirSync(join(dir, 'LaunchAgents')), [], 'P4-6 the daily check is gone too');
+  assert.deepEqual(readdirSync(dir).filter((f) => !['chat', 'LaunchAgents'].includes(f)), []);
 });
 
 test('P3-6 the server stops when no page is open', async (t) => {
