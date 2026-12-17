@@ -5,7 +5,7 @@ import { connect } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
-import { Chat, describe } from '../src/chat/session.ts';
+import { Chat, describe, readTasks } from '../src/chat/session.ts';
 import { Agent } from '../src/core/agent.ts';
 import { openStore } from '../src/core/store.ts';
 import type { View } from '../src/web/view.ts';
@@ -177,6 +177,12 @@ test('the chat explains a missing Claude Code and a missing sign-in', async (t) 
   await out.call('POST', '/api/chat', { body: { text: 'hi' } });
   await sleep(700);
   assert.equal((await out.call('GET', '/api/chat')).data.state, 'not_signed_in');
+});
+
+test('tasks are taken out of a reply, and only for known places', () => {
+  assert.deepEqual(readTasks('Found 3.\n\n[[review: Approve 3 listings]]\n[[ Browser : Solve the CAPTCHA ]]'), { text: 'Found 3.', tasks: [{ where: 'review', text: 'Approve 3 listings' }, { where: 'browser', text: 'Solve the CAPTCHA' }] });
+  assert.deepEqual(readTasks('[[https: evil.test]] ok'), { text: 'evil.test ok', tasks: [] });
+  assert.equal(readTasks('[[review: a]][[review: b]][[review: c]][[review: d]]').tasks.length, 3);
 });
 
 test('activity lines never show what was typed', () => {
