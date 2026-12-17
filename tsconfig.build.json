@@ -1,1 +1,15 @@
-{ "extends": "./tsconfig.json", "compilerOptions": { "noEmit": false, "allowImportingTsExtensions": false, "rootDir": "src", "outDir": "dist" }, "include": ["src"] }
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "allowImportingTsExtensions": false,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": [
+    "src"
+  ],
+  "exclude": [
+    "src/ui"
+  ]
+}
