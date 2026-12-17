@@ -1,0 +1,35 @@
+{
+  "name": "zephorget",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Helps your AI agent remove your details from people-search sites, and keep them removed.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "bin": {
+    "zephorget": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "brokers"
+  ],
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "node --disable-warning=ExperimentalWarning --test 'test/*.test.ts'",
+    "check": "npm run typecheck && npm test && npm run build"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.5.0",
+    "@napi-rs/keyring": "2.1.3",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.5.0",
+    "@types/node": "24.19.5",
+    "typescript": "7.0.2"
+  }
+}
