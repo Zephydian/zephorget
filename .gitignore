@@ -1,0 +1,18 @@
+# ── Private to the owner (kept on this Mac only, never committed) ──
+/CLAUDE.md
+/plan.md
+/trial/
+.claude/
+
+# ── Node ──
+node_modules/
+dist/
+
+# ── Local data (never commit anyone's details) ──
+*.db
+*.db-wal
+*.db-shm
+.env*
+
+# ── macOS ──
+.DS_Store
