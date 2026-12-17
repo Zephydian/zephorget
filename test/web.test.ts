@@ -6,6 +6,8 @@ import { networkInterfaces } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
 import { Chat, describe } from '../src/chat/session.ts';
+import { Agent } from '../src/core/agent.ts';
+import { openStore } from '../src/core/store.ts';
 import type { View } from '../src/web/view.ts';
 import { PERSON } from './helpers/fixtures.ts';
 import { startDemo } from './helpers/demo.ts';
@@ -95,6 +97,20 @@ test('"Not me" takes a listing away for good', async (t) => {
   const v = await view();
   assert.ok(!v.review.some((r) => r.listing_id === listing_id));
   assert.equal(v.groups.listed.length, 3);
+});
+
+test('a site that leaves the list later does not break anything', async (t) => {
+  const { recipes, call, view, dir, keychain } = await demo(t);
+  for (const gone of ['radaris', 'spokeo', 'fastpeoplesearch']) recipes.delete(gone);
+  const v = await view();
+  assert.ok(v.review.length > 0 && !v.review.some((r) => r.broker === 'Radaris'));
+  assert.ok(!v.needs.some((s) => s.broker_id === 'spokeo'));
+  assert.equal(v.groups.gone.length, 5, 'history stays');
+  assert.equal((await call('GET', '/api/view')).status, 200);
+  const store = await openStore(dir, keychain);
+  t.after(() => store.close());
+  const pending = JSON.stringify(new Agent(store, recipes).getPending());
+  assert.ok(pending.includes('thatsthem') && !pending.includes('spokeo'));
 });
 
 test('mistakes in the profile are explained per field, and nothing is saved', async (t) => {

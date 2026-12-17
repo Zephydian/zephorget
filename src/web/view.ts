@@ -42,12 +42,14 @@ export function buildView(store: Store, owner: Owner, recipes: ReadonlyMap<strin
     shown: l.data.shown, why: l.needs?.note, approved: (store.liveApproval(l.id)?.expires_at ?? '') > now, at: changed.get(l.id) ?? null, due_at: l.due_at,
   });
   const listings = store.listings();
+  /** Listings on sites that are still in this release. */
+  const current = listings.filter((l) => recipes.has(l.broker_id));
   const groups: View['groups'] = { listed: [], leaving: [], gone: [] };
   for (const l of listings) { const g = groupOf(l); if (g) groups[g].push(site(l)); }
   groups.gone.sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''));
 
   const upcoming = new Map<string, View['next'][number]>();
-  for (const l of listings.filter((x) => x.due_at && x.due_at > now && x.status !== 'not_me')) {
+  for (const l of current.filter((x) => x.due_at && x.due_at > now && x.status !== 'not_me')) {
     const kind = l.phase === 'recheck' ? 'recheck' : 'confirm';
     const key = `${l.due_at!.slice(0, 10)} ${kind}`;
     const entry = upcoming.get(key) ?? { at: l.due_at!, names: [], kind };
@@ -61,8 +63,8 @@ export function buildView(store: Store, owner: Owner, recipes: ReadonlyMap<strin
     profile, settings: store.settings(), groups,
     // Nothing can be reviewed before there are details to send.
     review: profile ? owner.review().filter((r) => !r.approved && recipes.get(listings.find((l) => l.id === r.listing_id)!.broker_id)!.tier === 'agent') : [],
-    needs: listings.filter((l) => l.status === 'needs_you').map(site),
-    due: listings.filter((l) => l.due_at && l.due_at <= now && l.phase !== 'opt_out').map(site),
+    needs: current.filter((l) => l.status === 'needs_you').map(site),
+    due: current.filter((l) => l.due_at && l.due_at <= now && l.phase !== 'opt_out').map(site),
     next: [...upcoming.values()].sort((a, b) => a.at.localeCompare(b.at)),
     log: store.recentEvents(40).filter((e) => e.kind !== 'step_started').slice(0, 8).map((e) => ({ at: e.at, name: name(e.broker_id), kind: e.kind })),
     brokers: [...recipes.values()].map((r) => ({
