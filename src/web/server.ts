@@ -12,6 +12,7 @@ import type { Keychain } from '../core/keychain.ts';
 import { Owner } from '../core/owner.ts';
 import type { Recipe } from '../core/recipe.ts';
 import { deleteEverything, openStore, type Clock } from '../core/store.ts';
+import { Reminders } from '../remind/schedule.ts';
 import { buildView } from './view.ts';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -33,7 +34,7 @@ const bodies = {
 export interface DashboardOptions {
   dir: string; keychain: Keychain; recipes: ReadonlyMap<string, Recipe>; clock?: Clock; port?: number;
   /** Stops when no page has asked for anything for this long. */
-  idleMs?: number; chat?: Partial<ChatOptions>; onClose?: () => void;
+  idleMs?: number; chat?: Partial<ChatOptions>; reminders?: Reminders; onClose?: () => void;
 }
 
 export async function startDashboard(options: DashboardOptions) {
@@ -41,18 +42,28 @@ export async function startDashboard(options: DashboardOptions) {
   const store = await openStore(dir, keychain, options.clock);
   const owner = new Owner(store, recipes);
   const chat = new Chat({ dir, ...options.chat });
+  const reminders = options.reminders ?? new Reminders(dir);
+  // Keeps the schedule working after an update moved Node or Zephorget.
+  if (store.settings().reminders === 'on') await reminders.turnOn(recipes).catch(() => owner.saveSettings({ reminders: 'off' }));
   const token = randomBytes(32).toString('base64url');
   const logos = [...recipes.keys()].filter((name) => existsSync(join(root, 'brokers/logos', `${name}.png`)));
   let lastSeen = Date.now();
   let closing: Promise<void> | undefined;
 
   const actions: Record<string, (body: unknown) => unknown> = {
-    'GET /api/view': () => ({ ...buildView(store, owner, recipes), logos }),
+    'GET /api/view': () => ({ ...buildView(store, owner, recipes), logos, can_remind: reminders.supported }),
     'GET /api/chat': () => ({ state: chat.state, messages: chat.messages }),
     'POST /api/chat': (b) => { chat.send(bodies.chat.parse(b).text); return {}; },
     'POST /api/chat/stop': () => { chat.stop(); return {}; },
     'POST /api/profile': (b) => { owner.saveProfile(b); return {}; },
-    'POST /api/settings': (b) => { owner.saveSettings(z.record(z.string(), z.unknown()).parse(b)); return {}; },
+    'POST /api/settings': async (b) => {
+      const changes = z.record(z.string(), z.unknown()).parse(b);
+      if (changes.reminders === 'on') await reminders.turnOn(recipes);
+      if (changes.reminders === 'off') await reminders.turnOff();
+      owner.saveSettings(changes);
+      return {};
+    },
+    'POST /api/reminders/test': async () => { await reminders.test(recipes); return {}; },
     'POST /api/approve': (b) => { const { listing_ids, include_optional } = bodies.approve.parse(b); return owner.approve(listing_ids, { include_optional }); },
     'POST /api/resolve': (b) => { const { listing_id, event } = bodies.resolve.parse(b); return owner.resolve(listing_id, event); },
     'POST /api/check': (b) => { const { listing_id, seen } = bodies.check.parse(b); return owner.recordCheck(listing_id, seen); },
@@ -63,6 +74,7 @@ export async function startDashboard(options: DashboardOptions) {
     'POST /api/delete-everything': async (b) => {
       z.strictObject({ confirm: z.literal('delete everything') }).parse(b);
       chat.stop();
+      await reminders.turnOff();
       store.close();
       await deleteEverything(dir, keychain);
       setTimeout(() => void close(), 500);
