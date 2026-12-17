@@ -16,9 +16,12 @@ function tasks({ profile, review, needs, due, brokers }: View): Task[] {
     { title: 'Find your listings', text: 'Ask Claude in the chat, or check the sites yourself.', button: 'See all sites', href: '#/brokers' },
   ];
   const list: Task[] = [];
-  const sure = review.filter((r) => r.ticked).length;
-  if (review.length) list.push({ title: `Review ${review.length} ${review.length === 1 ? 'listing' : 'listings'}`, text: sure === review.length ? (sure === 1 ? 'It looks like you' : 'They all look like you') : `${sure} ${sure === 1 ? 'looks' : 'look'} like you, ${review.length - sure} might be someone else`, button: 'Review listings', href: '#/review' });
-  for (const s of needs.filter((n) => !review.some((r) => r.listing_id === n.listing_id && !r.needs?.manual && r.needs?.fields.length))) list.push({ title: `${s.name} needs you`, text: s.why ?? 'Claude stopped here', button: 'See what’s needed', href: `#/brokers/${s.broker_id}` });
+  const asking = review.filter((r) => r.needs);
+  const fresh = review.filter((r) => !r.needs);
+  const sure = fresh.filter((r) => r.ticked).length;
+  if (fresh.length) list.push({ title: `Review ${fresh.length} ${fresh.length === 1 ? 'listing' : 'listings'}`, text: sure === fresh.length ? (sure === 1 ? 'It looks like you' : 'They all look like you') : `${sure} ${sure === 1 ? 'looks' : 'look'} like you, ${fresh.length - sure} might be someone else`, button: 'Review listings', href: '#/review' });
+  for (const r of asking.filter((x) => x.needs!.fields.length && !x.needs!.manual)) list.push({ title: `${r.broker} wants your ${r.needs!.fields.map((f) => FIELD_NAMES[f]!.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())).join(' and ')}`, text: 'You hadn’t approved that, so Claude stopped', button: 'Decide', href: '#/review' });
+  for (const s of needs.filter((n) => !asking.some((r) => r.listing_id === n.listing_id && !r.needs!.manual && r.needs!.fields.length))) list.push({ title: `${s.name} needs you`, text: s.why ?? 'Claude stopped here', button: 'See what’s needed', href: `#/brokers/${s.broker_id}` });
   if (due.length) list.push({ title: `${due.length} ${due.length === 1 ? 'check is' : 'checks are'} due`, text: 'See whether these sites let you go', button: 'Ask Claude to check', say: 'Please do the checks that are due.' });
   if (brokers.every((b) => b.search === 'not_started')) list.push({ title: 'Find your listings', text: 'Claude searches each site and shows you what it finds', button: 'Find my listings', say: 'Find my listings' });
   return list;
@@ -214,15 +217,18 @@ export function ProfileScreen({ view, refresh }: ScreenProps) {
 export function SettingsScreen({ view, refresh, onDeleted }: ScreenProps & { onDeleted: () => void }) {
   const { error, run } = useAction(refresh);
   const [typed, setTyped] = useState('');
-  const set = (change: Partial<Settings>) => void run(() => api('settings', change));
+  // Show the choice right away; go back if it couldn't be saved.
+  const [draft, setDraft] = useState<Partial<Settings>>({});
+  const settings = { ...view.settings, ...draft };
+  const set = (change: Partial<Settings>) => { setDraft({ ...draft, ...change }); void run(() => api('settings', change)).then((ok) => { if (!ok) setDraft({}); }); };
   const choices = (name: 'approval_mode' | 'email_method' | 'theme', options: [string, string, string?][]) => options.map(([value, label, hint]) => (
-    <label className="choice" key={value}><input type="radio" name={name} checked={view.settings[name] === value} onChange={() => set({ [name]: value })} /><span>{label}</span>{hint && <small>{hint}</small>}</label>));
+    <label className="choice" key={value}><input type="radio" name={name} checked={settings[name] === value} onChange={() => set({ [name]: value })} /><span>{label}</span>{hint && <small>{hint}</small>}</label>));
   return (
     <div className="stack narrow">
       <Oops>{error}</Oops>
       <Box title="Approvals"><div className="pad">{choices('approval_mode', [['once_per_run', 'Approve a whole list at once', 'You see every listing and detail first, then approve together.'], ['every_submission', 'Approve one opt-out at a time', 'The next one waits until the current one is finished.']])}</div></Box>
       <Box title="Confirmation emails"><div className="pad">{choices('email_method', [['webmail', 'Claude opens the links', 'It searches your webmail only for that site’s message, and opens links only to that site.'], ['self', 'I’ll open the links myself', 'Claude stops and tells you which email to look for.']])}</div></Box>
-      <Box title="Checking again"><div className="pad form"><label className="field"><span>Check that I’m still gone every</span><select value={view.settings.recheck_days} onChange={(e) => set({ recheck_days: Number(e.target.value) })}>{[30, 60, 90, 180].map((d) => <option key={d} value={d}>{d} days</option>)}</select><small>Sites can list you again later.</small></label></div></Box>
+      <Box title="Checking again"><div className="pad form"><label className="field"><span>Check that I’m still gone every</span><select value={settings.recheck_days} onChange={(e) => set({ recheck_days: Number(e.target.value) })}>{[30, 60, 90, 180].map((d) => <option key={d} value={d}>{d} days</option>)}</select><small>Sites can list you again later.</small></label></div></Box>
       <Box title="Look"><div className="pad">{choices('theme', [['system', 'Match my computer'], ['dark', 'Dark'], ['light', 'Light']])}</div></Box>
       <Box title="Delete everything"><div className="pad stack"><p className="soft">Removes your details, history and encryption key from this computer. This can’t be undone, and it doesn’t cancel opt-outs you’ve already sent.</p>
         <div className="acts"><input className="typed" style={{ maxWidth: '18rem' }} aria-label="Type delete everything to confirm" placeholder="Type: delete everything" value={typed} onChange={(e) => setTyped(e.target.value)} />
