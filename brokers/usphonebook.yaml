@@ -1,0 +1,34 @@
+id: usphonebook
+name: USPhonebook
+tier: agent
+search_url: https://www.usphonebook.com/
+optout_url: https://www.usphonebook.com/removal
+allowed_domains: [usphonebook.com]
+email_domains: [usphonebook.com]
+states: unknown
+processing_days: 3
+last_tested: 2026-12-16
+steps:
+  - id: request
+    kind: form
+    instructions: >
+      Keep "The subject of the request". Fill in the details, tick the authorization box and choose
+      Begin Removal Process. The page should say an email was sent.
+    required_fields: [first_name, last_name, email]
+    optional_fields: [middle_name]
+    attestation: You are the person this request is about, and USPhonebook may email you about it.
+  - id: open_email
+    kind: email_link
+    single_use_link: true
+    instructions: >
+      Find the newest email titled "Complete your usphonebook.com Privacy Request" and open its link once,
+      only when ready to finish the next step right away.
+  - id: removal_form
+    kind: form
+    instructions: >
+      Fill in the form, tick the certification box and choose Confirm Removal Process.
+      It is accepted when the page says the information was submitted successfully.
+    required_fields: [first_name, last_name, email, city, state, zip]
+    optional_fields: [middle_name, street, phone, birth_date]
+    attestation: You are the person the details belong to, and they are accurate.
+notes: May not remove addresses in states without privacy laws. Check with a new search, not a saved link.
