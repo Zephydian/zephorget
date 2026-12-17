@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import { Agent, type SeenListing } from './agent.ts';
 import { Refusal } from './errors.ts';
 import { profileSchema, type Field, type Profile } from './fields.ts';
 import type { Recipe } from './recipe.ts';
-import { SETTINGS, type GrantedStep, type Listing, type Settings, type Store } from './store.ts';
+import { NUMBER_SETTINGS, SETTINGS, type GrantedStep, type Listing, type Settings, type Store } from './store.ts';
 
 export const APPROVAL_DAYS = 7;
 
@@ -28,8 +29,9 @@ export class Owner {
 
   saveSettings(changes: Partial<Settings>) {
     for (const [key, value] of Object.entries(changes)) {
-      const valid = key === 'recheck_days'
-        ? Number.isInteger(value) && Number(value) >= 7 && Number(value) <= 365
+      const range = (NUMBER_SETTINGS as Record<string, readonly [number, number]>)[key];
+      const valid = range
+        ? Number.isInteger(value) && Number(value) >= range[0] && Number(value) <= range[1]
         : (SETTINGS as Record<string, readonly unknown[]>)[key]?.includes(value);
       if (!valid) throw new Refusal('bad_setting', `That value is not allowed for ${key}`);
     }
@@ -91,6 +93,25 @@ export class Owner {
     });
   }
 
+  /** Tracking by hand, without Claude. */
+  recordSearch(brokerId: string, outcome: 'listed' | 'not_listed', found: SeenListing[] = []) {
+    return new Agent(this.#store, this.#recipes).recordSearch(brokerId, outcome, found);
+  }
+
+  recordCheck(listingId: string, seen: 'listed' | 'not_listed') {
+    return new Agent(this.#store, this.#recipes).recordCheck(listingId, seen, 'Checked by hand');
+  }
+
+  /** "by_hand": the person sent the opt-out themselves. "dismiss": this listing is someone else. */
+  resolve(listingId: string, event: 'by_hand' | 'dismiss') {
+    const store = this.#store;
+    return store.write(() => {
+      const listing = store.listing(listingId);
+      store.db.prepare("UPDATE approvals SET state = 'void' WHERE listing_id = ? AND state IN ('ready', 'in_use')").run(listingId);
+      return Agent.move(store, this.#recipeFor(listing), listing, event, event === 'by_hand' ? 'Sent by hand' : undefined);
+    });
+  }
+
   #recipeFor(listing: Listing): Recipe {
     const recipe = this.#recipes.get(listing.broker_id);
     if (!recipe) throw new Refusal('unknown_broker', 'This broker is no longer in the list');
@@ -98,7 +119,7 @@ export class Owner {
   }
 
   /** Includes unfinished submissions, so an expired approval can be renewed. */
-  #canApprove(l: Listing) { return !['submitted', 'removed', 'couldnt_check'].includes(l.status); }
+  #canApprove(l: Listing) { return !['submitted', 'removed', 'couldnt_check', 'not_me'].includes(l.status); }
 
   /** Required details, anything the form asked for later, and optional ones the person chose to add. */
   #grant(recipe: Recipe, listing: Listing, optional: Field[]): GrantedStep[] {
