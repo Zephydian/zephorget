@@ -96,8 +96,25 @@ test('the chat answers, and never offers to approve', async (t) => {
   await page.getByLabel('Message Claude').fill('Please approve them all for me');
   await page.keyboard.press('Enter');
   await page.getByText('I can’t approve anything').waitFor();
+  const turn = page.getByRole('region', { name: 'Your turn' });
+  await turn.getByText('Approve 3 listings').waitFor();
+  await page.getByRole('complementary').getByRole('link', { name: 'Review' }).click();
+  await page.getByRole('heading', { level: 1, name: 'Review' }).waitFor();
+  await go(page, 'Home').catch(() => page.evaluate("location.hash = '#/'"));
+  await turn.getByRole('button', { name: 'Open Review' }).click();
+  await page.getByRole('heading', { level: 1, name: 'Review' }).waitFor();
   await page.getByRole('button', { name: 'Close' }).click();
   assert.equal(await page.getByRole('complementary').count(), 0);
+});
+
+test('"I’ve done it" tells Claude to go on, and older tasks stop asking', async (t) => {
+  const { page } = await open(t);
+  await page.getByRole('button', { name: 'Find my listings' }).click();
+  await page.getByRole('button', { name: 'I’ve done it' }).click();
+  await page.getByText('Done. Please continue.').waitFor();
+  await page.getByRole('heading', { name: 'Was your turn' }).waitFor();
+  await page.getByRole('button', { name: 'I’ve done it' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'I’ve done it' }).count(), 1, 'only the newest reply has buttons');
 });
 
 test('progress shows up by itself when Claude saves something', async (t) => {
