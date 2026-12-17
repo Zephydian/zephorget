@@ -1,0 +1,73 @@
+import { hostAllowed, type Recipe } from '../core/recipe.ts';
+import { Refusal } from '../core/errors.ts';
+import type { Profile } from '../core/fields.ts';
+import type { Owner } from '../core/owner.ts';
+import type { Listing, Settings, Store } from '../core/store.ts';
+
+export type Group = 'listed' | 'leaving' | 'gone';
+export interface Site { listing_id: string; broker_id: string; name: string; status: string; match: string; url?: string; shown: string; why?: string; approved: boolean; at: string | null; due_at: string | null }
+export interface Broker { id: string; name: string; tier: string; states: string; search_url: string; optout_url: string; last_tested: string | null; stale: boolean; search: string; searched_at: string | null; notes?: string; steps: string[]; listings: Site[] }
+export type Review = ReturnType<Owner['review']>[number];
+export interface View {
+  profile: Profile | null; settings: Settings;
+  groups: Record<Group, Site[]>;
+  review: Review[];
+  needs: Site[];
+  due: Site[];
+  next: { at: string; names: string[]; kind: 'confirm' | 'recheck' }[];
+  log: { at: string; name: string; kind: string }[];
+  brokers: Broker[];
+}
+
+const STALE_DAYS = 120;
+
+/** A page we couldn't check is never shown as gone. */
+export function groupOf(l: Pick<Listing, 'status'>): Group | null {
+  if (l.status === 'not_me') return null;
+  if (l.status === 'removed') return 'gone';
+  return ['found', 'not_removed', 'relisted'].includes(l.status) ? 'listed' : 'leaving';
+}
+
+/** Everything the dashboard shows, read in one go. */
+export function buildView(store: Store, owner: Owner, recipes: ReadonlyMap<string, Recipe>): View {
+  const now = store.now();
+  const changed = new Map(store.db.prepare('SELECT listing_id, max(at) AS at FROM events WHERE listing_id IS NOT NULL GROUP BY listing_id').all().map((r) => [r.listing_id, r.at as string]));
+  const searched = new Map(store.db.prepare('SELECT * FROM brokers').all().map((r) => [r.broker_id, r]));
+  const name = (id: string) => recipes.get(id)?.name ?? id;
+  const site = (l: Listing): Site => ({
+    listing_id: l.id, broker_id: l.broker_id, name: name(l.broker_id), status: l.status, match: l.match,
+    url: l.data.url && recipes.has(l.broker_id) && hostAllowed(l.data.url, recipes.get(l.broker_id)!.allowed_domains) ? l.data.url : undefined,
+    shown: l.data.shown, why: l.needs?.note, approved: (store.liveApproval(l.id)?.expires_at ?? '') > now, at: changed.get(l.id) ?? null, due_at: l.due_at,
+  });
+  const listings = store.listings();
+  const groups: View['groups'] = { listed: [], leaving: [], gone: [] };
+  for (const l of listings) { const g = groupOf(l); if (g) groups[g].push(site(l)); }
+  groups.gone.sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''));
+
+  const upcoming = new Map<string, View['next'][number]>();
+  for (const l of listings.filter((x) => x.due_at && x.due_at > now && x.status !== 'not_me')) {
+    const kind = l.phase === 'recheck' ? 'recheck' : 'confirm';
+    const key = `${l.due_at!.slice(0, 10)} ${kind}`;
+    const entry = upcoming.get(key) ?? { at: l.due_at!, names: [], kind };
+    entry.names.push(name(l.broker_id));
+    upcoming.set(key, entry);
+  }
+  let profile: Profile | null = null;
+  try { profile = store.profile(); } catch (error) { if (!(error instanceof Refusal)) throw error; }
+
+  return {
+    profile, settings: store.settings(), groups,
+    // Nothing can be reviewed before there are details to send.
+    review: profile ? owner.review().filter((r) => !r.approved && recipes.get(listings.find((l) => l.id === r.listing_id)!.broker_id)!.tier === 'agent') : [],
+    needs: listings.filter((l) => l.status === 'needs_you').map(site),
+    due: listings.filter((l) => l.due_at && l.due_at <= now && l.phase !== 'opt_out').map(site),
+    next: [...upcoming.values()].sort((a, b) => a.at.localeCompare(b.at)),
+    log: store.recentEvents(40).filter((e) => e.kind !== 'step_started').slice(0, 8).map((e) => ({ at: e.at, name: name(e.broker_id), kind: e.kind })),
+    brokers: [...recipes.values()].map((r) => ({
+      id: r.id, name: r.name, tier: r.tier, states: r.states, search_url: r.search_url, optout_url: r.optout_url, last_tested: r.last_tested, notes: r.notes,
+      stale: r.tier === 'agent' && (!r.last_tested || Date.parse(now) - Date.parse(r.last_tested) > STALE_DAYS * 86_400_000),
+      search: (searched.get(r.id)?.status ?? 'not_started') as string, searched_at: (searched.get(r.id)?.searched_at ?? null) as string | null,
+      steps: r.steps.map((s) => s.instructions), listings: listings.filter((l) => l.broker_id === r.id).map(site),
+    })),
+  };
+}
