@@ -2,11 +2,11 @@ import { Refusal } from './errors.ts';
 
 export const LISTING_STATUSES = [
   'found', 'submitting', 'awaiting_verification', 'submitted', 'removed',
-  'not_removed', 'relisted', 'needs_you', 'couldnt_check',
+  'not_removed', 'relisted', 'needs_you', 'couldnt_check', 'not_me',
 ] as const;
 export type ListingStatus = (typeof LISTING_STATUSES)[number];
 
-export const LISTING_EVENTS = ['start', 'await_email', 'accept', 'hand_off', 'seen_listed', 'seen_gone', 'blocked'] as const;
+export const LISTING_EVENTS = ['start', 'await_email', 'accept', 'hand_off', 'seen_listed', 'seen_gone', 'blocked', 'by_hand', 'dismiss'] as const;
 export type ListingEvent = (typeof LISTING_EVENTS)[number];
 
 /** opt_out: nothing accepted yet. confirm: did the removal work? recheck: has it come back? */
@@ -15,18 +15,21 @@ export interface ListingState { status: ListingStatus; phase: Phase; attempts: n
 
 export const MAX_ATTEMPTS = 2;
 const CHECKS: ListingEvent[] = ['seen_listed', 'seen_gone', 'blocked'];
+/** Only the person can do these: opting out by hand, or saying a listing is someone else. */
+const MINE: ListingEvent[] = ['by_hand', 'dismiss'];
 
 /** Every event each status accepts. Anything missing here is refused. */
 export const ALLOWED: Record<ListingStatus, readonly ListingEvent[]> = {
-  found: ['start'],
+  found: ['start', ...MINE],
   submitting: ['start', 'await_email', 'accept', 'hand_off'],
   awaiting_verification: ['start', 'await_email', 'accept', 'hand_off'],
   submitted: CHECKS,
   removed: CHECKS,
-  not_removed: ['start', ...CHECKS],
-  relisted: ['start', ...CHECKS],
-  needs_you: ['start', 'await_email', 'accept', 'hand_off', ...CHECKS],
+  not_removed: ['start', ...MINE, ...CHECKS],
+  relisted: ['start', ...MINE, ...CHECKS],
+  needs_you: ['start', 'await_email', 'accept', 'hand_off', ...MINE, ...CHECKS],
   couldnt_check: CHECKS,
+  not_me: [],
 };
 
 /**
@@ -41,6 +44,8 @@ export function next(s: ListingState, event: ListingEvent, checkIsDue = true): L
   switch (event) {
     case 'start': return { ...s, status: 'submitting' };
     case 'await_email': return { ...s, status: 'awaiting_verification' };
+    case 'dismiss': return { ...s, status: 'not_me' };
+    case 'by_hand':
     case 'accept': return { status: 'submitted', phase: 'confirm', attempts: s.attempts + 1 };
     case 'hand_off': return { ...s, status: 'needs_you' };
     case 'blocked': return { ...s, status: 'couldnt_check' };

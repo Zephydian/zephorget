@@ -169,18 +169,22 @@ export class Agent {
     this.#store.db.prepare('UPDATE approvals SET state = ? WHERE id = ?').run(state, id);
   }
 
-  #move(listing: Listing, event: ListingEvent, note?: string, needs?: Needs) {
-    const store = this.#store;
+  /** Shared with owner.ts. Claude's tools never reach the events that belong to the person. */
+  static move(store: Store, recipe: Recipe, listing: Listing, event: ListingEvent, note?: string, needs?: Needs) {
     const due = !listing.due_at || listing.due_at <= store.now();
     const after = next(listing, event, due);
     let dueAt = listing.due_at;
-    if (after.status === 'submitted' && event === 'accept') dueAt = store.inDays(this.#recipe(listing.broker_id).processing_days ?? DEFAULT_PROCESSING_DAYS);
+    if (event === 'accept' || event === 'by_hand') dueAt = store.inDays(recipe.processing_days ?? DEFAULT_PROCESSING_DAYS);
     if (after.status === 'removed') dueAt = store.inDays(store.settings().recheck_days);
-    if (['not_removed', 'relisted', 'needs_you'].includes(after.status)) dueAt = null;
+    if (['not_removed', 'relisted', 'needs_you', 'not_me'].includes(after.status)) dueAt = null;
     if (after.status === 'couldnt_check') dueAt = store.inDays(RETRY_DAYS);
     const unfinished = event === 'start' || event === 'await_email';
     store.saveListing(listing.id, after, dueAt, needs ?? (unfinished ? listing.needs : null));
     store.addEvent(listing.broker_id, listing.id, event === 'start' ? 'step_started' : after.status, note);
     return { listing_id: listing.id, status: after.status, due_at: dueAt };
+  }
+
+  #move(listing: Listing, event: ListingEvent, note?: string, needs?: Needs) {
+    return Agent.move(this.#store, this.#recipe(listing.broker_id), listing, event, note, needs);
   }
 }
