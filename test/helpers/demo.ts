@@ -7,6 +7,7 @@ import { Agent } from '../../src/core/agent.ts';
 import { Owner } from '../../src/core/owner.ts';
 import { parseRecipe, type Recipe } from '../../src/core/recipe.ts';
 import { DAY, openStore, setUp } from '../../src/core/store.ts';
+import { Reminders } from '../../src/remind/schedule.ts';
 import { openInBrowser } from '../../src/web/open.ts';
 import { startDashboard, type DashboardOptions } from '../../src/web/server.ts';
 import { fileKeychain, PERSON, RECIPE_YAML } from './fixtures.ts';
@@ -51,7 +52,9 @@ export async function startDemo(options: { empty?: boolean; env?: 'demo' } & Par
     store.close();
   }
   const fake = fileURLToPath(new URL('fake-claude.ts', import.meta.url));
-  const dashboard = await startDashboard({ dir, keychain, recipes, chat: { command: process.execPath, commandArgs: [fake] }, ...options, onClose: () => { options.onClose?.(); rmSync(dir, { recursive: true, force: true }); } });
+  const dashboard = await startDashboard({ dir, keychain, recipes, chat: { command: process.execPath, commandArgs: [fake] },
+    // The demo and the tests never touch this Mac's real schedule.
+    reminders: new Reminders(dir, { agentsDir: join(dir, 'LaunchAgents'), run: async () => {}, platform: 'darwin' }), ...options, onClose: () => { options.onClose?.(); rmSync(dir, { recursive: true, force: true }); } });
   return { ...dashboard, dir, keychain, recipes };
 }
 
