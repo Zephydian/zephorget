@@ -44,7 +44,7 @@ export class Owner {
 
   /** Exactly what each broker would receive, and what the person would be certifying. */
   review() {
-    return this.#store.listings().filter((l) => this.#canApprove(l)).map((l) => {
+    return this.#store.listings().filter((l) => this.#canApprove(l) && this.#recipes.has(l.broker_id)).map((l) => {
       const recipe = this.#recipeFor(l);
       const approval = this.#store.liveApproval(l.id);
       return {

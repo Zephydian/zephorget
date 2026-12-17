@@ -150,7 +150,8 @@ export class Agent {
   getPending() {
     const store = this.#store;
     const now = store.now();
-    const listings = store.listings();
+    // A site can leave the list in a later release. Its history stays, but there is nothing left to do.
+    const listings = store.listings().filter((l) => this.#recipes.has(l.broker_id));
     const live = listings.map((l) => ({ l, approval: store.liveApproval(l.id) }));
     const usable = live.filter((x) => x.approval && x.approval.expires_at > now);
     const searches = new Map(store.db.prepare('SELECT broker_id, next_search_at FROM brokers').all().map((r) => [r.broker_id, r.next_search_at as string]));
