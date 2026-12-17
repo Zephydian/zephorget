@@ -56,6 +56,7 @@ export const SETTINGS = {
   theme: ['system', 'dark', 'light'],
   chat: ['open', 'closed'],
   drop_done: ['no', 'yes'],
+  reminders: ['off', 'on'],
 } as const;
 /** Smallest and largest allowed value. */
 export const NUMBER_SETTINGS = { recheck_days: [7, 365], chat_width: [320, 1200] } as const;
@@ -138,7 +139,7 @@ function assertKey(db: DatabaseSync, key: Buffer) {
 
 export async function openStore(dir: string, keychain: Keychain, clock: Clock = () => new Date()): Promise<Store> {
   const key = await keychain.get();
-  if (!key || !existsSync(join(dir, DB_FILE))) throw new Refusal('not_set_up', 'Zephorget is not set up yet. Run: zephorget setup');
+  if (!key || !existsSync(join(dir, DB_FILE))) throw new Refusal('not_set_up', 'Zephorget is not set up yet. The user needs to open it once by running: npx zephorget');
   const db = openDatabase(dir);
   try {
     assertKey(db, key);
@@ -195,7 +196,7 @@ export class Store {
 
   settings(): Settings {
     const saved = Object.fromEntries(this.db.prepare('SELECT key, value FROM settings').all().map((r) => [r.key, JSON.parse(r.value as string)]));
-    return { approval_mode: 'once_per_run', email_method: 'webmail', theme: 'system', chat: 'open', drop_done: 'no', recheck_days: 90, chat_width: 500, ...saved };
+    return { approval_mode: 'once_per_run', email_method: 'webmail', theme: 'system', chat: 'open', drop_done: 'no', reminders: 'off', recheck_days: 90, chat_width: 500, ...saved };
   }
 
   listing(id: string): Listing {
