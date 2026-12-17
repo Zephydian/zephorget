@@ -1,0 +1,148 @@
+/** Drives the real dashboard in a browser. Run with: npm run test:ui */
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { after, before, test, type TestContext } from 'node:test';
+import { chromium, type Browser, type Page } from 'playwright-core';
+import { PERSON } from './helpers/fixtures.ts';
+import { startDemo } from './helpers/demo.ts';
+import { Agent } from '../src/core/agent.ts';
+import { openStore } from '../src/core/store.ts';
+
+let browser: Browser;
+/** Any installed Chromium browser works. It opens hidden, with an empty profile. */
+const installed = [process.env.TEST_BROWSER, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser', '/usr/bin/google-chrome', '/usr/bin/chromium'].find((p) => p && existsSync(p));
+before(async () => { browser = await chromium.launch(installed ? { executablePath: installed } : { channel: 'chrome' }); });
+after(() => browser?.close());
+
+async function open(t: TestContext, { width = 1900, height = 1100, empty = false, dark = true } = {}) {
+  const demo = await startDemo({ empty });
+  const context = await browser.newContext({ viewport: { width, height }, colorScheme: dark ? 'dark' : 'light', reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(e.message)).on('console', (m) => { if (m.type() === 'error' && !/409|400/.test(m.text())) problems.push(m.text()); });
+  await page.goto(demo.url);
+  await page.getByRole('heading', { level: 1 }).waitFor();
+  t.after(async () => { await context.close(); await demo.close(); assert.deepEqual(problems, []); });
+  return { page, demo };
+}
+const go = (page: Page, name: string) => page.getByRole('navigation').getByRole('link', { name }).click();
+
+test('P3-1 first visit: fill in a profile, with mistakes explained', async (t) => {
+  const { page } = await open(t, { empty: true });
+  await page.getByRole('button', { name: 'Add details' }).click();
+  for (const [label, value] of [['First name', PERSON.first_name], ['Last name', PERSON.last_name], ['City', PERSON.city], ['State', 'Illinois'], ['Birth year', PERSON.birth_year], ['Email for opt-outs', PERSON.email]] as const) await page.getByLabel(label).first().fill(value);
+  await page.getByRole('button', { name: 'Save details' }).click();
+  await page.getByText('Use the two-letter state code').waitFor();
+  await page.getByLabel('State').fill('il');
+  await page.getByRole('button', { name: 'Save details' }).click();
+  await page.getByText('Saved.').waitFor();
+  await go(page, 'Home');
+  await page.getByRole('heading', { name: 'One thing needs you' }).waitFor();
+});
+
+test('P3-1 review: uncertain starts unticked, approve sends the rest, a missing ZIP code is explained', async (t) => {
+  const { page } = await open(t);
+  await page.getByRole('heading', { name: 'Three things need you' }).waitFor();
+  await page.getByRole('heading', { name: 'USPhonebook wants your ZIP code' }).waitFor();
+  await page.getByRole('button', { name: 'Review listings' }).click();
+  const box = (name: string) => page.getByRole('checkbox', { name: new RegExp(name) });
+  assert.equal(await box('Radaris').isChecked(), true);
+  assert.equal(await box('Whitepages').isChecked(), false);
+  assert.equal(await box('USPhonebook').isDisabled(), true);
+  await box('ThatsThem').uncheck();
+  await page.getByRole('button', { name: 'Approve 1 opt-out' }).click();
+  await page.getByText('One opt-out is approved').waitFor();
+  assert.equal(await box('Radaris').count(), 0);
+  await page.getByRole('button', { name: 'Ask Claude to start' }).click();
+  await page.getByText('I’ve approved some opt-outs').waitFor();
+});
+
+test('P3-1 approving one at a time', async (t) => {
+  const { page } = await open(t);
+  await go(page, 'Settings');
+  await page.getByLabel('Approve one opt-out at a time').check();
+  await go(page, 'Review');
+  await page.getByRole('button', { name: 'Approve this opt-out' }).first().waitFor();
+  assert.equal(await page.getByRole('checkbox').count(), 0);
+});
+
+test('P3-12 the chat can be resized by mouse and keyboard, and remembers its width', async (t) => {
+  const { page } = await open(t);
+  const panel = page.getByRole('complementary', { name: 'Chat with Claude' });
+  const width = async () => Math.round((await panel.boundingBox())!.width);
+  assert.equal(await width(), 500);
+  const edge = (await page.getByRole('separator').boundingBox())!;
+  await page.mouse.move(edge.x + 5, 500);
+  await page.mouse.down();
+  await page.mouse.move(edge.x - 145, 500, { steps: 5 });
+  await page.mouse.up();
+  assert.ok(Math.abs(await width() - 650) <= 2, `${await width()}`);
+  await page.getByRole('separator').focus();
+  await page.keyboard.press('ArrowRight');
+  const last = await width();
+  assert.ok(last < 650);
+  await page.waitForTimeout(300);
+  await page.reload();
+  await panel.waitFor();
+  assert.equal(await width(), last);
+  await page.getByRole('separator').press('Home');
+  assert.equal(await width(), 340);
+});
+
+test('the chat answers, and never offers to approve', async (t) => {
+  const { page } = await open(t, { width: 1300 });
+  assert.equal(await page.getByRole('complementary').count(), 0, 'closed at first on smaller windows');
+  await page.getByRole('button', { name: 'Talk to Claude' }).click();
+  await page.getByLabel('Message Claude').fill('Please approve them all for me');
+  await page.keyboard.press('Enter');
+  await page.getByText('I can’t approve anything').waitFor();
+  await page.getByRole('button', { name: 'Close' }).click();
+  assert.equal(await page.getByRole('complementary').count(), 0);
+});
+
+test('progress shows up by itself when Claude saves something', async (t) => {
+  const { page, demo } = await open(t);
+  await page.getByText('5 of 13 sites have let you go').waitFor();
+  const store = await openStore(demo.dir, demo.keychain, () => new Date(Date.now() + 4 * 86_400_000));
+  const agent = new Agent(store, demo.recipes);
+  const listing = agent.listBrokers().find((b) => b.id === 'peoplesearchnow')!.listings[0]!;
+  agent.recordCheck(listing.id, 'not_listed', 'No results');
+  store.close();
+  await page.getByText('6 of 13 sites have let you go').waitFor({ timeout: 5000 });
+});
+
+test('P3-7 every screen: no sideways scrolling, readable text, keyboard reachable, in both themes', async (t) => {
+  for (const dark of [true, false]) for (const width of [375, 1000, 1440, 1900]) {
+    const { page } = await open(t, { width, dark });
+    for (const name of ['Home', 'Review', 'Brokers', 'Profile', 'Settings']) {
+      await go(page, name);
+      await page.getByRole('heading', { level: 1, name }).waitFor();
+      const report = await page.evaluate<{ sideways: boolean; faint: string[]; unnamed: string[] }>(CHECK);
+      assert.equal(report.sideways, false, `${name} at ${width} scrolls sideways`);
+      assert.deepEqual(report.faint, [], `${name} at ${width}, ${dark ? 'dark' : 'light'}`);
+      assert.deepEqual(report.unnamed, [], name);
+    }
+    await page.keyboard.press('Tab');
+    assert.notEqual(await page.evaluate('document.activeElement.tagName'), 'BODY');
+  }
+});
+
+/** Contrast of every piece of text against the nearest solid background, plus controls without a name. */
+const CHECK = `(() => {
+  const rgb = (c) => { const m = c.match(/[\\d.]+/g).map(Number); return { r: m[0], g: m[1], b: m[2], a: m[3] ?? 1 }; };
+  const lum = ({ r, g, b }) => [r, g, b].map((v) => (v /= 255) <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((s, v, i) => s + v * [.2126, .7152, .0722][i], 0);
+  const ground = (e) => { for (let n = e; n; n = n.parentElement) {
+    if (n.classList.contains('sky')) return rgb('rgb(45, 35, 72)');
+    if (n.classList.contains('box') && !n.closest('.needs.on')) return rgb(getComputedStyle(n, '::before').backgroundColor);
+    const c = rgb(getComputedStyle(n).backgroundColor); if (c.a > .99) return c; } return rgb('rgb(255,255,255)'); };
+  const faint = [];
+  for (const e of document.querySelectorAll('#app *')) {
+    if (!e.checkVisibility() || e.closest('.logo, :disabled') || ![...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
+    const s = getComputedStyle(e), a = lum(rgb(s.color)), b = lum(ground(e)), ratio = (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+    const need = parseFloat(s.fontSize) >= 24 ? 3 : 4.5;
+    if (ratio < need) faint.push(e.textContent.trim().slice(0, 30) + ' ' + ratio.toFixed(2));
+    if (parseFloat(s.fontSize) < 15) faint.push('small: ' + e.textContent.trim().slice(0, 30));
+  }
+  const unnamed = [...document.querySelectorAll('button, a, input, select, summary')].filter((e) => e.checkVisibility() && !(e.textContent.trim() || e.getAttribute('aria-label') || e.labels?.length)).map((e) => e.outerHTML.slice(0, 80));
+  return { sideways: document.documentElement.scrollWidth > innerWidth, faint: [...new Set(faint)], unnamed };
+})()`;
