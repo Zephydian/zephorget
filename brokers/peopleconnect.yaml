@@ -13,7 +13,8 @@ covers:
 - Intelius
 - USSearch
 states: all
-last_tested: null
+last_tested: '2026-12-18'
+accepted_on: '2026-12-18'
 link_checked: '2026-12-18'
 steps:
 - id: request
@@ -42,5 +43,6 @@ steps:
   - middle_name
   - city
   attestation: You are the person in the record, and the details are accurate.
-notes: One opt-out covers TruthFinder, Instant Checkmate, Intelius and USSearch. The Suppression Center finds the record itself,
-  so mark it "It lists me" on the Brokers screen to start.
+notes: 'One opt-out covers TruthFinder, Instant Checkmate, Intelius and USSearch. The email button goes through a tracking
+  site: open the peopleconnect.us address inside it. The Suppression Center finds the record itself, so mark it "It lists
+  me" on the Brokers screen to start.'
