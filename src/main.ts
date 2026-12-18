@@ -1,9 +1,12 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import { Agent } from './core/agent.ts';
 import { Refusal } from './core/errors.ts';
 import { osKeychain } from './core/keychain.ts';
+import { proofFrom, unearned } from './core/proof.ts';
 import { loadRecipes } from './core/recipe.ts';
 import { defaultDir, openStore, setUp } from './core/store.ts';
 import { createServer } from './mcp/server.ts';
@@ -34,6 +37,25 @@ async function main(command: string | undefined) {
       await createServer(connect, version).connect(new StdioServerTransport());
       return;
     }
+    case 'proof': {
+      // Site names and dates only, so it is safe to share with the maintainer. Needs no key.
+      const file = join(defaultDir(), 'zephorget.db');
+      if (!existsSync(file)) throw new Refusal('not_set_up', 'Zephorget has no data on this computer yet.');
+      const db = new DatabaseSync(file, { readOnly: true });
+      const proof = proofFrom(db);
+      db.close();
+      const recipes = loadRecipes(brokersDir);
+      for (const [id, p] of [...proof].sort()) {
+        if (p.accepted_on) console.log(`${id}: accepted ${p.accepted_on}${p.confirmed_on ? `, confirmed ${p.confirmed_on}` : ''}`);
+      }
+      if (process.argv[3] === '--check') {
+        const problems = unearned(recipes.values(), proof);
+        for (const line of problems) console.error(`Unearned: ${line}`);
+        if (problems.length) process.exitCode = 1;
+        else console.error('Every Tested and Confirmed label is backed by this computer\'s record.');
+      }
+      return;
+    }
     case undefined: {
       await setUp(defaultDir(), osKeychain());
       const dashboard = await startDashboard({ dir: defaultDir(), keychain: osKeychain(), recipes: loadRecipes(brokersDir) });
@@ -43,7 +65,7 @@ async function main(command: string | undefined) {
       return;
     }
     default:
-      console.error('Usage: zephorget            open the dashboard\n       zephorget setup      create the encryption key\n       zephorget mcp        connect to Claude');
+      console.error('Usage: zephorget            open the dashboard\n       zephorget setup      create the encryption key\n       zephorget mcp        connect to Claude\n       zephorget proof      list sites that accepted an opt-out, by date');
       process.exitCode = 1;
   }
 }

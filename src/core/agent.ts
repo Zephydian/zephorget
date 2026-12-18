@@ -160,7 +160,8 @@ export class Agent {
       in_progress: usable.filter((x) => x.approval!.state === 'in_use').map((x) => ({ ...ref(x.l), steps_done: x.approval!.released })),
       approved: usable.filter((x) => x.approval!.state === 'ready').map((x) => ref(x.l)),
       checks_due: listings.filter((l) => l.due_at && l.due_at <= now && l.phase !== 'opt_out').map((l) => ({ ...ref(l), url: l.data.url, shown: l.data.shown })),
-      to_search: [...this.#recipes.keys()].filter((id) => !searches.has(id) || searches.get(id)! <= now),
+      // Sites done by hand are searched by the person, from the Brokers screen.
+      to_search: [...this.#recipes.values()].filter((r) => r.tier === 'agent' && (!searches.has(r.id) || searches.get(r.id)! <= now)).map((r) => r.id),
       waiting_for_user: listings.filter((l) => l.status === 'needs_you' || (['found', 'not_removed', 'relisted', 'submitting', 'awaiting_verification'].includes(l.status) && !usable.some((x) => x.l.id === l.id)))
         .map((l) => ({ ...ref(l), why: l.needs?.note ?? (this.#recipe(l.broker_id).tier === 'manual' ? 'The user does this one by hand, with the steps on the Brokers screen' : 'Needs approval on the Review screen') })),
     };
@@ -181,7 +182,8 @@ export class Agent {
     if (after.status === 'couldnt_check') dueAt = store.inDays(RETRY_DAYS);
     const unfinished = event === 'start' || event === 'await_email';
     store.saveListing(listing.id, after, dueAt, needs ?? (unfinished ? listing.needs : null));
-    store.addEvent(listing.broker_id, listing.id, event === 'start' ? 'step_started' : after.status, note);
+    // A hand-sent opt-out gets its own kind, so it never counts as proof that Claude's steps work.
+    store.addEvent(listing.broker_id, listing.id, event === 'start' ? 'step_started' : event === 'by_hand' ? 'sent_by_hand' : after.status, note);
     return { listing_id: listing.id, status: after.status, due_at: dueAt };
   }
 
