@@ -35,7 +35,7 @@ When only the user can move things forward, stop and tell them.
 ## Email links
 
 - If `email_method` is `self`, stop and tell the user which email to open.
-- If `get_step_details` gives an `inbox_url`, open exactly that address in a new tab of your own. Otherwise use the webmail that is open in your tabs.
+- If `get_pending_actions` or `get_step_details` gives an `inbox_url`, open exactly that address in a new tab of your own. Otherwise use the webmail that is open in your tabs.
 - You can only use tabs you opened. If the inbox you reach belongs to a different email address than the one the site wrote to, don't look around in it: ask the user to add their inbox link in Settings.
 - Search the mailbox for that site's `email_domains`, and open only the newest matching message. Don't read other messages.
 - Check the link before opening it: its address must be on the site's `allowed_domains`.

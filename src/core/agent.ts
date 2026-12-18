@@ -163,6 +163,8 @@ export class Agent {
     const searches = new Map(store.db.prepare('SELECT broker_id, next_search_at FROM brokers').all().map((r) => [r.broker_id, r.next_search_at as string]));
     const ref = (l: Listing) => ({ listing_id: l.id, broker_id: l.broker_id, status: l.status });
     return {
+      /** The person's inbox, for email links and for sites' replies. Empty means use the webmail already open. */
+      inbox_url: store.settings().inbox_url || undefined,
       in_progress: usable.filter((x) => x.approval!.state === 'in_use').map((x) => ({ ...ref(x.l), steps_done: x.approval!.released })),
       approved: usable.filter((x) => x.approval!.state === 'ready').map((x) => ref(x.l)),
       checks_due: listings.filter((l) => l.due_at && l.due_at <= now && l.phase !== 'opt_out').map((l) => ({ ...ref(l), url: l.data.url, shown: l.data.shown })),
