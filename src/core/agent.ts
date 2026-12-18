@@ -43,8 +43,8 @@ export class Agent {
   getRecipe(brokerId: string) { return this.#recipe(brokerId); }
 
   getSearchDetails(brokerId: string) {
-    const { id, search_url, allowed_domains } = this.#recipe(brokerId);
-    return { broker_id: id, search_url, allowed_domains, person: searchDetails(this.#store.profile()) };
+    const { id, search_url, search_tips, allowed_domains } = this.#recipe(brokerId);
+    return { broker_id: id, search_url, search_tips, allowed_domains, person: searchDetails(this.#store.profile()) };
   }
 
   recordSearch(brokerId: string, outcome: 'listed' | 'not_listed' | 'blocked', found: SeenListing[] = []) {

@@ -17,7 +17,7 @@ When only the user can move things forward, stop and tell them.
 ## Finding listings
 
 - Search only the sites in `to_search`. Sites done by hand are not yours to search unless the user asks.
-- Call `get_search_details`, open the site's search page and search with the name, city and state.
+- Call `get_search_details`, open the site's search page and search with the name, city and state. Follow its `search_tips` when it has them.
 - It's a strong match when the name agrees and so does the age, the current city or a past city. If anything disagrees, it's uncertain. If the name or age is clearly someone else's, leave it out.
 - Ignore sponsored results. They belong to other sites.
 - Call `record_search` for every site, even when nothing was found. Sites that can't remove listings in the person's state are still worth searching, so they know where they're listed. If a page is blocked, unclear or never finishes loading, the outcome is `blocked`.

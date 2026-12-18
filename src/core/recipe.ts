@@ -30,6 +30,8 @@ export const recipeSchema = z.strictObject({
   name: z.string().min(1),
   tier: z.enum(['agent', 'manual']),
   search_url: url,
+  /** Extra help for finding the listing on this site. */
+  search_tips: z.string().trim().min(1).optional(),
   optout_url: url,
   allowed_domains: z.array(domain).min(1),
   email_domains: z.array(domain).default([]),
