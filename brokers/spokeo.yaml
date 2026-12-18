@@ -2,6 +2,9 @@ id: spokeo
 name: Spokeo
 tier: agent
 search_url: https://www.spokeo.com/
+search_tips: 'Spokeo may ask a few questions while it searches: answer "not sure" or skip. When it shows results,
+  pick the matching person. The next page may ask for a name, email or agreement to terms: do not fill it in or agree. Its
+  address is the listing link (it contains the person''s number after a #). Record that address as the listing link.'
 optout_url: https://www.spokeo.com/optout
 allowed_domains:
 - spokeo.com
