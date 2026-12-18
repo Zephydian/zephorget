@@ -1,0 +1,34 @@
+id: searchbug
+name: Searchbug
+tier: agent
+lookup: none
+search_url: https://www.searchbug.com/
+optout_url: https://www.searchbug.com/contact-us.aspx#ccpa
+allowed_domains:
+- searchbug.com
+states: all
+last_tested: null
+link_checked: '2026-12-18'
+steps:
+- id: request
+  kind: form
+  instructions: In the form, set Reason to "Opt-Out / Do Not Sell (Individual)". Do not choose Request Deletion, which is for
+    account holders and asks for a photo ID. Fill in First Name, Last Name and Email. In Subject, write Opt-out request. In
+    Description, ask for the record to be hidden from Searchbug search results, and give the street address, city and state,
+    plus the phone number if approved. Attach nothing; the site says ID is not needed for an opt-out. The user types the
+    code shown in the picture. Then submit.
+  required_fields:
+  - first_name
+  - last_name
+  - email
+  - street
+  - city
+  - state
+  optional_fields:
+  - zip
+  - phone
+  attestation: You are asking Searchbug to hide your own record from its search results.
+notes: Not tested yet. Says opting out is open to all individuals nationwide. The form itself only requires last name, email,
+  reason and subject; its checklist also asks for full name, street address and phone in the description. Its people search
+  is paid, with the first results free, so there is no simple public search to find the listing. It is not known what the
+  page shows after sending, whether an email must be confirmed, or how long removal takes.

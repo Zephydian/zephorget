@@ -1,0 +1,21 @@
+id: veripages
+name: Veripages
+tier: manual
+search_url: https://veripages.com/
+optout_url: https://veripages.com/inner/removal-service
+allowed_domains:
+- veripages.com
+states: unknown
+last_tested: null
+link_checked: null
+steps:
+- id: request
+  kind: form
+  instructions: Search Veripages for yourself, open your profile and copy its address. Open the removal page, paste the address,
+    then give your name and email and complete the human check. Send one request for each profile.
+- id: open_email
+  kind: form
+  instructions: Open the link in the email Veripages sends you, complete the human check and press Confirm.
+notes: The site blocked our check, so these steps come from other guides and may be out of date. Guides give different addresses
+  for the removal page. One guide says anyone can use it and that the form does not ask for a state; we could not confirm
+  that on the site. Guides say an administrator reviews requests within 48 hours.

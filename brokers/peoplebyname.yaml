@@ -1,0 +1,19 @@
+id: peoplebyname
+name: PeopleByName
+tier: manual
+search_url: https://www.peoplebyname.com/
+optout_url: https://www.peoplebyname.com/remove.php
+allowed_domains:
+- peoplebyname.com
+states: unknown
+last_tested: null
+link_checked: null
+steps:
+- id: request
+  kind: form
+  instructions: Find yourself in the PeopleByName people directory and copy the Record ID shown on your listing. Open the
+    removal page and enter your name, email, Record ID and a reason for removal. Complete the human check and press Request
+    Removal.
+notes: The site blocked our check, so these steps come from other guides and may be out of date. Guides do not mention a state
+  limit, but we could not confirm that on the site. Guides say removal usually takes less than 24 hours and an email follows
+  when it is done.
