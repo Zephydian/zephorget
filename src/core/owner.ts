@@ -3,7 +3,7 @@ import { Agent, type SeenListing } from './agent.ts';
 import { Refusal } from './errors.ts';
 import { profileSchema, type Field, type Profile } from './fields.ts';
 import type { Recipe } from './recipe.ts';
-import { NUMBER_SETTINGS, SETTINGS, type GrantedStep, type Listing, type Settings, type Store } from './store.ts';
+import { NUMBER_SETTINGS, SETTINGS, WEBMAIL, type GrantedStep, type Listing, type Settings, type Store } from './store.ts';
 
 export const APPROVAL_DAYS = 7;
 
@@ -28,7 +28,9 @@ export class Owner {
   }
 
   saveSettings(changes: Partial<Settings>) {
+    if (changes.inbox_url !== undefined) changes = { ...changes, inbox_url: inboxUrl(changes.inbox_url) };
     for (const [key, value] of Object.entries(changes)) {
+      if (key === 'inbox_url') continue;
       const range = (NUMBER_SETTINGS as Record<string, readonly [number, number]>)[key];
       const valid = range
         ? Number.isInteger(value) && Number(value) >= range[0] && Number(value) <= range[1]
@@ -132,4 +134,16 @@ export class Owner {
       ])],
     }));
   }
+}
+
+/** A webmail address, kept to the site and path: "mail.google.com/mail/u/2/#inbox" becomes https://mail.google.com/mail/u/2/. */
+export function inboxUrl(value: unknown): string {
+  const text = typeof value === 'string' ? value.trim() : '';
+  if (!text) return '';
+  const link = /^https?:\/\//i.test(text) ? text : `https://${text}`;
+  const url = URL.canParse(link) ? new URL(link) : null;
+  if (!url || url.protocol !== 'https:' || !(WEBMAIL as readonly string[]).includes(url.hostname) || url.username || url.password) {
+    throw Object.assign(new Refusal('bad_setting', 'Paste the link from your webmail’s address bar, such as mail.google.com/mail/u/1/'), { fields: { inbox_url: 'Use the link from your webmail’s address bar' } });
+  }
+  return `${url.origin}${url.pathname}`;
 }

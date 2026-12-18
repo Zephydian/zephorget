@@ -60,7 +60,9 @@ export const SETTINGS = {
 } as const;
 /** Smallest and largest allowed value. */
 export const NUMBER_SETTINGS = { recheck_days: [7, 365], chat_width: [320, 1200] } as const;
-export type Settings = { [K in keyof typeof SETTINGS]: (typeof SETTINGS)[K][number] } & { [K in keyof typeof NUMBER_SETTINGS]: number };
+/** Where Claude opens the person's inbox. Only these webmail sites, so it can't be pointed anywhere else. */
+export const WEBMAIL = ['mail.google.com', 'outlook.live.com', 'outlook.office.com', 'mail.yahoo.com', 'app.fastmail.com', 'mail.proton.me', 'www.icloud.com', 'mail.aol.com'] as const;
+export type Settings = { [K in keyof typeof SETTINGS]: (typeof SETTINGS)[K][number] } & { [K in keyof typeof NUMBER_SETTINGS]: number } & { inbox_url: string };
 
 export function defaultDir(): string {
   if (process.env.ZEPHORGET_HOME) return process.env.ZEPHORGET_HOME;
@@ -196,7 +198,7 @@ export class Store {
 
   settings(): Settings {
     const saved = Object.fromEntries(this.db.prepare('SELECT key, value FROM settings').all().map((r) => [r.key, JSON.parse(r.value as string)]));
-    return { approval_mode: 'once_per_run', email_method: 'webmail', theme: 'system', chat: 'open', drop_done: 'no', reminders: 'off', recheck_days: 90, chat_width: 500, ...saved };
+    return { approval_mode: 'once_per_run', email_method: 'webmail', theme: 'system', chat: 'open', drop_done: 'no', reminders: 'off', recheck_days: 90, chat_width: 500, inbox_url: '', ...saved };
   }
 
   listing(id: string): Listing {
