@@ -44,7 +44,7 @@ When only the user can move things forward, stop and tell them.
 ## Checking
 
 - First look in the inbox for the site's reply about the request, the same careful way as for email links. If it says the request was refused or can't be processed, for example because of the person's state, call `record_check` with `denied` and say why in the note. Don't search the site in that case.
-- Otherwise, do a new search. Don't reuse an old link.
+- Otherwise, do a new search. Don't reuse an old link. A site with `lookup: none` in its recipe has no search: if its reply email says the removal is done, record `not_listed` and say so in the note; if there's no reply yet, record `blocked`.
 - Call `record_check` with what you saw. Zephorget decides what it means.
 
 ## When to stop

@@ -30,6 +30,8 @@ export const recipeSchema = z.strictObject({
   name: z.string().min(1),
   tier: z.enum(['agent', 'manual']),
   search_url: url,
+  /** "none": the site has no public search, so the person can only ask it to remove them anyway. */
+  lookup: z.enum(['search', 'none']).default('search'),
   /** Extra help for finding the listing on this site. */
   search_tips: z.string().trim().min(1).optional(),
   optout_url: url,

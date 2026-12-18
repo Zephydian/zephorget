@@ -1,6 +1,7 @@
 id: syncme
 name: Sync.ME
 tier: agent
+lookup: none
 search_url: https://sync.me/
 optout_url: https://sync.me/unsubscribe/
 allowed_domains:

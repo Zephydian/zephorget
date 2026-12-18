@@ -51,7 +51,11 @@ export async function startDashboard(options: DashboardOptions) {
   let closing: Promise<void> | undefined;
 
   const actions: Record<string, (body: unknown) => unknown> = {
-    'GET /api/view': () => ({ ...buildView(store, owner, recipes), logos, can_remind: reminders.supported }),
+    'GET /api/view': () => {
+      // Sites with no public search are offered on the Review screen once there are details to send.
+      if (store.hasProfile()) owner.offerUnsearched();
+      return { ...buildView(store, owner, recipes), logos, can_remind: reminders.supported };
+    },
     'GET /api/chat': () => ({ state: chat.state, messages: chat.messages }),
     'POST /api/chat': (b) => { chat.send(bodies.chat.parse(b).text); return {}; },
     'POST /api/chat/stop': () => { chat.stop(); return {}; },

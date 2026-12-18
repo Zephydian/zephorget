@@ -1,6 +1,7 @@
 id: pipl
 name: Pipl
 tier: agent
+lookup: none
 search_url: https://pipl.com/
 optout_url: https://pipl.com/personal-information-removal-request
 allowed_domains:

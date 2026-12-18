@@ -169,7 +169,7 @@ export class Agent {
       approved: usable.filter((x) => x.approval!.state === 'ready').map((x) => ref(x.l)),
       checks_due: listings.filter((l) => l.due_at && l.due_at <= now && l.phase !== 'opt_out').map((l) => ({ ...ref(l), url: l.data.url, shown: l.data.shown })),
       // Sites done by hand are searched by the person, from the Brokers screen.
-      to_search: [...this.#recipes.values()].filter((r) => r.tier === 'agent' && (!searches.has(r.id) || searches.get(r.id)! <= now)).map((r) => r.id),
+      to_search: [...this.#recipes.values()].filter((r) => r.tier === 'agent' && r.lookup === 'search' && (!searches.has(r.id) || searches.get(r.id)! <= now)).map((r) => r.id),
       waiting_for_user: listings.filter((l) => l.status === 'needs_you' || (['found', 'not_removed', 'relisted', 'submitting', 'awaiting_verification', 'denied'].includes(l.status) && !usable.some((x) => x.l.id === l.id)))
         .map((l) => ({ ...ref(l), why: this.#why(l) })),
     };

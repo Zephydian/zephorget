@@ -53,7 +53,7 @@ export class Owner {
       return {
         listing_id: l.id, broker: recipe.name, status: l.status, match: l.match, ...l.data, needs: l.needs,
         /** Uncertain matches start unticked. */
-        ticked: l.match === 'strong',
+        ticked: l.match === 'strong' && !l.data.unsearched,
         approved: approval !== null && approval.expires_at > this.#store.now(),
         steps: recipe.steps.map((s) => {
           const granted = this.#grant(recipe, l, []).find((g) => g.id === s.id)!;
@@ -94,6 +94,21 @@ export class Owner {
         store.addEvent(listing.broker_id, id, 'approved');
         return { listing_id: id, expires_at: store.inDays(APPROVAL_DAYS) };
       });
+    });
+  }
+
+  /**
+   * Sites with no public search can't tell anyone whether they list the person.
+   * Each one is offered once on the Review screen; nothing is sent unless the person approves it.
+   */
+  offerUnsearched() {
+    const store = this.#store;
+    return store.write(() => {
+      for (const r of this.#recipes.values()) {
+        if (r.tier !== 'agent' || r.lookup !== 'none') continue;
+        const { isNew, id } = store.addListing(r.id, { shown: 'This site has no public search, so Zephorget can’t check whether it lists you.', reason: 'Asking costs nothing but the details below', unsearched: true }, 'strong', { status: 'found', phase: 'opt_out', attempts: 0 });
+        if (isNew) store.addEvent(r.id, id, 'offered');
+      }
     });
   }
 

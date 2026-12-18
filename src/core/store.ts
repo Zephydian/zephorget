@@ -37,7 +37,8 @@ CREATE TABLE IF NOT EXISTS events (
 ) STRICT;
 `;
 
-export interface ListingData { url?: string; shown: string; reason: string }
+/** `unsearched`: offered on a site with no public search, so nobody knows if it lists the person. */
+export interface ListingData { url?: string; shown: string; reason: string; unsearched?: boolean }
 /** Something the approval did not cover. `manual` means the user has to finish it by hand. */
 export interface Needs { step?: string; fields: Field[]; note: string; manual: boolean }
 export interface Listing extends ListingState {
@@ -188,6 +189,10 @@ export class Store {
       this.db.exec('ROLLBACK');
       throw error;
     }
+  }
+
+  hasProfile(): boolean {
+    return !!this.db.prepare('SELECT 1 FROM profile').get();
   }
 
   profile(): Profile {
