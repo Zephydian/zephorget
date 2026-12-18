@@ -9,7 +9,8 @@ email_domains: []
 covers:
 - 411.com
 states: unknown
-last_tested: null
+last_tested: '2026-12-18'
+accepted_on: '2026-12-18'
 link_checked: '2026-12-18'
 steps:
 - id: request
@@ -23,4 +24,5 @@ steps:
   - phone
   optional_fields: []
   attestation: The listing is about you, and Whitepages may call your phone to verify the request.
-notes: The verification call has to be answered by a person. Also covers 411.com.
+notes: The verification call has to be answered by a person. Also covers 411.com. Tested by a volunteer by hand (reported
+  2026-12-18); not yet run from start to finish through Zephorget.
