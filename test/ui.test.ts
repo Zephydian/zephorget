@@ -14,12 +14,12 @@ const installed = [process.env.TEST_BROWSER, '/Applications/Google Chrome.app/Co
 before(async () => { browser = await chromium.launch(installed ? { executablePath: installed } : { channel: 'chrome' }); });
 after(() => browser?.close());
 
-async function open(t: TestContext, { width = 1900, height = 1100, empty = false, dark = true, motion = false } = {}) {
+async function open(t: TestContext, { width = 1900, height = 1100, empty = false, dark = true, motion = false, expected = /409|400/ } = {}) {
   const demo = await startDemo({ empty });
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: dark ? 'dark' : 'light', reducedMotion: motion ? 'no-preference' : 'reduce' });
   const page = await context.newPage();
   const problems: string[] = [];
-  page.on('pageerror', (e) => problems.push(e.message)).on('console', (m) => { if (m.type() === 'error' && !/409|400/.test(m.text())) problems.push(m.text()); });
+  page.on('pageerror', (e) => problems.push(e.message)).on('console', (m) => { if (m.type() === 'error' && !expected.test(m.text())) problems.push(m.text()); });
   await page.goto(demo.url);
   await page.getByRole('heading', { level: 1 }).waitFor();
   t.after(async () => { await context.close(); await demo.close(); assert.deepEqual(problems, []); });
@@ -151,6 +151,22 @@ test('P3-7 every screen: no sideways scrolling, readable text, keyboard reachabl
     }
     await page.keyboard.press('Tab');
     assert.notEqual(await page.evaluate('document.activeElement.tagName'), 'BODY');
+  }
+});
+
+test('the first visit and the expired link: no sideways scrolling and readable text, in both themes', async (t) => {
+  for (const dark of [true, false]) for (const width of [375, 1440]) {
+    const { page, demo } = await open(t, { width, dark, empty: true, expected: /401/ });
+    const check = async (name: string) => {
+      const report = await page.evaluate<{ sideways: boolean; faint: string[]; unnamed: string[] }>(CHECK);
+      assert.deepEqual(report, { sideways: false, faint: [], unnamed: [] }, `${name} at ${width}, ${dark ? 'dark' : 'light'}`);
+    };
+    await page.getByText('Make the internet forget you.').waitFor();
+    await check('first visit');
+    await page.evaluate('sessionStorage.clear()');
+    await page.goto(demo.url.replace(/#.*/, ''));
+    await page.getByRole('heading', { level: 1, name: 'This link has expired' }).waitFor();
+    await check('expired link');
   }
 });
 
