@@ -1,0 +1,28 @@
+id: addresssearch
+name: AddressSearch
+tier: agent
+search_url: https://www.addresssearch.com/
+optout_url: https://www.addresssearch.com/remove-info.php
+allowed_domains:
+- addresssearch.com
+states: all
+last_tested: null
+link_checked: '2026-12-18'
+steps:
+- id: request
+  kind: form
+  instructions: Fill in the name, email and full address (street, city, state and ZIP) and press Remove Yourself. The site
+    asks for every box to be filled in. It is accepted when the page confirms the request.
+  required_fields:
+  - first_name
+  - last_name
+  - email
+  - street
+  - city
+  - state
+  - zip
+  optional_fields: []
+  attestation: The information you are asking AddressSearch to remove is yours.
+notes: The site says anyone can remove themselves, at any time, for free. Its search hides part of each email and street address.
+  It gives no removal time beyond "a short time". Nobody has sent this form yet, so what the page says afterwards, and whether
+  an email follows, is not known.
