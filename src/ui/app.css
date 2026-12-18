@@ -41,7 +41,7 @@ time { font: 400 .9375rem/1.6 "IBM Plex Mono", ui-monospace, monospace; color: v
 .wordmark { position: relative; display: inline-block; white-space: nowrap; font: 600 1em/1 "Chakra Petch", system-ui, sans-serif; letter-spacing: -.02em; padding: .75em .75em .25em 0; }
 .wordmark b { font-weight: 600; color: var(--zeph); } .wordmark i { font-style: normal; color: var(--ink); }
 /* A little higher and further right than the brand file: this font's t is narrower, and it has to stay readable. */
-.wordmark svg { position: absolute; right: -.16em; top: -.12em; width: 1.43em; height: 1.86em; }
+.wordmark svg { position: absolute; right: -.16em; top: -.12em; width: 1.6em; height: 2em; }
 .side ul { display: grid; gap: .375rem; }
 .side li a { border-radius: var(--round-s); display: flex; align-items: center; gap: .75rem; height: 2.875rem; padding: 0 1rem; color: var(--soft); font-weight: 500; }
 .side li a:hover { background: var(--hover); color: var(--ink); }
@@ -165,10 +165,6 @@ a.link { color: var(--accent); font-weight: 500; text-decoration: underline; tex
 .facts { display: grid; grid-template-columns: 10rem 1fr; gap: .375rem 1rem; padding: 1.25rem 1.5rem; border-top: 1px solid var(--line); margin: 0; } .facts dt { color: var(--soft); } .facts dd { margin: 0; overflow-wrap: anywhere; }
 .bottom { position: sticky; bottom: 0; background: var(--ground); padding: 1rem 0; display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; border-top: 1px solid var(--line); } .bottom .btn { margin: 0; background: var(--action); } .bottom .btn:hover { background: var(--action-hover); }
 .oops { color: var(--ink); background: var(--tint); border: 1px solid var(--accent); border-radius: var(--round-s); padding: .875rem 1.125rem; }
-.bar { display: flex; gap: 2px; height: .75rem; margin-bottom: 1rem; } .bar i { border-radius: .1875rem; }
-.tally { display: flex; flex-wrap: wrap; gap: .5rem 2rem; } .tally li { display: flex; align-items: center; gap: .5rem; } .tally i { width: .75rem; height: .75rem; border-radius: .1875rem; } .tally b { font: 600 1.25rem/1 "Chakra Petch", sans-serif; }
-.k0 { background: var(--accent); } .k1 { background: var(--echo-1); } .k2 { background: var(--soft); } .k3 { background: var(--line); }
-.broker summary { display: grid; grid-template-columns: 3.5rem 1fr auto; gap: 1rem; align-items: center; padding: 1rem 1.5rem; cursor: pointer; list-style: none; } .broker summary::-webkit-details-marker { display: none; } .broker summary b { display: block; font: 600 1.25rem/1.3 "Chakra Petch", sans-serif; } .broker summary:hover { background: var(--hover); } .broker + .broker { border-top: 1px solid var(--line); } .broker .pad { border-top: 1px solid var(--line); display: grid; gap: 1.25rem; } .broker ol { margin: 0; padding-left: 1.5rem; list-style: decimal; display: grid; gap: .5rem; } .broker summary:focus-visible { outline-offset: -3px; }
 .form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem 1.5rem; } .form .wide { grid-column: 1 / -1; } .field { display: grid; gap: .375rem; align-content: start; } .field span { font-weight: 500; } .field small { color: var(--soft); font-size: .9375rem; } .field .bad { color: var(--ink); border-left: 0; font-weight: 500; } .field .bad::before { content: "Fix: "; color: var(--accent); }
 .form input, .form select, .typed { font: inherit; color: var(--ink); background: var(--box); border: 1px solid var(--field); border-radius: var(--round-s); height: 2.875rem; padding: 0 .875rem; width: 100%; caret-color: var(--accent); }
 .choice { display: grid; grid-template-columns: auto 1fr; gap: 0 .875rem; padding: .75rem 0; cursor: pointer; } .choice input { width: 1.25rem; height: 1.25rem; margin: .1875rem 0 0; accent-color: var(--action); } .choice small { grid-column: 2; color: var(--soft); font-size: 1rem; }
@@ -196,7 +192,30 @@ a.link { color: var(--accent); font-weight: 500; text-decoration: underline; tex
 .badge.confirmed { background: var(--removed-tint); color: var(--removed); }
 .badge.tested { background: var(--tint); color: var(--accent); }
 .badge.untested, .badge.manual { background: transparent; color: var(--soft); box-shadow: inset 0 0 0 1px var(--line); }
-.legend { display: flex; flex-wrap: wrap; gap: .75rem 2rem; margin: 0; padding: 1rem 1.5rem; border-bottom: 1px solid var(--line); color: var(--soft); }
-.legend div { display: flex; align-items: baseline; gap: .75rem; flex: 1 1 18rem; } .legend dt { flex: none; } .legend dd { margin: 0; font-size: .9375rem; }
-.legend + .broker { border-top: 0; }
-@media (max-width: 40rem) { .broker summary { grid-template-columns: 3rem 1fr; } .broker summary .badge { grid-column: 2; justify-self: start; } }
+.badge.you { background: var(--action); color: #fff; }
+
+/* brokers: pick a tab, narrow it down, open a site */
+.filters { display: grid; gap: 1rem; }
+.tabs { display: flex; flex-wrap: wrap; gap: .5rem; }
+.tabs button { font: 500 1rem/1 "IBM Plex Sans", system-ui, sans-serif; height: 2.5rem; padding: 0 .875rem; background: var(--box); color: var(--soft); border: 1px solid var(--line); border-radius: var(--round-s); cursor: pointer; } .tabs button:hover { background: var(--hover); color: var(--ink); }
+.tabs b { margin-left: .25rem; font-weight: 500; color: var(--accent); }
+.tabs button[aria-pressed="true"] { background: var(--tint); border-color: var(--accent); color: var(--ink); }
+.narrowing { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1rem; } .narrowing .typed { flex: 0 1 18rem; width: auto; } .typed::placeholder { color: var(--soft); opacity: 1; }
+.tick { display: flex; align-items: center; gap: .625rem; cursor: pointer; } .tick input { width: 1.25rem; height: 1.25rem; margin: 0; flex: none; accent-color: var(--action); }
+.plain { font: inherit; font-weight: 500; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: .2em; text-decoration-thickness: 1px; }
+.sites > header { flex-wrap: wrap; align-items: baseline; gap: .125rem 1rem; padding-block: 1.125rem; } .sites > header p { color: var(--soft); } .sites h2 .num { margin-left: .25rem; }
+.broker + .broker { border-top: 1px solid var(--line); }
+.broker > summary { display: grid; grid-template-columns: 2.5rem 1fr auto 1.375rem; gap: .25rem 1rem; align-items: center; padding: .875rem 1.5rem; cursor: pointer; list-style: none; } .broker summary::-webkit-details-marker { display: none; }
+.broker > summary:hover { background: var(--hover); } .broker > summary:focus-visible { outline-offset: -3px; border-radius: var(--round); }
+.who b, .who .soft { display: block; } .who b { font: 600 1.1875rem/1.35 "Chakra Petch", sans-serif; } .who .soft { font-size: 1rem; }
+.tags { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .375rem .5rem; }
+.turns { color: var(--soft); transition: rotate .15s; } .broker[open] > summary .turns { rotate: 180deg; }
+.broker > .pad { display: grid; gap: 1.75rem; padding: 1.5rem 1.5rem 1.75rem 5rem; border-top: 1px solid var(--line); }
+@media (prefers-reduced-motion: reduce) { .turns { transition: none; } }
+.part { display: grid; gap: .75rem; max-width: 72ch; } .part h3 { font-size: 1.0625rem; font-weight: 500; } .part .facts { padding: 0; border: 0; }
+.broker ol { margin: 0; padding-left: 1.5rem; list-style: decimal; display: grid; gap: .5rem; }
+.more-steps summary { color: var(--accent); font-weight: 500; cursor: pointer; width: fit-content; } .more-steps .part { margin-top: .875rem; }
+@media (max-width: 48rem) {
+  .broker > summary { grid-template-columns: 2.5rem 1fr 1.375rem; padding-inline: 1rem; } .sites > header { padding-inline: 1rem; } .tags { grid-column: 2 / -1; grid-row: 2; justify-content: flex-start; } .turns { grid-column: 3; grid-row: 1; }
+  .broker > .pad { padding-inline: 1rem; } .narrowing .typed { flex: 1 1 100%; }
+}
