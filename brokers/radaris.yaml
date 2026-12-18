@@ -1,0 +1,29 @@
+id: radaris
+name: Radaris
+tier: agent
+search_url: https://radaris.com/
+optout_url: https://radaris.com/control-privacy
+allowed_domains:
+- radaris.com
+email_domains:
+- radaris.com
+states: unknown
+last_tested: null
+link_checked: '2026-12-18'
+steps:
+- id: request
+  kind: form
+  instructions: Choose Next, then paste the link to the listing into "Enter URL of your page", confirm it is your information,
+    and follow the steps to ask for removal. Human checks along the way are for the user. The page should say an email was
+    sent.
+  required_fields:
+  - listing_url
+  - email
+  optional_fields: []
+  attestation: The information you are asking Radaris to remove is your own.
+- id: open_email
+  kind: email_link
+  single_use_link: true
+  instructions: Find the newest email from radaris.com about the removal and open its link once. It is accepted when the page
+    says the removal request was confirmed.
+notes: Says removal is a courtesy. Copy the listing link from the person page itself, not from the search results.

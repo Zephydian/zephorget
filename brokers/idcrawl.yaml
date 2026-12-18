@@ -1,17 +1,27 @@
 id: idcrawl
 name: IDCrawl
-tier: manual
+tier: agent
 search_url: https://www.idcrawl.com/
 optout_url: https://www.idcrawl.com/remove-my-information
 allowed_domains:
 - idcrawl.com
+email_domains:
+- idcrawl.com
 states: all
 last_tested: null
-link_checked: '2026-12-17'
+link_checked: '2026-12-18'
 steps:
-- id: step_1
+- id: request
   kind: form
-  instructions: Copy the link to your IDCrawl profile page, paste it in with your email and send it.
-- id: step_2
-  kind: form
-  instructions: Open the link in the email to finish.
+  instructions: Paste the link to the IDCrawl page and the email, and submit. The page should say an email was sent.
+  required_fields:
+  - listing_url
+  - email
+  optional_fields: []
+  attestation: The IDCrawl page you are removing is about you.
+- id: open_email
+  kind: email_link
+  single_use_link: true
+  instructions: Find the newest email from idcrawl.com about the removal and open its link once. It is accepted when the page
+    says the removal is complete.
+notes: IDCrawl gathers results from other sites. Removing the page does not remove those sites.

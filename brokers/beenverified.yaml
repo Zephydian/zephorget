@@ -1,0 +1,31 @@
+id: beenverified
+name: BeenVerified
+tier: agent
+search_url: https://www.beenverified.com/app/optout/search
+optout_url: https://www.beenverified.com/app/optout/search
+allowed_domains:
+- beenverified.com
+email_domains:
+- beenverified.com
+states: unknown
+last_tested: null
+link_checked: '2026-12-18'
+steps:
+- id: request
+  kind: form
+  instructions: Search the opt-out page with the name and state, choose the record that matches the listing, enter the email
+    and send the request. The page should say an email was sent.
+  required_fields:
+  - first_name
+  - last_name
+  - state
+  - email
+  optional_fields: []
+  attestation: You are the person in the record you are opting out.
+- id: open_email
+  kind: email_link
+  single_use_link: true
+  instructions: Find the newest email from beenverified.com about the removal and open its link once. It is accepted when
+    the page says the opt-out was verified.
+notes: Search for listings on the opt-out page itself, which is free. One opt-out per email address. Does not cover PeopleSmart
+  or Ownerly, which have their own.
