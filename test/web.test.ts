@@ -84,7 +84,7 @@ test('P3-1 a site can be tracked by hand from start to finish', async (t) => {
   assert.equal((await call('POST', '/api/search', { body: { broker_id: 'mylife', outcome: 'listed', url: 'https://elsewhere.test/x' } })).status, 409);
   await call('POST', '/api/search', { body: { broker_id: 'mylife', outcome: 'listed', url: 'https://www.mylife.example/me' } });
   const { listing_id } = (await site()).listings[0]!;
-  assert.equal((await view()).review.length, 0, 'sites done by hand are not offered for approval');
+  assert.ok(!(await view()).review.some((r) => r.listing_id === listing_id), 'sites done by hand are not offered for approval');
   await call('POST', '/api/resolve', { body: { listing_id, event: 'by_hand' } });
   assert.equal((await site()).listings[0]!.status, 'submitted');
   await call('POST', '/api/check', { body: { listing_id, seen: 'not_listed' } });

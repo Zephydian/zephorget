@@ -37,16 +37,19 @@ test('P3-1 first visit: fill in a profile, with mistakes explained', async (t) =
   await page.getByRole('button', { name: 'Save details' }).click();
   await page.getByText('Saved.').waitFor();
   await go(page, 'Home');
-  await page.getByRole('heading', { name: 'One thing needs you' }).waitFor();
+  await page.getByRole('heading', { name: 'Two things need you' }).waitFor();
+  await page.getByText('SocialCatfish can’t look you up').waitFor();
 });
 
 test('P3-1 review: uncertain starts unticked, approve sends the rest, a missing ZIP code is explained', async (t) => {
   const { page } = await open(t);
-  await page.getByRole('heading', { name: 'Three things need you' }).waitFor();
+  await page.getByRole('heading', { name: '4 things need you' }).waitFor();
   await page.getByRole('heading', { name: 'USPhonebook wants your ZIP code' }).waitFor();
+  await page.getByRole('heading', { name: 'SocialCatfish can’t look you up' }).waitFor();
   await page.getByRole('button', { name: 'Review listings' }).click();
   const box = (name: string) => page.getByRole('checkbox', { name: new RegExp(name) });
   assert.equal(await box('Radaris').isChecked(), true);
+  assert.equal(await box('SocialCatfish').isChecked(), false, 'a site that can’t look you up is never ticked for you');
   assert.equal(await box('Whitepages').isChecked(), false);
   assert.equal(await box('USPhonebook').isDisabled(), true);
   await box('ThatsThem').uncheck();

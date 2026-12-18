@@ -17,9 +17,11 @@ function tasks({ profile, review, needs, due, brokers }: View): Task[] {
   ];
   const list: Task[] = [];
   const asking = review.filter((r) => r.needs);
-  const fresh = review.filter((r) => !r.needs);
+  const fresh = review.filter((r) => !r.needs && !r.unsearched);
+  const unsearched = review.filter((r) => !r.needs && r.unsearched);
   const sure = fresh.filter((r) => r.ticked).length;
   if (fresh.length) list.push({ title: `Review ${fresh.length} ${fresh.length === 1 ? 'listing' : 'listings'}`, text: sure === fresh.length ? (sure === 1 ? 'It looks like you' : 'They all look like you') : `${sure} ${sure === 1 ? 'looks' : 'look'} like you, ${fresh.length - sure} might be someone else`, button: 'Review listings', href: '#/review' });
+  if (unsearched.length) list.push({ title: unsearched.length === 1 ? `${unsearched[0]!.broker} can’t look you up` : `${unsearched.length} sites can’t look you up`, text: 'Decide whether to ask them to remove you anyway', button: 'Decide', href: '#/review' });
   for (const r of asking.filter((x) => x.needs!.fields.length && !x.needs!.manual)) list.push({ title: `${r.broker} wants your ${r.needs!.fields.map((f) => FIELD_NAMES[f]!.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())).join(' and ')}`, text: 'You hadn’t approved that, so Claude stopped', button: 'Decide', href: '#/review' });
   for (const s of needs.filter((n) => !asking.some((r) => r.listing_id === n.listing_id && !r.needs!.manual && r.needs!.fields.length))) list.push({ title: `${s.name} needs you`, text: s.why ?? 'Claude stopped here', button: 'See what’s needed', href: `#/brokers/${s.broker_id}` });
   if (due.length) list.push({ title: `${due.length} ${due.length === 1 ? 'check is' : 'checks are'} due`, text: 'See whether these sites let you go', button: 'Ask Claude to check', say: 'Please do the checks that are due.' });
