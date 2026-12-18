@@ -3,34 +3,53 @@ name: PeopleFinders
 tier: agent
 search_url: https://www.peoplefinders.com/
 optout_url: https://www.peoplefinders.com/opt-out
-allowed_domains: [peoplefinders.com]
-email_domains: [peoplefinders.com]
-states: all
+allowed_domains:
+- peoplefinders.com
+email_domains:
+- peoplefinders.com
+states: privacy_law_states
 processing_days: 3
-last_tested: 2026-12-16
-accepted_on: 2026-12-16
-link_checked: 2026-12-16
+last_tested: '2026-12-16'
+accepted_on: '2026-12-16'
+link_checked: '2026-12-16'
 steps:
-  - id: request
-    kind: form
-    instructions: >
-      Open the opt-out page and choose Next under "Right to Opt-out". Keep "The subject of the request".
-      Fill in the details, tick the certification box and send the request. The page should say an email was sent.
-    required_fields: [first_name, last_name, email]
-    optional_fields: [middle_name]
-    attestation: You are the person this request is about, and PeopleFinders may email you about it.
-  - id: open_email
-    kind: email_link
-    single_use_link: true
-    instructions: >
-      Find the newest email titled "Complete your peoplefinders.com Privacy Request". Gmail may group it with an
-      older one and fold the text. Open its link once, only when ready to finish the next step right away.
-  - id: removal_form
-    kind: form
-    instructions: >
-      Fill in the Record Suppression Form, tick the certification box and submit.
-      It is accepted when the page says the information was submitted successfully.
-    required_fields: [first_name, last_name, email, street, city, state]
-    optional_fields: [middle_name, phone, birth_date]
-    attestation: You are the person the details belong to, and they are accurate.
-notes: Treats removal as a courtesy in every state. Check with a new search, not a saved link. Ignore the paid partner offer.
+- id: request
+  kind: form
+  instructions: 'Open the opt-out page and choose Next under "Right to Opt-out". Keep "The subject of the request". Fill in
+    the details, tick the certification box and send the request. The page should say an email was sent.
+
+    '
+  required_fields:
+  - first_name
+  - last_name
+  - email
+  optional_fields:
+  - middle_name
+  attestation: You are the person this request is about, and PeopleFinders may email you about it.
+- id: open_email
+  kind: email_link
+  single_use_link: true
+  instructions: 'Find the newest email titled "Complete your peoplefinders.com Privacy Request". Gmail may group it with an
+    older one and fold the text. Open its link once, only when ready to finish the next step right away.
+
+    '
+- id: removal_form
+  kind: form
+  instructions: 'Fill in the Record Suppression Form, tick the certification box and submit. It is accepted when the page
+    says the information was submitted successfully.
+
+    '
+  required_fields:
+  - first_name
+  - last_name
+  - email
+  - street
+  - city
+  - state
+  optional_fields:
+  - middle_name
+  - phone
+  - birth_date
+  attestation: You are the person the details belong to, and they are accurate.
+notes: 'Only removes listings for people in states with a privacy law: it refused a request from Illinois by email (2026-12-17).
+  Check with a new search, not a saved link. Ignore the paid partner offer.'
