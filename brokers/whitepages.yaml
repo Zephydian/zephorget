@@ -1,0 +1,26 @@
+id: whitepages
+name: Whitepages
+tier: agent
+search_url: https://www.whitepages.com/
+optout_url: https://www.whitepages.com/suppression-requests
+allowed_domains:
+- whitepages.com
+email_domains: []
+covers:
+- 411.com
+states: unknown
+last_tested: null
+link_checked: '2026-12-18'
+steps:
+- id: request
+  kind: form
+  instructions: 'Paste the link to the listing and choose Next. Confirm it is the right listing, pick a reason for removal,
+    and enter the phone number for the verification call. Before asking for the call, tell the user to have that phone ready:
+    Whitepages calls it and the user enters the code shown on the page. Wait until they say it is done. It is accepted when
+    the page says the listing will be removed.'
+  required_fields:
+  - listing_url
+  - phone
+  optional_fields: []
+  attestation: The listing is about you, and Whitepages may call your phone to verify the request.
+notes: The verification call has to be answered by a person. Also covers 411.com.
