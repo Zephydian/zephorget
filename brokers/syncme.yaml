@@ -7,7 +7,8 @@ optout_url: https://sync.me/unsubscribe/
 allowed_domains:
 - sync.me
 states: all
-last_tested: null
+last_tested: '2026-12-18'
+accepted_on: '2026-12-18'
 link_checked: '2026-12-17'
 steps:
 - id: request

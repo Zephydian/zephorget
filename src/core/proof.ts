@@ -33,10 +33,11 @@ export function proofFrom(db: DatabaseSync): Map<string, Proof> {
  * whitepages, checkpeople: a volunteer opted out by hand, reported on this date.
  * radaris: Claude sent it through Zephorget; its confirmation email was slow, so it was not recorded as accepted that day.
  * idcrawl: Claude sent it through Zephorget; the site said its team would review it.
+ * pipl: Claude filled it in through Zephorget, but Submit stayed switched off; the maintainer sent it and the site thanked them. May need hand submission.
  */
 const TRIAL: Record<string, string> = {
   peoplefinders: '2026-12-16', usphonebook: '2026-12-16',
-  whitepages: '2026-12-18', checkpeople: '2026-12-18', radaris: '2026-12-18', idcrawl: '2026-12-18',
+  whitepages: '2026-12-18', checkpeople: '2026-12-18', radaris: '2026-12-18', idcrawl: '2026-12-18', pipl: '2026-12-18',
 };
 
 /** Recipes that claim more than the record shows. Empty means every badge is earned. */
