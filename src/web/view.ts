@@ -6,7 +6,7 @@ import type { Listing, Settings, Store } from '../core/store.ts';
 
 export type Group = 'listed' | 'leaving' | 'gone';
 export interface Site { listing_id: string; broker_id: string; name: string; status: string; match: string; url?: string; shown: string; why?: string; approved: boolean; at: string | null; due_at: string | null }
-export interface Broker { id: string; name: string; tier: string; states: string; search_url: string; optout_url: string; last_tested: string | null; badge: Badge; accepted_on: string | null; confirmed_on: string | null; stale: boolean; search: string; searched_at: string | null; notes?: string; steps: string[]; listings: Site[] }
+export interface Broker { id: string; name: string; tier: string; states: string; search_url: string; optout_url: string; last_tested: string | null; badge: Badge; accepted_on: string | null; confirmed_on: string | null; link_checked: string | null; stale: boolean; search: string; searched_at: string | null; notes?: string; steps: string[]; listings: Site[] }
 export type Review = ReturnType<Owner['review']>[number];
 export interface View {
   profile: Profile | null; settings: Settings;
@@ -71,7 +71,7 @@ export function buildView(store: Store, owner: Owner, recipes: ReadonlyMap<strin
     log: store.recentEvents(40).filter((e) => e.kind !== 'step_started').slice(0, 8).map((e) => ({ at: e.at, name: name(e.broker_id), kind: e.kind })),
     brokers: [...recipes.values()].map((r) => ({
       id: r.id, name: r.name, tier: r.tier, states: r.states, search_url: r.search_url, optout_url: r.optout_url, last_tested: r.last_tested, notes: r.notes,
-      badge: badge(r), accepted_on: r.accepted_on, confirmed_on: r.confirmed_on,
+      badge: badge(r), accepted_on: r.accepted_on, confirmed_on: r.confirmed_on, link_checked: r.link_checked,
       // Steps nobody has tried yet are "Not tested yet", not stale.
       stale: r.tier === 'agent' && !!r.last_tested && Date.parse(now) - Date.parse(r.last_tested) > STALE_DAYS * 86_400_000,
       search: (searched.get(r.id)?.status ?? 'not_started') as string, searched_at: (searched.get(r.id)?.searched_at ?? null) as string | null,
