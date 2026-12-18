@@ -159,26 +159,27 @@ test('Brokers: tabs, filters and links lead to the right sites', async (t) => {
   await page.getByText('SocialCatfish can’t look you up, so it’s your call').waitFor();
   await go(page, 'Brokers');
   const rows = page.locator('.broker'), tab = (name: string) => page.getByRole('group', { name: 'Show sites' }).getByRole('button', { name });
-  await page.getByText('Showing all 15 sites.').waitFor();
+  const count = (text: string) => page.locator('.filters').getByText(text, { exact: true }).waitFor();
+  await count('15 sites');
   assert.equal(await rows.count(), 15);
-  for (const [name, count] of [['Needs you', 7], ['Still list you', 4], ['Letting go', 4], ['Not known yet', 1], ['Don’t list you', 1], ['Gone', 5]] as const) {
+  for (const [name, n] of [['Needs you', 7], ['Still list you', 4], ['Letting go', 4], ['Not known yet', 1], ['Don’t list you', 1], ['Gone', 5]] as const) {
     await tab(name).click();
-    await page.getByText(`Showing ${count} of 15 sites.`).waitFor();
-    assert.equal(await rows.count(), count, name);
+    await page.locator('.filters').getByText(`${n} of 15 sites`).waitFor();
+    assert.equal(await rows.count(), n, name);
     assert.equal(await tab(name).getAttribute('aria-pressed'), 'true');
   }
   await page.getByRole('button', { name: 'Clear filters' }).click();
-  await page.getByLabel('Who does the opt-out').selectOption({ label: 'You do it by hand' });
+  await page.getByRole('group', { name: 'Who does the opt-out' }).getByRole('button', { name: 'By hand' }).click();
   assert.deepEqual(await rows.evaluateAll((r) => r.map((e: { id: string }) => e.id)), ['site-mylife']);
   await page.getByLabel('Find a site').fill('zzz');
   await page.getByText('No sites match these filters.').waitFor();
   await page.evaluate("location.hash = '#/brokers/radaris'");
   await page.locator('#site-radaris[open]').waitFor();
-  await page.getByText('Showing all 15 sites.').waitFor();
+  await count('15 sites');
   await page.locator('#site-radaris').getByRole('button', { name: 'Open Review' }).waitFor();
   assert.deepEqual((await page.evaluate<{ faint: string[]; unnamed: string[] }>(CHECK)).faint, []);
   await page.evaluate("location.hash = '#/brokers/gone'");
-  await page.getByText('Showing 5 of 15 sites.').waitFor();
+  await page.locator('.filters').getByText('5 of 15 sites').waitFor();
 });
 
 test('the first visit and the expired link: no sideways scrolling and readable text, in both themes', async (t) => {

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { api, type Broker, type Group, type Site, type View } from './api.ts';
-import { Box, Logo, Name, Oops, Out, useAction } from './parts.tsx';
+import { Box, Icon, Logo, Name, Oops, Out, useAction } from './parts.tsx';
 import type { ScreenProps } from './screens.tsx';
 import { brokerLine, date, day, note } from './words.ts';
 
@@ -15,6 +15,7 @@ const STANDINGS: [Standing, string, string][] = [
 ];
 type Tab = 'all' | 'you' | Standing;
 const TABS: [Tab, string][] = [['all', 'All'], ['you', 'Needs you'], ...STANDINGS.map(([id, label]) => [id, label] as [Tab, string])];
+const WHO = [['anyone', 'All sites'], ['agent', 'Claude does it'], ['manual', 'By hand']] as const;
 const START = { tab: 'all' as Tab, find: '', who: 'anyone', here: false };
 
 function standing(b: Broker, groups: View['groups']): Standing {
@@ -55,19 +56,19 @@ export function Brokers({ view, refresh, open }: ScreenProps & { open?: string }
     <div className="stack">
       <p className="lede" style={{ margin: 0 }}>Claude can handle {byClaude} of these {view.brokers.length} sites. For the rest, you get the link and the steps, and Zephorget keeps track.</p>
       {view.profile?.state === 'CA' && <Drop done={view.settings.drop_done === 'yes'} refresh={refresh} />}
-      <div className="filters">
-        <div className="tabs" role="group" aria-label="Show sites by where you stand">{TABS.map(([id, label]) => <button key={id} type="button" aria-pressed={filter.tab === id} onClick={() => change({ tab: id })}>{label} <b className="num">{inTab(id).length}</b></button>)}</div>
+      <section className="box filters" aria-label="Filters">
+        <div className="tabs" role="group" aria-label="Show sites by where you stand">{TABS.map(([id, label]) => <button key={id} type="button" className={`at-${id}`} aria-pressed={filter.tab === id} onClick={() => change({ tab: id })}>{id !== 'all' && <Icon name={id} />}<span>{label}</span> <b className="num">{inTab(id).length}</b></button>)}</div>
         <div className="narrowing">
-          <input className="typed" type="search" aria-label="Find a site" placeholder="Find a site" value={filter.find} onChange={(e) => change({ find: e.target.value })} />
-          <select className="typed" aria-label="Who does the opt-out" value={filter.who} onChange={(e) => change({ who: e.target.value })}><option value="anyone">Claude or by hand</option><option value="agent">Claude does it</option><option value="manual">You do it by hand</option></select>
-          {elsewhere && <label className="tick"><input type="checkbox" checked={filter.here} onChange={(e) => change({ here: e.target.checked })} />Hide sites that won’t remove people in my state</label>}
+          <label className="find"><Icon name="search" /><input className="typed" type="search" aria-label="Find a site" placeholder="Find a site" value={filter.find} onChange={(e) => change({ find: e.target.value })} /></label>
+          <div className="either" role="group" aria-label="Who does the opt-out">{WHO.map(([id, label]) => <button key={id} type="button" aria-pressed={filter.who === id} onClick={() => change({ who: id })}>{label}</button>)}</div>
+          {elsewhere && <label className="tick"><input type="checkbox" checked={filter.here} onChange={(e) => change({ here: e.target.checked })} />Hide “Not in your state”</label>}
+          <p className="soft" role="status">{filtered ? `${shown.length} of ${sites.length} sites` : `${sites.length} sites`}{filtered && <> <button className="plain" type="button" onClick={() => setFilter(START)}>Clear filters</button></>}</p>
         </div>
-        <p className="soft" role="status">{filtered ? `Showing ${shown.length} of ${sites.length} sites.` : `Showing all ${sites.length} sites.`}{filtered && <> <button className="plain" type="button" onClick={() => setFilter(START)}>Clear filters</button></>}</p>
-      </div>
+      </section>
       {!shown.length && <Box><p className="pad soft">No sites match these filters.</p></Box>}
       {STANDINGS.map(([id, title, text]) => {
         const rows = shown.filter((s) => s.at === id);
-        return rows.length > 0 && <section key={id} className="box sites"><header><h2>{title} <span className="num soft">{rows.length}</span></h2><p>{text}</p></header>{rows.map(({ b, you }) => <BrokerRow key={b.id} b={b} you={you} decide={view.review.some((r) => b.listings.some((l) => l.listing_id === r.listing_id))} refresh={refresh} />)}</section>;
+        return rows.length > 0 && <section key={id} className={`box sites at-${id}`}><header><span className="sign"><Icon name={id} /></span><h2>{title} <span className="num soft">{rows.length}</span></h2><p>{text}</p></header>{rows.map(({ b, you }) => <BrokerRow key={b.id} b={b} you={you} decide={view.review.some((r) => b.listings.some((l) => l.listing_id === r.listing_id))} refresh={refresh} />)}</section>;
       })}
       <Box title="What the labels mean"><dl className="facts">{(['confirmed', 'tested', 'untested'] as const).map((k) => <Fact key={k} name={<span className={`badge ${k}`}>{BADGES[k][0]}</span>}>{BADGES[k][1]}.</Fact>)}</dl></Box>
     </div>
