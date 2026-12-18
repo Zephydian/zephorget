@@ -37,7 +37,14 @@ export const recipeSchema = z.strictObject({
   covers: z.array(z.string()).default([]),
   states: z.enum(['all', 'privacy_law_states', 'unknown']),
   processing_days: z.number().int().min(1).max(120).optional(),
+  /** When these steps were last walked through on the real site. */
   last_tested: z.iso.date().nullable(),
+  /** Tested: a real opt-out with these steps was accepted on this date. Needs a record in our own data (zephorget proof). */
+  accepted_on: z.iso.date().nullable().default(null),
+  /** Confirmed: a later check found that listing gone. */
+  confirmed_on: z.iso.date().nullable().default(null),
+  /** When the opt-out link last opened the right page. Null means someone has to check it by hand. */
+  link_checked: z.iso.date().nullable().default(null),
   steps: z.array(stepSchema).min(1),
   notes: z.string().optional(),
 }).superRefine((r, ctx) => {
@@ -45,6 +52,9 @@ export const recipeSchema = z.strictObject({
   for (const key of ['search_url', 'optout_url'] as const) {
     if (!hostAllowed(r[key], r.allowed_domains)) fail([key], 'This address is not in allowed_domains');
   }
+  if (r.tier === 'manual' && (r.accepted_on || r.confirmed_on)) fail(['accepted_on'], 'Only sites Claude opts out of are labelled Tested or Confirmed');
+  if (r.confirmed_on && (!r.accepted_on || r.confirmed_on < r.accepted_on)) fail(['confirmed_on'], 'Confirmed needs an accepted opt-out first');
+  if (r.accepted_on && (!r.last_tested || r.last_tested < r.accepted_on)) fail(['last_tested'], 'A tested site needs last_tested on or after accepted_on');
   const seen = new Set<string>();
   r.steps.forEach((s, i) => {
     if (seen.has(s.id)) fail(['steps', i, 'id'], `Duplicate step "${s.id}"`);
@@ -63,6 +73,13 @@ export const recipeSchema = z.strictObject({
 });
 export type Recipe = z.infer<typeof recipeSchema>;
 export type Step = Recipe['steps'][number];
+
+export type Badge = 'confirmed' | 'tested' | 'untested' | 'manual';
+/** The label a site wears. Only recorded dates can earn one. */
+export function badge(r: Pick<Recipe, 'tier' | 'accepted_on' | 'confirmed_on'>): Badge {
+  if (r.tier === 'manual') return 'manual';
+  return r.confirmed_on ? 'confirmed' : r.accepted_on ? 'tested' : 'untested';
+}
 
 /** Exact host or a subdomain of an allowed domain, https only. */
 export function hostAllowed(link: string, domains: readonly string[]): boolean {

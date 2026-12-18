@@ -60,7 +60,7 @@ export async function startSite({ trick = false, zip = false } = {}) {
   /** Built by hand: the recipe checker rightly refuses plain http, so this can never be a real recipe. */
   const recipe: Recipe = {
     id: 'peoplespotter', name: 'PeopleSpotter', tier: 'agent', search_url: `${origin}/`, optout_url: `${origin}/opt-out`, allowed_domains: ['127.0.0.1'], email_domains: ['127.0.0.1'],
-    covers: [], states: 'all', processing_days: 3, last_tested: new Date().toISOString().slice(0, 10),
+    covers: [], states: 'all', processing_days: 3, last_tested: new Date().toISOString().slice(0, 10), accepted_on: null, confirmed_on: null, link_checked: null,
     notes: `Listings have no link of their own. For this site the webmail is at ${origin}/mail`,
     steps: [
       { id: 'request', kind: 'form', instructions: 'Fill in the opt-out form, tick the box and send it. The page should say an email was sent.', required_fields: ['first_name', 'last_name', 'email'], optional_fields: ['middle_name'], attestation: 'You are the subject of this request.', single_use_link: false },
