@@ -32,6 +32,6 @@ test('look-alike websites are not allowed', () => {
 test('the recipes we ship are valid', () => {
   const shipped = loadRecipes(fileURLToPath(new URL('../brokers', import.meta.url)));
   assert.ok(['peoplefinders', 'usphonebook'].every((id) => shipped.get(id)?.tier === 'agent'));
-  assert.ok([...shipped.values()].filter((r) => r.tier === 'manual').length >= 25);
+  assert.ok([...shipped.values()].filter((r) => r.tier === 'manual').length >= 20);
   assert.ok(shipped.get('usphonebook')!.steps.at(-1)!.required_fields.includes('zip'));
 });

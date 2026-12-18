@@ -1,6 +1,6 @@
 id: pipl
 name: Pipl
-tier: manual
+tier: agent
 search_url: https://pipl.com/
 optout_url: https://pipl.com/personal-information-removal-request
 allowed_domains:
@@ -9,9 +9,19 @@ states: all
 last_tested: null
 link_checked: '2026-12-17'
 steps:
-- id: step_1
+- id: request
   kind: form
-  instructions: Fill in your name and email, choose Deletion as the request type, and send it.
-- id: step_2
-  kind: form
-  instructions: Pipl may email you to confirm.
+  instructions: 'Fill in the full name and email, choose Deletion as the request type, and write a short message asking to
+    delete the records about this person. The page shows a math question: the user answers it, never Claude. Then submit.
+    It is accepted when the page confirms the request.'
+  required_fields:
+  - first_name
+  - last_name
+  - email
+  optional_fields:
+  - phone
+  - city
+  - state
+  attestation: You are asking Pipl to delete your own details.
+email_domains:
+- pipl.com

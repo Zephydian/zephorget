@@ -1,0 +1,27 @@
+id: socialcatfish
+name: SocialCatfish
+tier: agent
+search_url: https://socialcatfish.com/
+optout_url: https://socialcatfish.com/opt-out/?id=request_optout
+allowed_domains:
+- socialcatfish.com
+states: all
+processing_days: 15
+last_tested: null
+link_checked: '2026-12-18'
+steps:
+- id: request
+  kind: form
+  instructions: 'Open the opt-out link directly; no search is needed. Pick the state, fill in the first name, last name and
+    email, and submit. Leave the authorized agent box unticked. It is accepted when the page confirms the request.'
+  required_fields:
+  - first_name
+  - last_name
+  - email
+  - state
+  optional_fields:
+  - listing_url
+  - phone
+  attestation: You are asking SocialCatfish to remove your own details.
+notes: Says it honors requests from residents of all U.S. states and deletes what it can match to you within 15 days. It
+  may ask for proof of identity if a request looks fraudulent.

@@ -1,0 +1,37 @@
+id: privaterecords
+name: PrivateRecords
+tier: agent
+search_url: https://www.privaterecords.net/
+optout_url: https://www.privaterecords.net/api/helper/optOutLight/search?type=removal
+allowed_domains:
+- privaterecords.net
+email_domains:
+- privaterecords.net
+states: all
+processing_days: 45
+last_tested: null
+link_checked: '2026-12-18'
+steps:
+- id: request
+  kind: form
+  instructions: 'Open the removal link directly; no search is needed. Choose Remove My Information, not Your Privacy Choices
+    (that one does not remove a listing). Fill in the name, birth date, city, ZIP, state and email, leave the on-behalf box
+    unticked, and submit. The page should say a confirmation email was sent.'
+  required_fields:
+  - first_name
+  - last_name
+  - birth_date
+  - city
+  - zip
+  - state
+  - email
+  optional_fields:
+  - middle_name
+  attestation: You are asking PrivateRecords to remove your own details.
+- id: open_email
+  kind: email_link
+  single_use_link: true
+  instructions: Find the newest email from privaterecords.net about the removal and open its link once. Nothing is removed
+    until it is clicked. It is accepted when the page says the request was confirmed.
+notes: No state limit. Stops results for the person in new searches, existing reports and later records. Answers within
+  10 business days and finishes within 45 days.
