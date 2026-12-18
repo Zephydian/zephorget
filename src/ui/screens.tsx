@@ -233,6 +233,17 @@ export function ProfileScreen({ view, refresh }: ScreenProps) {
 }
 
 /* ---------- Settings ---------- */
+function Inbox({ saved, refresh }: { saved: string; refresh: () => void }) {
+  const [text, setText] = useState(saved);
+  const [done, setDone] = useState(false);
+  const { busy, error, run } = useAction(refresh);
+  const save = () => { setDone(false); void run(() => api('settings', { inbox_url: text })).then((ok) => setDone(ok)); };
+  return <div className="form" style={{ marginTop: '1.25rem' }}><label className="field wide"><span>Your inbox link</span>
+    <input value={text} onChange={(e) => { setText(e.target.value); setDone(false); }} placeholder="mail.google.com/mail/u/0/" aria-invalid={!!error} maxLength={300} />
+    <small className={error ? 'bad' : ''}>{error || 'Copy it from your webmail’s address bar. Claude opens exactly this inbox, which matters if you’re signed in to more than one.'}</small></label>
+    <div className="acts"><button className="btn calm" type="button" disabled={busy || text.trim() === saved} onClick={save}>Save link</button>{done && <span role="status">Saved.</span>}</div></div>;
+}
+
 export function SettingsScreen({ view, refresh, onDeleted }: ScreenProps & { onDeleted: () => void }) {
   const { error, run } = useAction(refresh);
   const [typed, setTyped] = useState('');
@@ -246,7 +257,8 @@ export function SettingsScreen({ view, refresh, onDeleted }: ScreenProps & { onD
     <div className="stack narrow">
       <Oops>{error}</Oops>
       <Box title="Approvals"><div className="pad">{choices('approval_mode', [['once_per_run', 'Approve a whole list at once', 'You see every listing and detail first, then approve together.'], ['every_submission', 'Approve one opt-out at a time', 'The next one waits until the current one is finished.']])}</div></Box>
-      <Box title="Confirmation emails"><div className="pad">{choices('email_method', [['webmail', 'Claude opens the links', 'It searches your webmail only for that site’s message, and opens links only to that site.'], ['self', 'I’ll open the links myself', 'Claude stops and tells you which email to look for.']])}</div></Box>
+      <Box title="Confirmation emails"><div className="pad">{choices('email_method', [['webmail', 'Claude opens the links', 'It searches your webmail only for that site’s message, and opens links only to that site.'], ['self', 'I’ll open the links myself', 'Claude stops and tells you which email to look for.']])}
+        {settings.email_method === 'webmail' && <Inbox saved={view.settings.inbox_url} refresh={refresh} />}</div></Box>
       <Box title="Checking again"><div className="pad form"><label className="field"><span>Check that I’m still gone every</span><select value={settings.recheck_days} onChange={(e) => set({ recheck_days: Number(e.target.value) })}>{[30, 60, 90, 180].map((d) => <option key={d} value={d}>{d} days</option>)}</select><small>Sites can list you again later.</small></label></div></Box>
       <Box title="Reminders"><div className="pad stack">{view.can_remind ? <>
         <div><label className="choice"><input type="checkbox" checked={settings.reminders === 'on'} onChange={(e) => set({ reminders: e.target.checked ? 'on' : 'off' })} /><span>Remind me when a check is due</span><small>Once a day, your Mac runs a small check that reads only site names and dates, then stops. macOS may tell you that a background item was added. That’s this.</small></label></div>

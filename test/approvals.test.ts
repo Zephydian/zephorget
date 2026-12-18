@@ -131,3 +131,19 @@ test('the profile cannot hold an SSN, ID or relatives', async (t) => {
     assert.throws(() => owner.saveProfile({ ...PERSON, ...extra }));
   }
 });
+
+test('the inbox link can only point at a webmail site, and Claude gets it with the email step', async (t) => {
+  const { agent, owner, find, store } = await world(t);
+  owner.saveSettings({ inbox_url: 'mail.google.com/mail/u/2/#inbox' });
+  assert.equal(store.settings().inbox_url, 'https://mail.google.com/mail/u/2/');
+  for (const bad of ['https://evil.test/mail', 'http://mail.google.com/mail/u/0/', 'https://mail.google.com.evil.test/', 'https://user:pw@mail.google.com/', 'javascript:alert(1)']) {
+    assert.throws(() => owner.saveSettings({ inbox_url: bad }), refused('bad_setting'), bad);
+  }
+  assert.equal(store.settings().inbox_url, 'https://mail.google.com/mail/u/2/', 'a refused link changes nothing');
+  const id = find();
+  owner.approve([id]);
+  agent.getStepDetails(id, 'request');
+  assert.equal(agent.getStepDetails(id, 'open_email').inbox_url, 'https://mail.google.com/mail/u/2/');
+  owner.saveSettings({ inbox_url: '' });
+  assert.equal(store.settings().inbox_url, '');
+});

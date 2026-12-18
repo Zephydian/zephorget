@@ -105,6 +105,8 @@ export class Agent {
         allowed_domains: recipe.allowed_domains, email_domains: recipe.email_domains,
         details: Object.fromEntries(fields.map((f) => [f, store.value(f, listing)])),
         email_method: store.settings().email_method,
+        // Open exactly this inbox in your own tab. Empty means use the webmail that is open.
+        inbox_url: store.settings().inbox_url || undefined,
       };
     });
   }
