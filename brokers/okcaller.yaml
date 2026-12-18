@@ -6,7 +6,7 @@ search_url: https://www.okcaller.com/
 optout_url: https://www.okcaller.com/faq.php
 allowed_domains:
 - okcaller.com
-states: all
+states: unknown
 last_tested: null
 link_checked: '2026-12-18'
 steps:
