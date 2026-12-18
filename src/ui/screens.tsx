@@ -149,6 +149,7 @@ function BrokerRow({ b, refresh, open }: { b: Broker; refresh: () => void; open:
       <summary><Logo id={b.id} name={b.name} /><span><b><Name>{b.name}</Name></b><span className="soft">{brokerLine(b)}</span></span><Badge b={b} /></summary>
       <div className="pad">
         {b.stale && <p className="flag">These steps haven’t been tested in a while, so the site may have changed.</p>}
+        {!b.removes_here && <p className="flag">This site only removes listings for people in states with a privacy law, and yours doesn’t have one yet. Zephorget will offer it again if that changes.</p>}
         {b.tier === 'manual' && !b.link_checked && <p className="flag">This site blocks our link check, so its opt-out page may have moved. If the link doesn’t work, look for “opt out” or “do not sell” at the bottom of the site.</p>}
         {b.listings.filter((l) => l.status !== 'not_me').map((l) => <div key={l.listing_id} className="stack" style={{ gap: '.75rem' }}>
           <p><b>{note(l)}.</b> {l.shown}{l.url && <> <Out href={l.url}>Open the listing</Out></>}{l.why && <><br /><span className="soft">{l.why}</span></>}</p>
@@ -175,7 +176,8 @@ const BADGES = {
 function Badge({ b }: { b: Broker }) {
   const [text, why] = BADGES[b.badge];
   const when = b.badge === 'confirmed' ? b.confirmed_on : b.badge === 'tested' ? b.accepted_on : null;
-  return <span className={`badge ${b.badge}`} title={when ? `${why}, ${date(when)}.` : `${why}.`}>{text}</span>;
+  const only = b.states === 'privacy_law_states' && b.badge !== 'manual' ? ' · privacy-law states' : '';
+  return <span className={`badge ${b.badge}`} title={when ? `${why}, ${date(when)}.` : `${why}.`}>{text}{only}</span>;
 }
 
 function Legend() {
