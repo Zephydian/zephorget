@@ -80,6 +80,4 @@ test('Claude searches only the sites it opts out of', async (t) => {
 
 test('search tips in a recipe reach the agent with the search details', () => {
   assert.equal(withDates('last_tested: null\nsearch_tips: Copy the address of the next page.').search_tips, 'Copy the address of the next page.');
-  const spokeo = loadRecipes(fileURLToPath(new URL('../brokers', import.meta.url))).get('spokeo')!;
-  assert.match(spokeo.search_tips!, /do not fill it in/);
 });

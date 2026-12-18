@@ -1,14 +1,9 @@
 id: spokeo
 name: Spokeo
-tier: agent
+tier: manual
 search_url: https://www.spokeo.com/
-search_tips: 'Spokeo may ask a few questions while it searches: answer "not sure" or skip. When it shows results,
-  pick the matching person. The next page may ask for a name, email or agreement to terms: do not fill it in or agree. Its
-  address is the listing link (it contains the person''s number after a #). Record that address as the listing link.'
 optout_url: https://www.spokeo.com/optout
 allowed_domains:
-- spokeo.com
-email_domains:
 - spokeo.com
 states: all
 last_tested: null
@@ -16,18 +11,11 @@ link_checked: '2026-12-18'
 steps:
 - id: request
   kind: form
-  instructions: 'Paste the listing link and the email, and press Opt Out. The listing link is the address of the page that
-    opens when you pick the person in the search results, even if that page asks for a name, email or terms: copy its address
-    and do not fill it in. The page should say an email was sent.'
-  required_fields:
-  - listing_url
-  - email
-  optional_fields: []
-  attestation: The Spokeo listing you are removing is about you.
+  instructions: Search Spokeo for yourself. It asks for a name, email and agreement to its terms before it shows results;
+    decide for yourself whether to give them. Open your listing, copy its address, paste it with your email into the opt-out
+    form, and press Opt Out.
 - id: open_email
-  kind: email_link
-  single_use_link: true
-  instructions: Find the newest email from spokeo.com about the opt-out and open its link once. It is accepted when the page
-    says the request was received.
-notes: Says it lets anyone opt out, whatever their state. Each listing has its own link and is removed separately. Takes
-  24 to 48 hours. New records can bring a listing back.
+  kind: form
+  instructions: Open the link in the email Spokeo sends you. It removes the listing within 24 to 48 hours.
+notes: Says it lets anyone opt out, whatever their state. Its search shows results only after you give a name, email and agree
+  to its terms, so this one is by hand. Each listing has its own link.
