@@ -2,11 +2,11 @@ import { Refusal } from './errors.ts';
 
 export const LISTING_STATUSES = [
   'found', 'submitting', 'awaiting_verification', 'submitted', 'removed',
-  'not_removed', 'relisted', 'needs_you', 'couldnt_check', 'not_me',
+  'not_removed', 'relisted', 'needs_you', 'couldnt_check', 'not_me', 'denied',
 ] as const;
 export type ListingStatus = (typeof LISTING_STATUSES)[number];
 
-export const LISTING_EVENTS = ['start', 'await_email', 'accept', 'hand_off', 'seen_listed', 'seen_gone', 'blocked', 'by_hand', 'dismiss'] as const;
+export const LISTING_EVENTS = ['start', 'await_email', 'accept', 'hand_off', 'seen_listed', 'seen_gone', 'blocked', 'by_hand', 'dismiss', 'refused'] as const;
 export type ListingEvent = (typeof LISTING_EVENTS)[number];
 
 /** opt_out: nothing accepted yet. confirm: did the removal work? recheck: has it come back? */
@@ -23,13 +23,15 @@ export const ALLOWED: Record<ListingStatus, readonly ListingEvent[]> = {
   found: ['start', ...MINE],
   submitting: ['start', 'await_email', 'accept', 'hand_off'],
   awaiting_verification: ['start', 'await_email', 'accept', 'hand_off'],
-  submitted: CHECKS,
+  submitted: [...CHECKS, 'refused'],
   removed: CHECKS,
-  not_removed: ['start', ...MINE, ...CHECKS],
+  not_removed: ['start', ...MINE, ...CHECKS, 'refused'],
   relisted: ['start', ...MINE, ...CHECKS],
   needs_you: ['start', 'await_email', 'accept', 'hand_off', ...MINE, ...CHECKS],
-  couldnt_check: CHECKS,
+  couldnt_check: [...CHECKS, 'refused'],
   not_me: [],
+  /** The site wrote back that it won't remove it, usually because of the person's state. It can be sent again if that changes. */
+  denied: ['start', ...MINE],
 };
 
 /**
@@ -48,6 +50,7 @@ export function next(s: ListingState, event: ListingEvent, checkIsDue = true): L
     case 'by_hand':
     case 'accept': return { status: 'submitted', phase: 'confirm', attempts: s.attempts + 1 };
     case 'hand_off': return { ...s, status: 'needs_you' };
+    case 'refused': return { status: 'denied', phase: 'opt_out', attempts: 0 };
     case 'blocked': return { ...s, status: 'couldnt_check' };
     case 'seen_gone': return { status: 'removed', phase: 'recheck', attempts: 0 };
     case 'seen_listed':

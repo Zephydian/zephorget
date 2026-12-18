@@ -1,6 +1,7 @@
 import { Refusal } from './errors.ts';
 import { isField, searchDetails, type Field } from './fields.ts';
 import { hostAllowed, type Recipe } from './recipe.ts';
+import { NOT_IN_STATE, removesIn } from './states.ts';
 import { next, type ListingEvent } from './status.ts';
 import type { Listing, ListingData, Needs, Store } from './store.ts';
 
@@ -145,8 +146,9 @@ export class Agent {
   }
 
   /** Looking at a listing again after an opt-out. Claude reports what it saw, never the status. */
-  recordCheck(listingId: string, seen: 'listed' | 'not_listed' | 'blocked', note: string) {
-    const event = { listed: 'seen_listed', not_listed: 'seen_gone', blocked: 'blocked' } as const;
+  recordCheck(listingId: string, seen: 'listed' | 'not_listed' | 'blocked' | 'denied', note: string) {
+    // denied: the site wrote back that it won't remove the listing.
+    const event = { listed: 'seen_listed', not_listed: 'seen_gone', blocked: 'blocked', denied: 'refused' } as const;
     return this.#store.write(() => this.#move(this.#store.listing(listingId), event[seen], note));
   }
 
@@ -166,9 +168,22 @@ export class Agent {
       checks_due: listings.filter((l) => l.due_at && l.due_at <= now && l.phase !== 'opt_out').map((l) => ({ ...ref(l), url: l.data.url, shown: l.data.shown })),
       // Sites done by hand are searched by the person, from the Brokers screen.
       to_search: [...this.#recipes.values()].filter((r) => r.tier === 'agent' && (!searches.has(r.id) || searches.get(r.id)! <= now)).map((r) => r.id),
-      waiting_for_user: listings.filter((l) => l.status === 'needs_you' || (['found', 'not_removed', 'relisted', 'submitting', 'awaiting_verification'].includes(l.status) && !usable.some((x) => x.l.id === l.id)))
-        .map((l) => ({ ...ref(l), why: l.needs?.note ?? (this.#recipe(l.broker_id).tier === 'manual' ? 'The user does this one by hand, with the steps on the Brokers screen' : 'Needs approval on the Review screen') })),
+      waiting_for_user: listings.filter((l) => l.status === 'needs_you' || (['found', 'not_removed', 'relisted', 'submitting', 'awaiting_verification', 'denied'].includes(l.status) && !usable.some((x) => x.l.id === l.id)))
+        .map((l) => ({ ...ref(l), why: this.#why(l) })),
     };
+  }
+
+  #why(l: Listing): string {
+    const recipe = this.#recipe(l.broker_id);
+    if (l.status === 'needs_you' && l.needs?.note) return l.needs.note;
+    if (recipe.tier === 'manual') return 'The user does this one by hand, with the steps on the Brokers screen';
+    if (!removesIn(recipe, this.#state())) return NOT_IN_STATE;
+    if (l.status === 'denied') return 'The site refused the request. It can be approved again on the Review screen';
+    return 'Needs approval on the Review screen';
+  }
+
+  #state(): string | undefined {
+    try { return this.#store.profile().state; } catch { return undefined; }
   }
 
   #closeApproval(id: string, state: 'used' | 'void') {
@@ -182,7 +197,7 @@ export class Agent {
     let dueAt = listing.due_at;
     if (event === 'accept' || event === 'by_hand') dueAt = store.inDays(recipe.processing_days ?? DEFAULT_PROCESSING_DAYS);
     if (after.status === 'removed') dueAt = store.inDays(store.settings().recheck_days);
-    if (['not_removed', 'relisted', 'needs_you', 'not_me'].includes(after.status)) dueAt = null;
+    if (['not_removed', 'relisted', 'needs_you', 'not_me', 'denied'].includes(after.status)) dueAt = null;
     if (after.status === 'couldnt_check') dueAt = store.inDays(RETRY_DAYS);
     const unfinished = event === 'start' || event === 'await_email';
     store.saveListing(listing.id, after, dueAt, needs ?? (unfinished ? listing.needs : null));
