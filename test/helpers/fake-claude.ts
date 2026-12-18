@@ -1,4 +1,5 @@
 /** Stands in for Claude Code in tests and the demo. Speaks the same stream-json, does nothing real. */
+import { appendFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
 if (process.env.FAKE_CLAUDE === 'signed-out') {
@@ -16,6 +17,13 @@ for await (const line of createInterface({ input: process.stdin })) {
   out({ type: 'system', subtype: 'init', tools: process.argv });
   await wait(slow);
   if (text === 'crash') process.exit(3);
+  if (process.env.FAKE_CLAUDE_LOG) appendFileSync(process.env.FAKE_CLAUDE_LOG, `${text}\n`);
+  if (/chat is ending/.test(text)) {
+    use('mcp__claude-in-chrome__tabs_close_mcp', { tabId: 1 });
+    say('Closed.');
+    out({ type: 'result', is_error: false, result: '' });
+    continue;
+  }
   if (/args/.test(text)) say(JSON.stringify(process.argv.slice(2)));
   else if (/approve/i.test(text) && !/I’ve approved/.test(text)) say('I can’t approve anything, but you can on **Review**.\n\n[[review: Approve 3 listings]]');
   else if (/find|next|continue|check|send/i.test(text)) {

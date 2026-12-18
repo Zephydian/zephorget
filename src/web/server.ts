@@ -106,12 +106,17 @@ export async function startDashboard(options: DashboardOptions) {
   const timer = setInterval(() => { if (Date.now() - lastSeen > idleMs && chat.state !== 'working') void close(); }, Math.min(idleMs, 5000));
   timer.unref();
   function close(): Promise<void> {
-    return closing ??= new Promise((done) => {
+    return closing ??= (async () => {
       clearInterval(timer);
-      chat.stop();
-      server.close(() => { try { store.close(); } catch { /* already closed */ } options.onClose?.(); done(); });
-      server.closeAllConnections();
-    });
+      // The page is gone, so the session is over: Claude closes its tabs first.
+      await chat.end();
+      await new Promise<void>((done) => {
+        server.close(() => done());
+        server.closeAllConnections();
+      });
+      try { store.close(); } catch { /* already closed */ }
+      options.onClose?.();
+    })();
   }
 
   await new Promise<void>((ready, fail) => server.once('error', fail).listen(options.port ?? 0, '127.0.0.1', ready));
