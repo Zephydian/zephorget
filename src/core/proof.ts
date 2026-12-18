@@ -31,7 +31,7 @@ export function proofFrom(db: DatabaseSync): Map<string, Proof> {
  * Tested without an "accepted" event in Zephorget's record. Each one is a decision by the maintainer.
  * peoplefinders, usphonebook: the first trial, before Zephorget could record anything. See the trial notes.
  * whitepages, checkpeople: a volunteer opted out by hand, reported on this date.
- * radaris: Claude sent it through Zephorget; the site sends no confirmation email, so it was never recorded as accepted.
+ * radaris: Claude sent it through Zephorget; its confirmation email was slow, so it was not recorded as accepted that day.
  * idcrawl: Claude sent it through Zephorget; the site said its team would review it.
  */
 const TRIAL: Record<string, string> = {
