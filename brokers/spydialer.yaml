@@ -7,7 +7,7 @@ allowed_domains:
 - spydialer.com
 email_domains:
 - spydialer.com
-states: all
+states: privacy_law_states
 processing_days: 3
 last_tested: '2026-12-18'
 accepted_on: '2026-12-18'
@@ -46,5 +46,5 @@ steps:
   - middle_name
   - phone
   attestation: You are the person the details belong to, and they are accurate.
-notes: Same opt-out system as SearchPeopleFree. Mostly a phone number lookup. Its page says what you can ask for depends on
-  your state.
+notes: 'Only removes listings for people in states with a privacy law: it refused a request from Illinois by email (2026-12-17).
+  Same opt-out system as SearchPeopleFree. Mostly a phone number lookup.'

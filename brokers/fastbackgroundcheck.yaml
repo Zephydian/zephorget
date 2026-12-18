@@ -7,7 +7,7 @@ allowed_domains:
 - fastbackgroundcheck.com
 email_domains:
 - fastbackgroundcheck.com
-states: all
+states: privacy_law_states
 processing_days: 3
 last_tested: '2026-12-18'
 accepted_on: '2026-12-18'
@@ -47,5 +47,6 @@ steps:
   optional_fields:
   - middle_name
   attestation: You are the person the details belong to, and they are accurate.
-notes: 'Same opt-out system as PeopleFinders and USPhonebook. The removal form has not been seen yet: report anything it asks
-  for beyond this list. Says removal takes 3 days.'
+notes: 'Same opt-out system as the sites that refuse requests from states without a privacy law, so treated the same until
+  one is honored. Same opt-out system as PeopleFinders and USPhonebook. The removal form has not been seen yet: report anything
+  it asks for beyond this list. Says removal takes 3 days.'
