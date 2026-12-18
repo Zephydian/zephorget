@@ -10,7 +10,8 @@ email_domains:
 - privaterecords.net
 states: all
 processing_days: 45
-last_tested: null
+last_tested: '2026-12-18'
+accepted_on: '2026-12-18'
 link_checked: '2026-12-18'
 steps:
 - id: request
