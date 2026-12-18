@@ -270,7 +270,8 @@ export class Store {
   /** Ties an approval to this broker, listing, recipe and these exact values. */
   approvalDigest(recipe: Recipe, listing: Listing, steps: GrantedStep[]): string {
     const values = steps.map((s) => [s.id, s.fields.map((f) => [f, this.value(f, listing) ?? null])]);
-    const { last_tested: _, notes: __, ...binding } = recipe;
+    // Labels, dates, notes and search tips don't change what is sent or where, so they don't void an approval.
+    const { last_tested: _, notes: __, accepted_on: _a, confirmed_on: _c, link_checked: _l, search_tips: _s, ...binding } = recipe;
     return this.vault.fingerprint([binding, listing.fingerprint, values], 'approval');
   }
 
