@@ -1,0 +1,31 @@
+id: thatsthem
+name: ThatsThem
+tier: agent
+search_url: https://thatsthem.com/
+optout_url: https://thatsthem.com/optout
+allowed_domains:
+- thatsthem.com
+email_domains:
+- thatsthem.com
+states: unknown
+processing_days: 3
+last_tested: null
+link_checked: '2026-12-18'
+steps:
+- id: request
+  kind: form
+  instructions: Fill in the opt-out form with the full name, street, city, state, ZIP, email and phone, and submit it. If
+    a human check appears, the user solves it. It is accepted when the page confirms the request.
+  required_fields:
+  - first_name
+  - last_name
+  - street
+  - city
+  - state
+  - zip
+  - email
+  - phone
+  optional_fields: []
+  attestation: You are asking ThatsThem to remove your own details.
+notes: 'Search results may open in a new tab while the old tab is sent to another site: use the new tab. A listing can show
+  a wrong current address with the right phone numbers. Says removal takes 72 hours and sends an email when done.'
