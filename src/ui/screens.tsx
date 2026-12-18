@@ -127,7 +127,8 @@ export function Brokers({ view, refresh, open }: ScreenProps & { open?: string }
         <ul className="tally">{tally.map(([t, n], i) => <li key={t}><i className={`k${i}`} /><b className="num">{n}</b>{t}</li>)}</ul>
       </div></Box>
       {view.profile?.state === 'CA' && <Drop done={view.settings.drop_done === 'yes'} refresh={refresh} />}
-      <Box title="All sites">{view.brokers.map((b) => <BrokerRow key={b.id} b={b} refresh={refresh} open={b.id === open} />)}</Box>
+      <Box title="Claude does these"><Legend />{view.brokers.filter((b) => b.tier === 'agent').map((b) => <BrokerRow key={b.id} b={b} refresh={refresh} open={b.id === open} />)}</Box>
+      {view.brokers.some((b) => b.tier === 'manual') && <Box title="You do these by hand">{view.brokers.filter((b) => b.tier === 'manual').map((b) => <BrokerRow key={b.id} b={b} refresh={refresh} open={b.id === open} />)}</Box>}
     </div>
   );
 }
@@ -145,7 +146,7 @@ function BrokerRow({ b, refresh, open }: { b: Broker; refresh: () => void; open:
   const button = (text: string, path: string, body: unknown, calm = true) => <button key={text} className={calm ? 'btn calm' : 'btn'} type="button" disabled={busy} onClick={post(path, body)}>{text}</button>;
   return (
     <details className="broker" open={open || undefined} ref={(n) => { if (open && n && !n.dataset.seen) { n.dataset.seen = '1'; n.scrollIntoView({ block: 'center' }); } }}>
-      <summary><Logo id={b.id} name={b.name} /><span><b><Name>{b.name}</Name></b><span className="soft">{brokerLine(b)}</span></span><span className="soft">{b.tier === 'manual' ? 'By hand' : 'Claude can do this'}</span></summary>
+      <summary><Logo id={b.id} name={b.name} /><span><b><Name>{b.name}</Name></b><span className="soft">{brokerLine(b)}</span></span><Badge b={b} /></summary>
       <div className="pad">
         {b.stale && <p className="flag">These steps haven’t been tested in a while, so the site may have changed.</p>}
         {b.listings.filter((l) => l.status !== 'not_me').map((l) => <div key={l.listing_id} className="stack" style={{ gap: '.75rem' }}>
@@ -161,6 +162,23 @@ function BrokerRow({ b, refresh, open }: { b: Broker; refresh: () => void; open:
       </div>
     </details>
   );
+}
+
+const BADGES = {
+  confirmed: ['Confirmed', 'A real opt-out was accepted, and a later check found the listing gone'],
+  tested: ['Tested', 'A real opt-out with these steps was accepted'],
+  untested: ['Not tested yet', 'Claude has the steps, but no real opt-out has finished yet'],
+  manual: ['By hand', 'Zephorget gives you the link and steps, and keeps track'],
+} as const;
+
+function Badge({ b }: { b: Broker }) {
+  const [text, why] = BADGES[b.badge];
+  const when = b.badge === 'confirmed' ? b.confirmed_on : b.badge === 'tested' ? b.accepted_on : null;
+  return <span className={`badge ${b.badge}`} title={when ? `${why}, ${date(when)}.` : `${why}.`}>{text}</span>;
+}
+
+function Legend() {
+  return <dl className="legend">{(['confirmed', 'tested', 'untested'] as const).map((k) => <div key={k}><dt><span className={`badge ${k}`}>{BADGES[k][0]}</span></dt><dd>{BADGES[k][1]}.</dd></div>)}</dl>;
 }
 
 function handActions(l: Site): [string, string, unknown][] {
