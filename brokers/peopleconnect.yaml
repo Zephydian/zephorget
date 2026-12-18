@@ -1,0 +1,46 @@
+id: peopleconnect
+name: PeopleConnect
+tier: agent
+search_url: https://suppression.peopleconnect.us/login
+optout_url: https://suppression.peopleconnect.us/login
+allowed_domains:
+- peopleconnect.us
+email_domains:
+- peopleconnect.us
+covers:
+- TruthFinder
+- Instant Checkmate
+- Intelius
+- USSearch
+states: all
+last_tested: null
+link_checked: '2026-12-18'
+steps:
+- id: request
+  kind: form
+  instructions: Enter the email, tick the box agreeing to the Terms of Use and Privacy Policy, and continue. The page should
+    say an email was sent.
+  required_fields:
+  - email
+  optional_fields: []
+  attestation: You agree to PeopleConnect’s Terms of Use and Privacy Policy, and to emails about this request.
+- id: open_email
+  kind: email_link
+  single_use_link: true
+  instructions: 'Find the newest email from peopleconnect.us and open its link once, only when ready to finish the next step.
+    It may ask for a code from a second email: use only the newest one.'
+- id: suppress
+  kind: form
+  instructions: In the Suppression Center, search with the name and birth date, pick the record that matches, and choose to
+    suppress it. It is accepted when the page says the record is suppressed.
+  required_fields:
+  - first_name
+  - last_name
+  - birth_date
+  - state
+  optional_fields:
+  - middle_name
+  - city
+  attestation: You are the person in the record, and the details are accurate.
+notes: One opt-out covers TruthFinder, Instant Checkmate, Intelius and USSearch. The Suppression Center finds the record itself,
+  so mark it "It lists me" on the Brokers screen to start.
