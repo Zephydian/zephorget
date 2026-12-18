@@ -3,6 +3,7 @@ import { Agent, type SeenListing } from './agent.ts';
 import { Refusal } from './errors.ts';
 import { profileSchema, type Field, type Profile } from './fields.ts';
 import type { Recipe } from './recipe.ts';
+import { NOT_IN_STATE, removesIn } from './states.ts';
 import { NUMBER_SETTINGS, SETTINGS, WEBMAIL, type GrantedStep, type Listing, type Settings, type Store } from './store.ts';
 
 export const APPROVAL_DAYS = 7;
@@ -79,6 +80,7 @@ export class Owner {
       return listingIds.map((id) => {
         const listing = store.listing(id);
         const recipe = this.#recipeFor(listing);
+        if (!removesIn(recipe, this.#state())) throw new Refusal('state_not_covered', `${recipe.name}: ${NOT_IN_STATE}`);
         if (!this.#canApprove(listing)) throw new Refusal('wrong_status', `${recipe.name} has nothing to approve right now`);
         if (recipe.tier === 'manual') throw new Refusal('manual_broker', `${recipe.name} is handled by hand`);
         if (listing.needs?.manual) throw new Refusal('manual_step', `${recipe.name} asked for something Zephorget never shares. Finish this one yourself.`);
@@ -121,7 +123,16 @@ export class Owner {
   }
 
   /** Includes unfinished submissions, so an expired approval can be renewed. */
-  #canApprove(l: Listing) { return !['submitted', 'removed', 'couldnt_check', 'not_me'].includes(l.status); }
+  #canApprove(l: Listing) {
+    if (['submitted', 'removed', 'couldnt_check', 'not_me'].includes(l.status)) return false;
+    // Not worth sending details to a site that will refuse because of the person's state.
+    const recipe = this.#recipes.get(l.broker_id);
+    return !recipe || removesIn(recipe, this.#state());
+  }
+
+  #state(): string | undefined {
+    try { return this.#store.profile().state; } catch { return undefined; }
+  }
 
   /** Required details, anything the form asked for later, and optional ones the person chose to add. */
   #grant(recipe: Recipe, listing: Listing, optional: Field[]): GrantedStep[] {
