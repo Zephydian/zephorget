@@ -1,0 +1,18 @@
+id: dataaxle
+name: Data Axle
+tier: manual
+search_url: https://www.data-axle.com/
+optout_url: https://www.data-axle.com/privacy-rights-request/
+allowed_domains:
+- data-axle.com
+states: all
+last_tested: null
+link_checked: '2026-12-17'
+steps:
+- id: step_1
+  kind: form
+  instructions: Fill in your name, address, email and phone, choose Request to delete, tick the statement and send it.
+- id: step_2
+  kind: form
+  instructions: Send it again with the opt-out of sale choice if you want both.
+notes: Data Axle may contact you to check it's you.

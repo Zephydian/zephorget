@@ -1,0 +1,15 @@
+id: equifax
+name: Equifax marketing lists
+tier: manual
+search_url: https://www.equifax.com/
+optout_url: https://myprivacy.equifax.com/opt-in-opt-out/personal-info/
+allowed_domains:
+- equifax.com
+states: privacy_law_states
+last_tested: null
+link_checked: '2026-12-17'
+steps:
+- id: step_1
+  kind: form
+  instructions: Fill in your details and ask to opt out of marketing use of your information, then verify the request.
+notes: Covers marketing lists, not your credit report. What you can ask for depends on your state.

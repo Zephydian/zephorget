@@ -1,0 +1,15 @@
+id: experian
+name: Experian marketing lists
+tier: manual
+search_url: https://www.experian.com/
+optout_url: https://www.experian.com/privacy/opting_out.html
+allowed_domains:
+- experian.com
+states: all
+last_tested: null
+link_checked: '2026-12-17'
+steps:
+- id: step_1
+  kind: form
+  instructions: Follow the marketing opt-out links on the page.
+notes: Covers marketing lists, not your credit report.

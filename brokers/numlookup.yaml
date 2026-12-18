@@ -1,0 +1,15 @@
+id: numlookup
+name: NumLookup
+tier: manual
+search_url: https://www.numlookup.com/
+optout_url: https://www.numlookup.com/opt_out
+allowed_domains:
+- numlookup.com
+states: unknown
+last_tested: null
+link_checked: null
+steps:
+- id: step_1
+  kind: form
+  instructions: Complete the security check, then enter your phone number and ask for it to be removed.
+notes: Phone lookup site. Its page asks for a security check first.

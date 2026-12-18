@@ -1,0 +1,18 @@
+id: truecaller
+name: Truecaller
+tier: manual
+search_url: https://www.truecaller.com/
+optout_url: https://www.truecaller.com/unlisting
+allowed_domains:
+- truecaller.com
+states: all
+last_tested: null
+link_checked: '2026-12-17'
+steps:
+- id: step_1
+  kind: form
+  instructions: Choose to unlist, enter your number with +1 in front, and complete the check.
+- id: step_2
+  kind: form
+  instructions: Send the text message it shows from that phone. Unlisting takes up to a day.
+notes: Caller ID app. Unlisting can't be undone.

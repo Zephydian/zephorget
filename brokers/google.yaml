@@ -1,0 +1,15 @@
+id: google
+name: Google results about you
+tier: manual
+search_url: https://www.google.com/
+optout_url: https://myactivity.google.com/results-about-you
+allowed_domains:
+- google.com
+states: all
+last_tested: null
+link_checked: '2026-12-17'
+steps:
+- id: step_1
+  kind: form
+  instructions: Sign in, add your name, address, phone and email, and ask Google to remove search results that show them.
+notes: Removes search results, not the pages themselves. Do this after the sites above.

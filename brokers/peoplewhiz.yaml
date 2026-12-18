@@ -1,0 +1,15 @@
+id: peoplewhiz
+name: PeopleWhiz
+tier: manual
+search_url: https://www.peoplewhiz.com/
+optout_url: https://www.peoplewhiz.com/remove-my-info
+allowed_domains:
+- peoplewhiz.com
+states: unknown
+last_tested: null
+link_checked: '2026-12-17'
+steps:
+- id: step_1
+  kind: form
+  instructions: Search for your record, pick the one that's you and ask for it to be removed.
+notes: PeopleWhiz asks for proof of identity before it finishes. Decide for yourself whether to give it.

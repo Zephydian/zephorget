@@ -1,0 +1,15 @@
+id: syncme
+name: Sync.ME
+tier: manual
+search_url: https://sync.me/
+optout_url: https://sync.me/unsubscribe/
+allowed_domains:
+- sync.me
+states: all
+last_tested: null
+link_checked: '2026-12-17'
+steps:
+- id: step_1
+  kind: form
+  instructions: Fill in your name, email and phone number and send it. Sync.ME says it removes the number within 24 hours.
+notes: Caller ID app that shows names for phone numbers.

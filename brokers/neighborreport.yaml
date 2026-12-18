@@ -1,0 +1,15 @@
+id: neighborreport
+name: Neighbor.report
+tier: manual
+search_url: https://neighbor.report/
+optout_url: https://neighbor.report/remove
+allowed_domains:
+- neighbor.report
+states: unknown
+last_tested: null
+link_checked: null
+steps:
+- id: step_1
+  kind: form
+  instructions: Find your listing, then use the removal page to ask for it to be taken down.
+notes: Blocks automated browsers.

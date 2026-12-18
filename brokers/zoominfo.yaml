@@ -1,0 +1,15 @@
+id: zoominfo
+name: ZoomInfo
+tier: manual
+search_url: https://www.zoominfo.com/
+optout_url: https://privacyrequest.zoominfo.com/remove/verify
+allowed_domains:
+- zoominfo.com
+states: all
+last_tested: null
+link_checked: null
+steps:
+- id: step_1
+  kind: form
+  instructions: Complete the press-and-hold check, enter your work email and follow the email it sends to ask for removal.
+notes: Lists people at work, for sales teams.

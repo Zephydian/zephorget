@@ -1,0 +1,19 @@
+id: acxiom
+name: Acxiom
+tier: manual
+search_url: https://www.acxiom.com/
+optout_url: https://www.acxiom.com/optout/
+allowed_domains:
+- acxiom.com
+states: all
+last_tested: null
+link_checked: '2026-12-17'
+steps:
+- id: step_1
+  kind: form
+  instructions: Open the US consumer opt-out form, choose the opt-out request, fill in your name, email and address, and send
+    it.
+- id: step_2
+  kind: form
+  instructions: Confirm it from the email Acxiom sends.
+notes: A large marketing data company. You won't find a public listing to check.

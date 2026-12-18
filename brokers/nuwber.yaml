@@ -1,0 +1,18 @@
+id: nuwber
+name: Nuwber
+tier: manual
+search_url: https://nuwber.com/
+optout_url: https://nuwber.com/removal/link
+allowed_domains:
+- nuwber.com
+states: unknown
+last_tested: null
+link_checked: null
+steps:
+- id: step_1
+  kind: form
+  instructions: Copy the link to your Nuwber listing, paste it in with your email and send it.
+- id: step_2
+  kind: form
+  instructions: Open the link in the email to finish.
+notes: Blocks automated browsers, so this one is by hand.
