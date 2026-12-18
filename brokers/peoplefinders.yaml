@@ -8,6 +8,8 @@ email_domains: [peoplefinders.com]
 states: all
 processing_days: 3
 last_tested: 2026-12-16
+accepted_on: 2026-12-16
+link_checked: 2026-12-16
 steps:
   - id: request
     kind: form
