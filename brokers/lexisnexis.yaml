@@ -1,0 +1,15 @@
+id: lexisnexis
+name: LexisNexis
+tier: manual
+search_url: https://consumer.risk.lexisnexis.com/
+optout_url: https://consumer.risk.lexisnexis.com/optrequest
+allowed_domains:
+- lexisnexis.com
+states: all
+last_tested: null
+link_checked: '2026-12-17'
+steps:
+- id: step_1
+  kind: form
+  instructions: Submit an online opt-out request for direct marketing, and the prescreen list if you want.
+notes: It may ask for more proof of identity than Zephorget ever stores. Decide for yourself whether to give it.

@@ -1,0 +1,15 @@
+id: optoutprescreen
+name: OptOutPrescreen
+tier: manual
+search_url: https://www.optoutprescreen.com/
+optout_url: https://www.optoutprescreen.com/
+allowed_domains:
+- optoutprescreen.com
+states: all
+last_tested: null
+link_checked: '2026-12-17'
+steps:
+- id: step_1
+  kind: form
+  instructions: Choose to opt out for five years online, or print the form to opt out for good by mail.
+notes: Stops credit card and insurance offers made from credit bureau lists. Run by the credit bureaus.

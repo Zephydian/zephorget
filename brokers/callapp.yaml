@@ -1,0 +1,15 @@
+id: callapp
+name: CallApp
+tier: manual
+search_url: https://callapp.com/
+optout_url: https://callapp.com/how-to/unlist-phone-number
+allowed_domains:
+- callapp.com
+states: all
+last_tested: null
+link_checked: '2026-12-17'
+steps:
+- id: step_1
+  kind: form
+  instructions: Follow the steps on the page to unlist your phone number.
+notes: Caller ID app that shows names for phone numbers.

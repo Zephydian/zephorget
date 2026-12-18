@@ -1,0 +1,16 @@
+id: ownerly
+name: Ownerly
+tier: manual
+search_url: https://www.ownerly.com/
+optout_url: https://www.ownerly.com/svc/optout/search/optouts
+allowed_domains:
+- ownerly.com
+states: unknown
+last_tested: null
+link_checked: '2026-12-17'
+steps:
+- id: step_1
+  kind: form
+  instructions: Search for your record, pick the one that's you and ask for the opt-out. There's a separate opt-out for property
+    records on the same page.
+notes: Part of the BeenVerified family.

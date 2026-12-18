@@ -1,0 +1,18 @@
+id: peoplesmart
+name: PeopleSmart
+tier: manual
+search_url: https://www.peoplesmart.com/
+optout_url: https://www.peoplesmart.com/svc/optout/search/contact_optouts
+allowed_domains:
+- peoplesmart.com
+states: unknown
+last_tested: null
+link_checked: '2026-12-17'
+steps:
+- id: step_1
+  kind: form
+  instructions: Search for your record with your name and state, and pick the one that's you.
+- id: step_2
+  kind: form
+  instructions: Ask for the opt-out, then open the link in the email it sends you.
+notes: Part of the BeenVerified family. One opt-out per email address.

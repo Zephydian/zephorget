@@ -1,0 +1,15 @@
+id: stirista
+name: Stirista
+tier: manual
+search_url: https://www.stirista.com/
+optout_url: https://unsubscribe.stirista.com/
+allowed_domains:
+- stirista.com
+states: privacy_law_states
+last_tested: null
+link_checked: '2026-12-17'
+steps:
+- id: step_1
+  kind: form
+  instructions: If your state is listed on the page, use the form to ask for deletion and an opt-out.
+notes: Marketing data company. The form is for people in states with privacy laws.

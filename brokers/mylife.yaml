@@ -1,0 +1,15 @@
+id: mylife
+name: MyLife
+tier: manual
+search_url: https://www.mylife.com/
+optout_url: https://www.mylife.com/privacyrequest
+allowed_domains:
+- mylife.com
+states: unknown
+last_tested: null
+link_checked: '2026-12-16'
+steps:
+- id: step_1
+  kind: form
+  instructions: Fill in the privacy request form and send it.
+notes: May push a paid account or proof of identity. Neither is needed to ask for removal.

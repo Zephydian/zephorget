@@ -1,0 +1,17 @@
+id: pipl
+name: Pipl
+tier: manual
+search_url: https://pipl.com/
+optout_url: https://pipl.com/personal-information-removal-request
+allowed_domains:
+- pipl.com
+states: all
+last_tested: null
+link_checked: '2026-12-17'
+steps:
+- id: step_1
+  kind: form
+  instructions: Fill in your name and email, choose Deletion as the request type, and send it.
+- id: step_2
+  kind: form
+  instructions: Pipl may email you to confirm.

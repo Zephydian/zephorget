@@ -1,0 +1,15 @@
+id: cyberbackgroundchecks
+name: Cyber Background Checks
+tier: manual
+search_url: https://www.cyberbackgroundchecks.com/
+optout_url: https://www.cyberbackgroundchecks.com/removal
+allowed_domains:
+- cyberbackgroundchecks.com
+states: privacy_law_states
+last_tested: null
+link_checked: null
+steps:
+- id: step_1
+  kind: form
+  instructions: Find your listing, then use the removal page to ask for it to be taken down.
+notes: Reported to stop removing addresses for people in states without privacy laws.

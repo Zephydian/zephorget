@@ -1,0 +1,14 @@
+id: locatefamily
+name: LocateFamily
+tier: manual
+search_url: https://www.locatefamily.com/
+optout_url: https://www.locatefamily.com/removal.html
+allowed_domains:
+- locatefamily.com
+states: all
+last_tested: null
+link_checked: '2026-12-17'
+steps:
+- id: step_1
+  kind: form
+  instructions: Find the page with your line on it, and click the grey bin icon at the end of that line.

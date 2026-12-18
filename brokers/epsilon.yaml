@@ -1,0 +1,16 @@
+id: epsilon
+name: Epsilon
+tier: manual
+search_url: https://www.epsilon.com/
+optout_url: https://legal.epsilon.com/dsr/
+allowed_domains:
+- epsilon.com
+states: all
+last_tested: null
+link_checked: '2026-12-17'
+steps:
+- id: step_1
+  kind: form
+  instructions: Pick the United States and your state, choose Do Not Sell or Share and Delete, fill in your details and send
+    it.
+notes: A large marketing data company.

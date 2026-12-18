@@ -1,0 +1,15 @@
+id: cocofinder
+name: CocoFinder
+tier: manual
+search_url: https://cocofinder.com/
+optout_url: https://cocofinder.com/remove-my-info
+allowed_domains:
+- cocofinder.com
+states: unknown
+last_tested: null
+link_checked: null
+steps:
+- id: step_1
+  kind: form
+  instructions: Find your record, then use the Remove My Info page to ask for it to be removed.
+notes: Its page often shows a security check first.

@@ -1,0 +1,17 @@
+id: idcrawl
+name: IDCrawl
+tier: manual
+search_url: https://www.idcrawl.com/
+optout_url: https://www.idcrawl.com/remove-my-information
+allowed_domains:
+- idcrawl.com
+states: all
+last_tested: null
+link_checked: '2026-12-17'
+steps:
+- id: step_1
+  kind: form
+  instructions: Copy the link to your IDCrawl profile page, paste it in with your email and send it.
+- id: step_2
+  kind: form
+  instructions: Open the link in the email to finish.
