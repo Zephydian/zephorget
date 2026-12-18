@@ -1,0 +1,40 @@
+id: checkpeople
+name: CheckPeople
+tier: agent
+search_url: https://checkpeople.com/
+optout_url: https://checkpeople.com/opt-out
+allowed_domains:
+- checkpeople.com
+email_domains:
+- checkpeople.com
+states: unknown
+last_tested: null
+link_checked: '2026-12-18'
+steps:
+- id: request
+  kind: form
+  instructions: Enter the email, tick the box agreeing to the Terms of Service and Privacy Policy, and continue. The page
+    should say an email was sent.
+  required_fields:
+  - email
+  optional_fields: []
+  attestation: You agree to CheckPeople’s Terms of Service and Privacy Policy, and to emails about this request.
+- id: open_email
+  kind: email_link
+  single_use_link: true
+  instructions: Find the newest email from checkpeople.com about the removal and open its link once. Only when ready to finish
+    the next step.
+- id: suppress
+  kind: form
+  instructions: In the Suppression Center, find the record that matches the listing and ask for it to be suppressed. It is
+    accepted when the page says the record is suppressed.
+  required_fields:
+  - first_name
+  - last_name
+  - birth_date
+  - state
+  optional_fields:
+  - middle_name
+  - city
+  attestation: You are the person in the record, and the details are accurate.
+notes: Its search may send you to another site. The Suppression Center covers people search sites owned by CheckPeople.
