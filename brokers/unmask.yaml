@@ -1,0 +1,22 @@
+id: unmask
+name: UnMask
+tier: manual
+search_url: https://unmask.com/
+optout_url: https://unmask.com/opt-out
+allowed_domains:
+- unmask.com
+states: unknown
+last_tested: null
+link_checked: null
+steps:
+- id: request
+  kind: form
+  instructions: Open the opt-out page and enter your email. It asks you to agree to its Terms of Service and Privacy Policy;
+    decide for yourself whether to agree.
+- id: open_email
+  kind: form
+  instructions: Open the link in the email UnMask sends you. Enter your birth date and legal name, pick the record that is
+    about you and ask for it to be suppressed. Check the birth date first, because it cannot be changed once saved.
+notes: The site blocked our check, so these steps come from other guides and may be out of date. Guides do not mention a state
+  limit, but we could not confirm that on the site. UnMask reportedly uses CheckPeople for its search; we do not know if a
+  CheckPeople opt-out covers it. Guides say removal takes 5 to 7 days.
