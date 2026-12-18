@@ -20,7 +20,7 @@ When only the user can move things forward, stop and tell them.
 - Call `get_search_details`, open the site's search page and search with the name, city and state.
 - It's a strong match when the name agrees and so does the age, the current city or a past city. If anything disagrees, it's uncertain. If the name or age is clearly someone else's, leave it out.
 - Ignore sponsored results. They belong to other sites.
-- Call `record_search` for every site, even when nothing was found. If a page is blocked, unclear or never finishes loading, the outcome is `blocked`.
+- Call `record_search` for every site, even when nothing was found. Sites that can't remove listings in the person's state are still worth searching, so they know where they're listed. If a page is blocked, unclear or never finishes loading, the outcome is `blocked`.
 - Go on to the next site without asking. Report once at the end.
 
 ## Sending an approved opt-out
@@ -43,7 +43,8 @@ When only the user can move things forward, stop and tell them.
 
 ## Checking
 
-- Do a new search. Don't reuse an old link.
+- First look in the inbox for the site's reply about the request, the same careful way as for email links. If it says the request was refused or can't be processed, for example because of the person's state, call `record_check` with `denied` and say why in the note. Don't search the site in that case.
+- Otherwise, do a new search. Don't reuse an old link.
 - Call `record_check` with what you saw. Zephorget decides what it means.
 
 ## When to stop
