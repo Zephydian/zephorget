@@ -6,7 +6,8 @@ optout_url: https://www.addresssearch.com/remove-info.php
 allowed_domains:
 - addresssearch.com
 states: all
-last_tested: null
+last_tested: '2026-12-18'
+accepted_on: '2026-12-18'
 link_checked: '2026-12-18'
 steps:
 - id: request
@@ -24,5 +25,5 @@ steps:
   optional_fields: []
   attestation: The information you are asking AddressSearch to remove is yours.
 notes: The site says anyone can remove themselves, at any time, for free. Its search hides part of each email and street address.
-  It gives no removal time beyond "a short time". Nobody has sent this form yet, so what the page says afterwards, and whether
-  an email follows, is not known.
+  It gives no removal time beyond "a short time". Tested by a volunteer by hand (reported 2026-12-18); not yet run from start
+  to finish through Zephorget, so what the page says after sending, and whether an email follows, is not known.

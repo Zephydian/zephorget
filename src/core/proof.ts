@@ -30,7 +30,7 @@ export function proofFrom(db: DatabaseSync): Map<string, Proof> {
 /**
  * Tested without an "accepted" event in Zephorget's record. Each one is a decision by the maintainer.
  * peoplefinders, usphonebook: the first trial, before Zephorget could record anything. See the trial notes.
- * whitepages, checkpeople: a volunteer opted out by hand, reported on this date.
+ * whitepages, checkpeople, addresssearch: a volunteer opted out by hand, reported on this date.
  * radaris: Claude sent it through Zephorget; its confirmation email was slow, so it was not recorded as accepted that day.
  * idcrawl: Claude sent it through Zephorget; the site said its team would review it.
  * pipl: Claude filled it in through Zephorget, but Submit stayed switched off; the maintainer sent it and the site thanked them. May need hand submission.
@@ -38,6 +38,7 @@ export function proofFrom(db: DatabaseSync): Map<string, Proof> {
 const TRIAL: Record<string, string> = {
   peoplefinders: '2026-12-16', usphonebook: '2026-12-16',
   whitepages: '2026-12-18', checkpeople: '2026-12-18', radaris: '2026-12-18', idcrawl: '2026-12-18', pipl: '2026-12-18',
+  addresssearch: '2026-12-18',
 };
 
 /** Recipes that claim more than the record shows. Empty means every badge is earned. */
