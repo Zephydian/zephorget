@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import { Agent } from './core/agent.ts';
@@ -17,12 +18,16 @@ const root = new URL('../', import.meta.url);
 const { version } = JSON.parse(readFileSync(new URL('package.json', root), 'utf8')) as { version: string };
 const brokersDir = fileURLToPath(new URL('brokers', root));
 
+/** Another data folder (ZEPHORGET_HOME) gets its own key, so deleting one install never locks the other out. */
+const keyName = () => (process.env.ZEPHORGET_HOME ? `zephorget-${createHash('sha256').update(defaultDir()).digest('hex').slice(0, 8)}` : 'zephorget');
+const keychain = () => osKeychain(keyName());
+
 async function main(command: string | undefined) {
   switch (command) {
     case 'setup': {
-      const result = await setUp(defaultDir(), osKeychain());
+      const result = await setUp(defaultDir(), keychain());
       console.error(result === 'created'
-        ? 'Zephorget is set up. Your encryption key is in your keychain under "zephorget".'
+        ? `Zephorget is set up. Your encryption key is in your keychain under "${keyName()}".`
         : 'Zephorget is already set up. Nothing changed.');
       return;
     }
@@ -30,7 +35,7 @@ async function main(command: string | undefined) {
       // Only the protocol may use stdout here.
       const recipes = loadRecipes(brokersDir);
       let agent: Promise<Agent> | undefined;
-      const connect = () => (agent ??= openStore(defaultDir(), osKeychain()).then((s) => new Agent(s, recipes), (error: unknown) => {
+      const connect = () => (agent ??= openStore(defaultDir(), keychain()).then((s) => new Agent(s, recipes), (error: unknown) => {
         agent = undefined; // Try again next time, for example after setup.
         throw error;
       }));
@@ -57,8 +62,8 @@ async function main(command: string | undefined) {
       return;
     }
     case undefined: {
-      await setUp(defaultDir(), osKeychain());
-      const dashboard = await startDashboard({ dir: defaultDir(), keychain: osKeychain(), recipes: loadRecipes(brokersDir) });
+      await setUp(defaultDir(), keychain());
+      const dashboard = await startDashboard({ dir: defaultDir(), keychain: keychain(), recipes: loadRecipes(brokersDir) });
       console.error(`Zephorget is open in your browser. It stops by itself when you close it.\nIf nothing opened, use this private link:\n${dashboard.url}`);
       openInBrowser(dashboard.url);
       for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => void dashboard.close().then(() => process.exit()));
