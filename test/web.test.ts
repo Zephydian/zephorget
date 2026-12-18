@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { connect } from 'node:net';
 import { networkInterfaces } from 'node:os';
@@ -10,7 +10,7 @@ import { Chat, describe, readTasks } from '../src/chat/session.ts';
 import { Agent } from '../src/core/agent.ts';
 import { openStore } from '../src/core/store.ts';
 import type { View } from '../src/web/view.ts';
-import { PERSON } from './helpers/fixtures.ts';
+import { PERSON, tempDir } from './helpers/fixtures.ts';
 import { startDemo } from './helpers/demo.ts';
 
 async function demo(t: TestContext, options: Parameters<typeof startDemo>[0] = {}) {
@@ -168,6 +168,22 @@ test('the chat answers, remembers the conversation, and recovers from a crash', 
   assert.ok(!JSON.stringify(first).includes('name=secret'), 'only the site name is shown, not the address');
   assert.equal((await chat('crash')).state, 'failed');
   assert.equal((await chat('Hello again')).state, 'idle');
+});
+
+test('ending a session closes the tabs Claude opened, without showing it in the chat', async (t) => {
+  const dir = tempDir(t);
+  const log = join(dir, 'said.txt');
+  process.env.FAKE_CLAUDE_LOG = log;
+  t.after(() => { delete process.env.FAKE_CLAUDE_LOG; });
+  const chat = new Chat({ dir, command: process.execPath, commandArgs: [new URL('helpers/fake-claude.ts', import.meta.url).pathname] });
+  chat.send('Find my listings');
+  while (chat.state !== 'idle') await sleep(50);
+  const shown = chat.messages.length;
+  await chat.end();
+  assert.match(readFileSync(log, 'utf8'), /Close every browser tab you opened/);
+  assert.equal(chat.messages.length, shown, 'the cleanup reply is not shown');
+  assert.equal(chat.state, 'off');
+  await chat.end(); // Nothing running: nothing happens.
 });
 
 test('the chat explains a missing Claude Code and a missing sign-in', async (t) => {

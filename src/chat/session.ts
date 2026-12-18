@@ -21,6 +21,9 @@ The word before the colon is where they do it: review (approve listings or new d
 Approvals, profile changes and settings happen only on those screens, never in chat.
 Never ask for SSNs, passwords or ID. If they share one, don't use or repeat it.`;
 
+/** Sent when the session ends. Its reply is not shown. */
+export const CLOSE_TABS = 'This chat is ending now. Close every browser tab you opened in this session, including any left open for the user, then reply with one word. Do nothing else.';
+
 /** Chrome tools the chat never needs: running code in pages and uploading files. */
 const BLOCKED = ['javascript_tool', 'file_upload', 'upload_image', 'read_console_messages', 'read_network_requests', 'gif_creator', 'shortcuts_execute'].map((t) => `mcp__claude-in-chrome__${t}`);
 
@@ -35,6 +38,7 @@ export class Chat {
   readonly #options: ChatOptions;
   #child: ChildProcessWithoutNullStreams | null = null;
   #nextId = 1;
+  #ending = false;
 
   constructor(options: ChatOptions) { this.#options = options; }
 
@@ -53,6 +57,23 @@ export class Chat {
     const child = this.#child ?? this.#start();
     this.state = this.state === 'starting' ? 'starting' : 'working';
     child.stdin.write(`${JSON.stringify({ type: 'user', message: { role: 'user', content: text } })}\n`);
+  }
+
+  /**
+   * Ends the session cleanly: Claude first closes every tab it opened, so nothing is left behind in the browser.
+   * The message isn't shown in the chat. If Claude doesn't finish in time, it is stopped anyway.
+   */
+  async end(timeoutMs = 30_000) {
+    const child = this.#child;
+    if (!child) return;
+    if (this.state === 'idle') {
+      this.#ending = true;
+      this.state = 'working';
+      child.stdin.write(`${JSON.stringify({ type: 'user', message: { role: 'user', content: CLOSE_TABS } })}\n`);
+      const start = Date.now();
+      while (this.state === 'working' && this.#child === child && Date.now() - start < timeoutMs) await new Promise((r) => setTimeout(r, 200));
+    }
+    if (this.#child === child) this.stop();
   }
 
   stop() {
@@ -97,7 +118,7 @@ export class Chat {
     if (m.type === 'system' && m.subtype === 'init') this.state = 'working';
     if (m.type === 'assistant' && Array.isArray(m.message?.content)) {
       for (const part of m.message.content) {
-        if (part.type === 'text' && part.text?.trim()) this.#add('claude', part.text.trim());
+        if (part.type === 'text' && part.text?.trim() && !this.#ending) this.#add('claude', part.text.trim());
         const did = part.type === 'tool_use' ? describe(part.name ?? '', part.input ?? {}) : null;
         if (did) this.#add('did', did);
       }
