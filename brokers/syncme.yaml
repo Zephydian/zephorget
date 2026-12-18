@@ -1,6 +1,6 @@
 id: syncme
 name: Sync.ME
-tier: manual
+tier: agent
 search_url: https://sync.me/
 optout_url: https://sync.me/unsubscribe/
 allowed_domains:
@@ -9,7 +9,15 @@ states: all
 last_tested: null
 link_checked: '2026-12-17'
 steps:
-- id: step_1
+- id: request
   kind: form
-  instructions: Fill in your name, email and phone number and send it. Sync.ME says it removes the number within 24 hours.
+  instructions: Fill in the name, email and phone number and send it. If a human check appears, the user solves it. It is
+    accepted when the page confirms the request.
+  required_fields:
+  - first_name
+  - last_name
+  - email
+  - phone
+  optional_fields: []
+  attestation: The phone number you are removing is yours.
 notes: Caller ID app that shows names for phone numbers.
