@@ -6,15 +6,15 @@ search_url: https://validnumber.com/
 optout_url: https://validnumber.com/doc/privacy/
 allowed_domains:
 - validnumber.com
-states: all
+states: unknown
 last_tested: null
 link_checked: '2026-12-18'
 steps:
 - id: request
   kind: form
   instructions: Search Valid Number for your own phone number. The site says that searching means you agree to its terms and
-    privacy policy, so decide for yourself whether to go on. Solve the human check if one appears. On your number's page, click
-    Opt-Out at the bottom and follow the instructions to verify your request.
+    privacy policy, so decide for yourself whether to go on. Solve the human check if one appears. On your number's page,
+    click Opt-Out at the bottom and follow the instructions to verify your request.
 notes: 'Not tested. There is no separate opt-out form: it is on each number''s own page, and the link here opens the privacy
   policy that explains it (section 9). That section gives no state limit, though section 8 names only California for legal
   rights. How it verifies a request and how long it takes are not stated.'

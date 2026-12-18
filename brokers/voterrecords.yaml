@@ -17,5 +17,5 @@ steps:
   kind: form
   instructions: If the site sends you an email, open its link within a day. Then look at your record again to see what changed.
 notes: These steps come from other guides, because the site blocks automatic visits. They say it lists voters from 16 states
-  and Washington DC only, and Illinois is not one of them. They also say the opt-out hides little, such as the house number,
-  phone and email. The name, street and party stay up unless you have an official public records exemption.
+  and Washington DC only. They also say the opt-out hides little, such as the house number, phone and email. The name, street
+  and party stay up unless you have an official public records exemption.
