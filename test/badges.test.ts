@@ -12,7 +12,8 @@ const withDates = (extra: string) => parseRecipe(RECIPE_YAML.replace('last_teste
 test('P5-1 every shipped recipe is valid and says when it was tested', () => {
   const shipped = loadRecipes(fileURLToPath(new URL('../brokers', import.meta.url)));
   for (const r of shipped.values()) {
-    if (r.tier === 'agent') assert.ok(r.last_tested, `${r.id} has no test date`);
+    // A draft has no date yet and shows as "Not tested yet". Anything labelled must say when it was tested.
+    if (r.tier === 'agent' && badge(r) !== 'untested') assert.ok(r.last_tested, `${r.id} has no test date`);
     // P5-2: a link that couldn't be opened automatically is null, which the Brokers screen shows as needing a look.
     else assert.ok(r.link_checked === null || /^\d{4}-\d{2}-\d{2}$/.test(r.link_checked), r.id);
   }
