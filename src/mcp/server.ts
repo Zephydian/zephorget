@@ -17,6 +17,7 @@ const broker_id = z.string().describe('Broker id from list_brokers');
 const listing_id = z.string().describe('Listing id from record_search or get_pending_actions');
 const note = z.string().max(2000).describe('What you saw, in a sentence or two. Stored encrypted as proof.');
 const seen = z.enum(['listed', 'not_listed', 'blocked']).describe('Use "blocked" whenever you could not see the results clearly');
+const checked = z.enum(['listed', 'not_listed', 'blocked', 'denied']).describe('Use "blocked" whenever you could not see the results clearly. Use "denied" when the site wrote back that it will not remove the listing');
 const readOnly = { readOnlyHint: true, openWorldHint: false };
 const writes = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
 
@@ -87,8 +88,8 @@ export function createServer(connect: () => Promise<Agent>, version: string): Mc
   }, ({ listing_id, outcome, note }) => reply((a) => a.recordSubmission(listing_id, outcome, note)));
 
   server.registerTool('record_check', {
-    description: 'After an opt-out, record whether the listing still shows up in a new search. Zephorget decides what that means for its status.',
-    inputSchema: z.strictObject({ listing_id, seen, note }), annotations: writes,
+    description: 'After an opt-out, record whether the listing still shows up in a new search, or that the site wrote back refusing it. Zephorget decides what that means for its status.',
+    inputSchema: z.strictObject({ listing_id, seen: checked, note }), annotations: writes,
   }, ({ listing_id, seen, note }) => reply((a) => a.recordCheck(listing_id, seen, note)));
 
   return server;
