@@ -8,7 +8,8 @@ allowed_domains:
 email_domains:
 - idcrawl.com
 states: all
-last_tested: null
+last_tested: '2026-12-18'
+accepted_on: '2026-12-18'
 link_checked: '2026-12-18'
 steps:
 - id: request
@@ -22,6 +23,8 @@ steps:
 - id: open_email
   kind: email_link
   single_use_link: true
-  instructions: Find the newest email from idcrawl.com about the removal and open its link once. It is accepted when the page
-    says the removal is complete.
-notes: IDCrawl gathers results from other sites. Removing the page does not remove those sites.
+  instructions: 'Find the newest email from idcrawl.com about the removal and open its link once. The page lists items to
+    remove, mostly other people''s: ask the user to tick theirs and submit. It is accepted when the page says the request
+    was received.'
+notes: 'IDCrawl gathers results from other sites. Removing the page does not remove those sites. The email link opens a list
+  of items to remove, mostly other people''s: the user ticks theirs. The site then says its team will review it.'
