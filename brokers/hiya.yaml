@@ -1,0 +1,20 @@
+id: hiya
+name: Hiya
+tier: manual
+lookup: none
+search_url: https://www.hiya.com/
+optout_url: https://hiyahelp.zendesk.com/hc/en-us/requests/new?ticket_form_id=33394399463699
+allowed_domains:
+- hiya.com
+- hiyahelp.zendesk.com
+states: all
+last_tested: null
+link_checked: null
+steps:
+- id: request
+  kind: form
+  instructions: Open Hiya's caller ID request form. Ask Hiya to remove your phone number's information from its services. Fill
+    in what the form asks for and send it.
+notes: Not tested. The form refused our automatic check, so its fields are not known. The link comes from Hiya's own help
+  page, which offers removal for personal numbers and gives no state limit there. Hiya's separate state privacy notice covers
+  only some states. Hiya is a caller ID and spam blocking service, and we found no public lookup on its website.

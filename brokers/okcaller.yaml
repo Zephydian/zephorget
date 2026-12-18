@@ -1,0 +1,21 @@
+id: okcaller
+name: OkCaller
+tier: manual
+lookup: none
+search_url: https://www.okcaller.com/
+optout_url: https://www.okcaller.com/faq.php
+allowed_domains:
+- okcaller.com
+states: all
+last_tested: null
+link_checked: '2026-12-18'
+steps:
+- id: request
+  kind: form
+  instructions: Search OkCaller for your own phone number and open its page. Choose text message or phone call verification
+    and ask for a PIN. Enter the PIN on the website and finish the opt-out steps. Only do this for a number you control. Never
+    email the PIN to anyone.
+notes: 'Not tested. There is no separate opt-out form: it is on each number''s own page, and the link here opens the site''s
+  instructions. OkCaller gives no state limit; what it asks is that you control the number. It says number pages can be seen
+  without an account, but its live caller name lookup needs a Google sign-in. It gives no processing time. If the PIN fails,
+  it says to write to info@okcaller.com with the page address and the error.'
