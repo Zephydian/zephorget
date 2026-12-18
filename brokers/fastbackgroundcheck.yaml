@@ -7,9 +7,10 @@ allowed_domains:
 - fastbackgroundcheck.com
 email_domains:
 - fastbackgroundcheck.com
-states: unknown
+states: all
 processing_days: 3
-last_tested: null
+last_tested: '2026-12-18'
+accepted_on: '2026-12-18'
 link_checked: '2026-12-17'
 steps:
 - id: request
@@ -41,10 +42,10 @@ steps:
   - city
   - state
   - birth_date
-  optional_fields:
-  - middle_name
   - zip
   - phone
+  optional_fields:
+  - middle_name
   attestation: You are the person the details belong to, and they are accurate.
 notes: 'Same opt-out system as PeopleFinders and USPhonebook. The removal form has not been seen yet: report anything it asks
   for beyond this list. Says removal takes 3 days.'
