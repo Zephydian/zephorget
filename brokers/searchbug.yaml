@@ -30,5 +30,6 @@ steps:
   attestation: You are asking Searchbug to hide your own record from its search results.
 notes: Not tested yet. Says opting out is open to all individuals nationwide. The form itself only requires last name, email,
   reason and subject; its checklist also asks for full name, street address and phone in the description. Its people search
-  is paid, with the first results free, so there is no simple public search to find the listing. It is not known what the
-  page shows after sending, whether an email must be confirmed, or how long removal takes.
+  is paid, with the first results free, so there is no simple public search to find the listing. The form is
+  set to return to the Searchbug home page after sending, so there may be no confirmation message. It is not known what
+  counts as accepted, whether an email must be confirmed, or how long removal takes.
