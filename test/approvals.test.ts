@@ -101,6 +101,15 @@ test('P2-3 changing the profile or recipe after approving cancels the approval',
   assert.throws(() => agent.getStepDetails(id, 'request'), refused('approval_changed'));
 });
 
+test('a new label or note on a site does not cancel an approval', async (t) => {
+  const { agent, owner, find, book } = await world(t);
+  const id = find();
+  owner.approve([id]);
+  const r = book.get('fakebroker')!;
+  book.set('fakebroker', { ...r, last_tested: '2026-12-16', accepted_on: '2026-12-16', confirmed_on: '2026-12-16', link_checked: '2026-12-16', notes: 'New note', search_tips: 'New tip' });
+  assert.ok(agent.getStepDetails(id, 'request'));
+});
+
 test('approval modes: one list by default, one at a time when strict', async (t) => {
   const { agent, owner, find, submit } = await world(t);
   const [a, b] = [find(), find('otherbroker')];
