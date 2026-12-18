@@ -9,7 +9,8 @@ email_domains:
 - thatsthem.com
 states: unknown
 processing_days: 3
-last_tested: null
+last_tested: '2026-12-18'
+accepted_on: '2026-12-18'
 link_checked: '2026-12-18'
 steps:
 - id: request

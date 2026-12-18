@@ -9,7 +9,8 @@ email_domains:
 - fastpeoplesearch.com
 states: unknown
 processing_days: 3
-last_tested: null
+last_tested: '2026-12-18'
+accepted_on: '2026-12-18'
 link_checked: '2026-12-18'
 steps:
 - id: request
@@ -41,9 +42,9 @@ steps:
   - state
   - birth_date
   - zip
+  - phone
   optional_fields:
   - middle_name
-  - phone
   attestation: You are the person the details belong to, and they are accurate.
 notes: 'Same opt-out system as SearchPeopleFree. Its search box has a suggestion menu: press Tab to move past it. Reported
   to keep addresses up for people in states without privacy laws, so the confirmation check should look at the address too.'
