@@ -37,7 +37,7 @@ export function note(s: Site): string {
 }
 
 export const EVENTS: Record<string, string> = {
-  found: 'lists you', relisted: 'lists you again', approved: 'opt-out approved by you', awaiting_verification: 'is sending an email',
+  offered: 'can’t look you up, so it’s your call', found: 'lists you', relisted: 'lists you again', approved: 'opt-out approved by you', awaiting_verification: 'is sending an email',
   submitted: 'accepted your opt-out', sent_by_hand: 'opt-out sent by you', removed: 'no longer lists you', not_removed: 'still lists you', needs_you: 'needs you', couldnt_check: 'page couldn’t be checked',
   search_listed: 'searched, listing found', search_not_listed: 'searched, not listed', search_blocked: 'blocked the search', not_me: 'listing marked as not you', denied: 'refused your opt-out',
 };

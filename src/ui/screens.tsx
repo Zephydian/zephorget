@@ -1,8 +1,8 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { api, ApiError, type Broker, type Profile, type Review, type Settings, type Site, type View } from './api.ts';
-import { Box, Hero, Logo, Mark, Name, Oops, Out, useAction } from './parts.tsx';
+import { api, ApiError, type Broker, type Profile, type Review, type Settings, type View } from './api.ts';
+import { Box, Hero, Logo, Mark, Oops, Out, useAction } from './parts.tsx';
 import { Wipe } from './wipe.tsx';
-import { brokerLine, date, day, EVENTS, FIELD_NAMES, moment, note } from './words.ts';
+import { date, EVENTS, FIELD_NAMES, moment } from './words.ts';
 
 export interface ScreenProps { view: View; refresh: () => void; ask: (text: string) => void }
 const COUNT = ['', 'One thing needs you', 'Two things need you', 'Three things need you'];
@@ -118,85 +118,6 @@ function ReviewItem({ r, broker, on, ready, single, busy, onTick, onApprove, onD
 }
 const Pair = ({ name, children }: { name: string; children: ReactNode }) => <><dt>{name}</dt><dd>{children}</dd></>;
 const Empty = ({ title, text, children }: { title: string; text: string; children?: ReactNode }) => <Box className="narrow"><div className="rest"><Mark /><div><strong>{title}</strong><p>{text}</p>{children && <div className="acts" style={{ marginTop: '1rem' }}>{children}</div>}</div></div></Box>;
-
-/* ---------- Brokers ---------- */
-export function Brokers({ view, refresh, open }: ScreenProps & { open?: string }) {
-  // Sites with no public search can't say whether they list you, so they aren't counted.
-  const has = (f: (b: Broker) => boolean) => view.brokers.filter((b) => b.lookup === 'search' && f(b)).length;
-  const tally = [['List you, or did', has((b) => b.listings.some((l) => l.status !== 'not_me'))], ['Don’t list you', has((b) => b.search !== 'not_started' && b.search !== 'couldnt_check' && !b.listings.some((l) => l.status !== 'not_me'))], ['Couldn’t check', has((b) => b.search === 'couldnt_check' && !b.listings.length)], ['Not searched yet', has((b) => b.search === 'not_started')]] as const;
-  return (
-    <div className="stack">
-      <Box title="Searches"><div className="pad">
-        <div className="bar" aria-hidden="true">{tally.map(([t, n], i) => n > 0 && <i key={t} className={`k${i}`} style={{ flex: n }} />)}</div>
-        <ul className="tally">{tally.map(([t, n], i) => <li key={t}><i className={`k${i}`} /><b className="num">{n}</b>{t}</li>)}</ul>
-      </div></Box>
-      {view.profile?.state === 'CA' && <Drop done={view.settings.drop_done === 'yes'} refresh={refresh} />}
-      <Box title="Claude does these"><Legend />{view.brokers.filter((b) => b.tier === 'agent').map((b) => <BrokerRow key={b.id} b={b} refresh={refresh} open={b.id === open} />)}</Box>
-      {view.brokers.some((b) => b.tier === 'manual') && <Box title="You do these by hand">{view.brokers.filter((b) => b.tier === 'manual').map((b) => <BrokerRow key={b.id} b={b} refresh={refresh} open={b.id === open} />)}</Box>}
-    </div>
-  );
-}
-
-function Drop({ done, refresh }: { done: boolean; refresh: () => void }) {
-  const { run, error } = useAction(refresh);
-  return <Box title="California’s one-stop request"><div className="pad stack"><p className="soft" style={{ maxWidth: '62ch' }}>California has a free state service called DROP. One request asks hundreds of registered data brokers to delete your details. You send it yourself, because the state checks that you live there.</p>
-    <div className="acts"><Out href="https://consumer.drop.privacy.ca.gov">Open DROP</Out><button className="btn calm" type="button" onClick={() => void run(() => api('settings', { drop_done: done ? 'no' : 'yes' }))}>{done ? 'Done. Undo' : 'I’ve sent it'}</button></div><Oops>{error}</Oops></div></Box>;
-}
-
-function BrokerRow({ b, refresh, open }: { b: Broker; refresh: () => void; open: boolean }) {
-  const { busy, error, run } = useAction(refresh);
-  const [link, setLink] = useState('');
-  const post = (path: string, body: unknown) => () => void run(() => api(path, body)).then((ok) => ok && setLink(''));
-  const button = (text: string, path: string, body: unknown, calm = true) => <button key={text} className={calm ? 'btn calm' : 'btn'} type="button" disabled={busy} onClick={post(path, body)}>{text}</button>;
-  return (
-    <details className="broker" open={open || undefined} ref={(n) => { if (open && n && !n.dataset.seen) { n.dataset.seen = '1'; n.scrollIntoView({ block: 'center' }); } }}>
-      <summary><Logo id={b.id} name={b.name} /><span><b><Name>{b.name}</Name></b><span className="soft">{brokerLine(b)}</span></span><Badge b={b} /></summary>
-      <div className="pad">
-        {b.stale && <p className="flag">These steps haven’t been tested in a while, so the site may have changed.</p>}
-        {!b.removes_here && <p className="flag">This site only removes listings for people in states with a privacy law, and yours doesn’t have one yet. Zephorget will offer it again if that changes.</p>}
-        {b.tier === 'manual' && !b.link_checked && <p className="flag">This site blocks our link check, so its opt-out page may have moved. If the link doesn’t work, look for “opt out” or “do not sell” at the bottom of the site.</p>}
-        {b.listings.filter((l) => l.status !== 'not_me').map((l) => <div key={l.listing_id} className="stack" style={{ gap: '.75rem' }}>
-          <p><b>{note(l)}.</b> {l.shown}{l.url && <> <Out href={l.url}>Open the listing</Out></>}{l.why && <><br /><span className="soft">{l.why}</span></>}</p>
-          <div className="acts">{handActions(l).map(([text, path, body]) => button(text, path, body))}</div>
-        </div>)}
-        <p className="soft">{b.searched_at ? `Last searched ${day(b.searched_at)}.` : 'Not searched yet.'} {b.notes}</p>
-        <div className="acts"><Out href={b.search_url}>Search this site</Out><Out href={b.optout_url}>Open its opt-out page</Out></div>
-        <div className="acts"><input className="typed" style={{ maxWidth: '26rem' }} aria-label={`Link to your listing on ${b.name}`} placeholder="Link to your listing, if it has one" value={link} onChange={(e) => setLink(e.target.value)} />
-          {button('It lists me', 'search', { broker_id: b.id, outcome: 'listed', ...(link.trim() && { url: link.trim() }) })}{button('It doesn’t list me', 'search', { broker_id: b.id, outcome: 'not_listed' })}</div>
-        <Oops>{error}</Oops>
-        <div><h3 style={{ marginBottom: '.5rem' }}>How to opt out by hand</h3><ol>{b.steps.map((s, i) => <li key={i}>{s}</li>)}</ol></div>
-      </div>
-    </details>
-  );
-}
-
-const BADGES = {
-  confirmed: ['Confirmed', 'A real opt-out was accepted, and a later check found the listing gone'],
-  tested: ['Tested', 'A real opt-out with these steps was accepted'],
-  untested: ['Not tested yet', 'Claude has the steps, but no real opt-out has finished yet'],
-  manual: ['By hand', 'Zephorget gives you the link and steps, and keeps track'],
-} as const;
-
-function Badge({ b }: { b: Broker }) {
-  const [text, why] = BADGES[b.badge];
-  const when = b.badge === 'confirmed' ? b.confirmed_on : b.badge === 'tested' ? b.accepted_on : null;
-  const only = b.states === 'privacy_law_states' && b.badge !== 'manual' ? ' · privacy-law states' : '';
-  return <span className={`badge ${b.badge}`} title={when ? `${why}, ${date(when)}.` : `${why}.`}>{text}{only}</span>;
-}
-
-function Legend() {
-  return <dl className="legend">{(['confirmed', 'tested', 'untested'] as const).map((k) => <div key={k}><dt><span className={`badge ${k}`}>{BADGES[k][0]}</span></dt><dd>{BADGES[k][1]}.</dd></div>)}</dl>;
-}
-
-function handActions(l: Site): [string, string, unknown][] {
-  const id = { listing_id: l.listing_id };
-  const canSend = ['found', 'not_removed', 'relisted', 'needs_you'].includes(l.status);
-  const canCheck = ['submitted', 'not_removed', 'relisted', 'removed', 'couldnt_check'].includes(l.status);
-  return [
-    ...(canSend ? [['I sent the opt-out', 'resolve', { ...id, event: 'by_hand' }], ['Not me', 'resolve', { ...id, event: 'dismiss' }]] as [string, string, unknown][] : []),
-    ...(canCheck ? [['I’m gone', 'check', { ...id, seen: 'not_listed' }], ['I’m still there', 'check', { ...id, seen: 'listed' }]] as [string, string, unknown][] : []),
-  ];
-}
 
 /* ---------- Profile ---------- */
 const FIELDS: [keyof Profile, string, string, string?][] = [

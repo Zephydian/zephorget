@@ -38,7 +38,7 @@ function Zone({ kind, sites }: { kind: Group; sites: Site[] }) {
             </a>
           </li>
         ))}
-        {sites.length > ROOM && <li><a className="more" href="#/brokers">Show all {sites.length}</a></li>}
+        {sites.length > ROOM && <li><a className="more" href={`#/brokers/${kind}`}>Show all {sites.length}</a></li>}
         {!sites.length && <li className="none">{NONE[kind]}</li>}
       </ul>
     </div>

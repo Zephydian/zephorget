@@ -41,7 +41,7 @@ test('P3-1 first visit: fill in a profile, with mistakes explained', async (t) =
   await go(page, 'Home');
   await page.getByRole('heading', { name: 'Two things need you' }).waitFor();
   assert.equal(await hero.count(), 0, 'the hero is only for the first visit');
-  await page.getByText('SocialCatfish can’t look you up').waitFor();
+  await page.getByRole('heading', { name: 'SocialCatfish can’t look you up' }).waitFor();
 });
 
 test('P3-1 review: uncertain starts unticked, approve sends the rest, a missing ZIP code is explained', async (t) => {
@@ -152,6 +152,33 @@ test('P3-7 every screen: no sideways scrolling, readable text, keyboard reachabl
     await page.keyboard.press('Tab');
     assert.notEqual(await page.evaluate('document.activeElement.tagName'), 'BODY');
   }
+});
+
+test('Brokers: tabs, filters and links lead to the right sites', async (t) => {
+  const { page } = await open(t);
+  await page.getByText('SocialCatfish can’t look you up, so it’s your call').waitFor();
+  await go(page, 'Brokers');
+  const rows = page.locator('.broker'), tab = (name: string) => page.getByRole('group', { name: 'Show sites' }).getByRole('button', { name });
+  await page.getByText('Showing all 15 sites.').waitFor();
+  assert.equal(await rows.count(), 15);
+  for (const [name, count] of [['Needs you', 7], ['Still list you', 4], ['Letting go', 4], ['Not known yet', 1], ['Don’t list you', 1], ['Gone', 5]] as const) {
+    await tab(name).click();
+    await page.getByText(`Showing ${count} of 15 sites.`).waitFor();
+    assert.equal(await rows.count(), count, name);
+    assert.equal(await tab(name).getAttribute('aria-pressed'), 'true');
+  }
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await page.getByLabel('Who does the opt-out').selectOption({ label: 'You do it by hand' });
+  assert.deepEqual(await rows.evaluateAll((r) => r.map((e: { id: string }) => e.id)), ['site-mylife']);
+  await page.getByLabel('Find a site').fill('zzz');
+  await page.getByText('No sites match these filters.').waitFor();
+  await page.evaluate("location.hash = '#/brokers/radaris'");
+  await page.locator('#site-radaris[open]').waitFor();
+  await page.getByText('Showing all 15 sites.').waitFor();
+  await page.locator('#site-radaris').getByRole('button', { name: 'Open Review' }).waitFor();
+  assert.deepEqual((await page.evaluate<{ faint: string[]; unnamed: string[] }>(CHECK)).faint, []);
+  await page.evaluate("location.hash = '#/brokers/gone'");
+  await page.getByText('Showing 5 of 15 sites.').waitFor();
 });
 
 test('the first visit and the expired link: no sideways scrolling and readable text, in both themes', async (t) => {
