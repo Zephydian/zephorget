@@ -8,7 +8,7 @@ export const PLACES = ['review', 'brokers', 'profile', 'settings', 'browser'] as
 /** Something only the person can do. `browser` means a page that is open in their browser. */
 export interface ChatTask { where: (typeof PLACES)[number]; text: string }
 export interface ChatMessage { id: number; from: 'you' | 'claude' | 'did'; text: string; tasks?: ChatTask[] }
-export interface ChatOptions { dir: string; command?: string; commandArgs?: string[]; mcp?: { command: string; args: string[]; env?: Record<string, string> } }
+export interface ChatOptions { dir: string; command?: string; commandArgs?: string[]; mcp?: { command: string; args: string[]; env?: Record<string, string> }; /** For tests and debugging: every line Claude Code prints. */ onLine?: (message: Record<string, unknown>) => void }
 
 /** The same guide the plugin uses, without its header. */
 const GUIDE = readFileSync(new URL('../../skills/zephorget/SKILL.md', import.meta.url), 'utf8').replace(/^---[\s\S]*?---\s*/, '');
@@ -115,6 +115,7 @@ export class Chat {
   #read(line: string) {
     let m: { type?: string; subtype?: string; is_error?: boolean; result?: string; parent_tool_use_id?: string | null; message?: { content?: { type: string; text?: string; name?: string; input?: Record<string, unknown> }[] | string } };
     try { m = JSON.parse(line); } catch { return; }
+    this.#options.onLine?.(m as Record<string, unknown>);
     if (m.type === 'system' && m.subtype === 'init') this.state = 'working';
     if (m.type === 'assistant' && Array.isArray(m.message?.content)) {
       for (const part of m.message.content) {

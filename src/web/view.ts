@@ -41,7 +41,7 @@ export function buildView(store: Store, owner: Owner, recipes: ReadonlyMap<strin
   const site = (l: Listing): Site => ({
     listing_id: l.id, broker_id: l.broker_id, name: name(l.broker_id), status: l.status, match: l.match,
     url: l.data.url && recipes.has(l.broker_id) && hostAllowed(l.data.url, recipes.get(l.broker_id)!.allowed_domains) ? l.data.url : undefined,
-    shown: l.data.shown, why: l.needs?.note, approved: (store.liveApproval(l.id)?.expires_at ?? '') > now, at: changed.get(l.id) ?? null, due_at: l.due_at,
+    shown: l.data.shown, why: l.status === 'needs_you' ? l.needs?.note : undefined, approved: (store.liveApproval(l.id)?.expires_at ?? '') > now, at: changed.get(l.id) ?? null, due_at: l.due_at,
   });
   const listings = store.listings();
   /** Listings on sites that are still in this release. */
