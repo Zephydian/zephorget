@@ -135,8 +135,10 @@ export class Agent {
       if (approval?.state !== 'in_use') throw new Refusal('not_started', 'No approved submission is in progress for this listing');
       if (!this.#recipe(listing.broker_id).steps.some((s) => s.id === stepId)) throw new Refusal('unknown_step', 'That step is not in the recipe');
       this.#closeApproval(approval.id, 'void');
-      const fields: Field[] = requested.filter(isField);
-      return this.#move(listing, 'hand_off', note, { step: stepId, fields, note, manual: fields.length < requested.length });
+      // Keep what earlier reports asked for too, so a second request never drops the first one's details.
+      const asked = requested.filter(isField);
+      const fields: Field[] = [...new Set([...(listing.needs?.step === stepId ? listing.needs.fields : []), ...asked])];
+      return this.#move(listing, 'hand_off', note, { step: stepId, fields, note, manual: asked.length < requested.length });
     });
   }
 

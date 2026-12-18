@@ -67,6 +67,20 @@ test('P2-3 an extra detail (the ZIP code case) stops everything until it is appr
   assert.equal(agent.getStepDetails(id, 'removal_form').details.zip, PERSON.zip);
 });
 
+test('a second extra detail keeps the first one (the ZIP, then phone case)', async (t) => {
+  const { agent, owner, find } = await world(t);
+  const id = find();
+  owner.approve([id]);
+  agent.getStepDetails(id, 'request');
+  agent.reportExtraDetails(id, 'removal_form', ['zip'], 'It wants a ZIP code');
+  owner.approve([id]);
+  assert.equal(agent.getStepDetails(id, 'removal_form').details.zip, PERSON.zip);
+  agent.reportExtraDetails(id, 'removal_form', ['phone'], 'It also wants a phone number');
+  owner.approve([id]);
+  const details = agent.getStepDetails(id, 'removal_form').details;
+  assert.deepEqual([details.zip, details.phone], [PERSON.zip, PERSON.phone]);
+});
+
 test('P2-3 something Zephorget never shares cannot be approved at all', async (t) => {
   const { agent, owner, find } = await world(t);
   const id = find();
