@@ -16,7 +16,11 @@ const NAMES = ['Radaris', 'ThatsThem', 'MyLife', 'Whitepages', 'Spokeo', 'USPhon
 export const demoRecipes = (): Map<string, Recipe> => new Map(NAMES.map((name) => {
   const id = name.toLowerCase();
   const yaml = RECIPE_YAML.replaceAll('fakebroker.test', `${id}.example`).replace('id: fakebroker', `id: ${id}`).replace('name: Fake Broker', `name: ${name}`);
-  return [id, { ...parseRecipe(yaml), last_tested: new Date().toISOString().slice(0, 10), tier: name === 'MyLife' ? 'manual' as const : 'agent' as const }];
+  const today = new Date().toISOString().slice(0, 10);
+  // Made-up labels, so every kind shows: a few confirmed, a few tested, the rest not tested yet.
+  const accepted_on = ['PeopleFinders', 'USPhonebook', 'SearchPeopleFree', 'TruePeopleSearch'].includes(name) ? today : null;
+  const confirmed_on = ['PeopleFinders', 'SearchPeopleFree'].includes(name) ? today : null;
+  return [id, { ...parseRecipe(yaml), last_tested: today, accepted_on, confirmed_on, link_checked: today, tier: name === 'MyLife' ? 'manual' as const : 'agent' as const }];
 }));
 
 export async function startDemo(options: { empty?: boolean; env?: 'demo' } & Partial<DashboardOptions> = {}) {
