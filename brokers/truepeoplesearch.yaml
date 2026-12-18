@@ -1,0 +1,49 @@
+id: truepeoplesearch
+name: TruePeopleSearch
+tier: agent
+search_url: https://www.truepeoplesearch.com/
+optout_url: https://www.truepeoplesearch.com/removal
+allowed_domains:
+- truepeoplesearch.com
+email_domains:
+- truepeoplesearch.com
+states: unknown
+processing_days: 3
+last_tested: null
+link_checked: '2026-12-18'
+steps:
+- id: request
+  kind: form
+  instructions: 'Choose "The subject of the request". Fill in the details, tick the box that you authorize the emails, and
+    send it. The page has a human check: the user solves it. The page should say an email was sent.'
+  required_fields:
+  - first_name
+  - last_name
+  - email
+  optional_fields:
+  - middle_name
+  attestation: You are the person this request is about, and TruePeopleSearch may email you about it.
+- id: open_email
+  kind: email_link
+  single_use_link: true
+  instructions: Find the newest email from truepeoplesearch.com about your privacy or removal request and open its link once,
+    only when ready to finish the next step right away. The link expires after 24 hours.
+- id: removal_form
+  kind: form
+  instructions: 'Fill in the removal form so it matches the listing and tick the certification box. A human check sits above
+    Submit: the user solves it, then submit. It is accepted when the page says the request was received.'
+  required_fields:
+  - first_name
+  - last_name
+  - email
+  - street
+  - city
+  - state
+  - birth_date
+  - zip
+  optional_fields:
+  - middle_name
+  - phone
+  attestation: You are the person the details belong to, and they are accurate.
+notes: Same opt-out system as SearchPeopleFree. Reported to keep addresses up for people in states without privacy laws, so
+  the confirmation check should look at the address too. Says removal takes 3 days.
