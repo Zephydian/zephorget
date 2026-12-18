@@ -1,7 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import { Agent } from './core/agent.ts';
@@ -9,7 +8,7 @@ import { Refusal } from './core/errors.ts';
 import { osKeychain } from './core/keychain.ts';
 import { proofFrom, unearned } from './core/proof.ts';
 import { loadRecipes } from './core/recipe.ts';
-import { defaultDir, openStore, setUp } from './core/store.ts';
+import { defaultDir, keyName, openStore, setUp } from './core/store.ts';
 import { createServer } from './mcp/server.ts';
 import { openInBrowser } from './web/open.ts';
 import { startDashboard } from './web/server.ts';
@@ -18,8 +17,6 @@ const root = new URL('../', import.meta.url);
 const { version } = JSON.parse(readFileSync(new URL('package.json', root), 'utf8')) as { version: string };
 const brokersDir = fileURLToPath(new URL('brokers', root));
 
-/** Another data folder (ZEPHORGET_HOME) gets its own key, so deleting one install never locks the other out. */
-const keyName = () => (process.env.ZEPHORGET_HOME ? `zephorget-${createHash('sha256').update(defaultDir()).digest('hex').slice(0, 8)}` : 'zephorget');
 const keychain = () => osKeychain(keyName());
 
 async function main(command: string | undefined) {
