@@ -44,20 +44,29 @@ async function main(command: string | undefined) {
     }
     case 'proof': {
       // Site names and dates only, so it is safe to share with the maintainer. Needs no key.
-      const file = join(defaultDir(), 'zephorget.db');
-      if (!existsSync(file)) throw new Refusal('not_set_up', 'Zephorget has no data on this computer yet.');
-      const db = new DatabaseSync(file, { readOnly: true });
-      const proof = proofFrom(db);
-      db.close();
-      const recipes = loadRecipes(brokersDir);
+      // Extra folders after --check are other installs, such as a tester's, and their records count too.
+      const check = process.argv[3] === '--check';
+      const folders = [defaultDir(), ...(check ? process.argv.slice(4) : [])];
+      const proof = new Map<string, { accepted_on: string | null; confirmed_on: string | null }>();
+      const earliest = (a: string | null, b: string | null) => [a, b].filter((d): d is string => !!d).sort()[0] ?? null;
+      for (const folder of folders) {
+        const file = join(folder, 'zephorget.db');
+        if (!existsSync(file)) throw new Refusal('not_set_up', `Zephorget has no data in ${folder}.`);
+        const db = new DatabaseSync(file, { readOnly: true });
+        for (const [id, p] of proofFrom(db)) {
+          const had = proof.get(id);
+          proof.set(id, { accepted_on: earliest(had?.accepted_on ?? null, p.accepted_on), confirmed_on: earliest(had?.confirmed_on ?? null, p.confirmed_on) });
+        }
+        db.close();
+      }
       for (const [id, p] of [...proof].sort()) {
         if (p.accepted_on) console.log(`${id}: accepted ${p.accepted_on}${p.confirmed_on ? `, confirmed ${p.confirmed_on}` : ''}`);
       }
-      if (process.argv[3] === '--check') {
-        const problems = unearned(recipes.values(), proof);
+      if (check) {
+        const problems = unearned(loadRecipes(brokersDir).values(), proof);
         for (const line of problems) console.error(`Unearned: ${line}`);
         if (problems.length) process.exitCode = 1;
-        else console.error('Every Tested and Confirmed label is backed by this computer\'s record.');
+        else console.error('Every Tested and Confirmed label is backed by the record.');
       }
       return;
     }
@@ -70,7 +79,7 @@ async function main(command: string | undefined) {
       return;
     }
     default:
-      console.error('Usage: zephorget            open the dashboard\n       zephorget setup      create the encryption key\n       zephorget mcp        connect to Claude\n       zephorget proof      list sites that accepted an opt-out, by date');
+      console.error('Usage: zephorget            open the dashboard\n       zephorget setup      create the encryption key\n       zephorget mcp        connect to Claude\n       zephorget proof      list sites that accepted an opt-out, by date\n       zephorget proof --check [folder...]   check every label against the record');
       process.exitCode = 1;
   }
 }
