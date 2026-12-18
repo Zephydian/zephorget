@@ -27,8 +27,17 @@ export function proofFrom(db: DatabaseSync): Map<string, Proof> {
   return proof;
 }
 
-/** Accepted by hand in the first trial, before Zephorget could record anything. See the trial notes. */
-const TRIAL: Record<string, string> = { peoplefinders: '2026-12-16', usphonebook: '2026-12-16' };
+/**
+ * Tested without an "accepted" event in Zephorget's record. Each one is a decision by the maintainer.
+ * peoplefinders, usphonebook: the first trial, before Zephorget could record anything. See the trial notes.
+ * whitepages, checkpeople: a volunteer opted out by hand, reported on this date.
+ * radaris: Claude sent it through Zephorget; the site sends no confirmation email, so it was never recorded as accepted.
+ * idcrawl: Claude sent it through Zephorget; the site said its team would review it.
+ */
+const TRIAL: Record<string, string> = {
+  peoplefinders: '2026-12-16', usphonebook: '2026-12-16',
+  whitepages: '2026-12-18', checkpeople: '2026-12-18', radaris: '2026-12-18', idcrawl: '2026-12-18',
+};
 
 /** Recipes that claim more than the record shows. Empty means every badge is earned. */
 export function unearned(recipes: Iterable<Recipe>, proof: ReadonlyMap<string, Proof>): string[] {
