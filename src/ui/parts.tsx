@@ -6,7 +6,14 @@ const ICONS = {
 };
 export type IconName = keyof typeof ICONS;
 export const Icon = ({ name }: { name: IconName }) => <svg className="i" viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[name]} /></svg>;
-export const Dart = ({ kind = 'leaving', className }: { kind?: 'leaving' | 'trace'; className?: string }) => <svg className={className} aria-hidden="true"><use href={`#s-${kind}`} /></svg>;
+
+/** The logo: a rock eraser rubbing out a pixel face. Only for 64px and up. */
+export const Mark = ({ className }: { className?: string }) => <svg className={className} aria-hidden="true"><use href="#s-mark" /></svg>;
+/** The name as live text, so it uses our font and the eraser always sits on the last letter. */
+export const Wordmark = () => (
+  <span className="wordmark" role="img" aria-label="Zephorget"><b>zeph</b>{[...'orget'].map((c, i) => <i key={i} style={{ opacity: [1, 0.82, 0.64, 0.5, 0.38][i] }}>{c}</i>)}<svg aria-hidden="true"><use href="#s-rubbing" /></svg></span>
+);
+export const Hero = () => <div className="hero"><Wordmark /><p>Make the internet forget you.</p><small>Free and open source.</small></div>;
 
 /** A site's own logo, or its first letter when there isn't one. */
 export const Logos = createContext<string[]>([]);

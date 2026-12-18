@@ -14,9 +14,9 @@ const installed = [process.env.TEST_BROWSER, '/Applications/Google Chrome.app/Co
 before(async () => { browser = await chromium.launch(installed ? { executablePath: installed } : { channel: 'chrome' }); });
 after(() => browser?.close());
 
-async function open(t: TestContext, { width = 1900, height = 1100, empty = false, dark = true } = {}) {
+async function open(t: TestContext, { width = 1900, height = 1100, empty = false, dark = true, motion = false } = {}) {
   const demo = await startDemo({ empty });
-  const context = await browser.newContext({ viewport: { width, height }, colorScheme: dark ? 'dark' : 'light', reducedMotion: 'reduce' });
+  const context = await browser.newContext({ viewport: { width, height }, colorScheme: dark ? 'dark' : 'light', reducedMotion: motion ? 'no-preference' : 'reduce' });
   const page = await context.newPage();
   const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(e.message)).on('console', (m) => { if (m.type() === 'error' && !/409|400/.test(m.text())) problems.push(m.text()); });
@@ -29,6 +29,8 @@ const go = (page: Page, name: string) => page.getByRole('navigation').getByRole(
 
 test('P3-1 first visit: fill in a profile, with mistakes explained', async (t) => {
   const { page } = await open(t, { empty: true });
+  const hero = page.getByText('Make the internet forget you.');
+  await hero.waitFor();
   await page.getByRole('button', { name: 'Add details' }).click();
   for (const [label, value] of [['First name', PERSON.first_name], ['Last name', PERSON.last_name], ['City', PERSON.city], ['State', 'Illinois'], ['Birth year', PERSON.birth_year], ['Email for opt-outs', PERSON.email]] as const) await page.getByLabel(label).first().fill(value);
   await page.getByRole('button', { name: 'Save details' }).click();
@@ -38,6 +40,7 @@ test('P3-1 first visit: fill in a profile, with mistakes explained', async (t) =
   await page.getByText('Saved.').waitFor();
   await go(page, 'Home');
   await page.getByRole('heading', { name: 'Two things need you' }).waitFor();
+  assert.equal(await hero.count(), 0, 'the hero is only for the first visit');
   await page.getByText('SocialCatfish can’t look you up').waitFor();
 });
 
@@ -120,8 +123,8 @@ test('"I’ve done it" tells Claude to go on, and older tasks stop asking', asyn
   assert.equal(await page.getByRole('button', { name: 'I’ve done it' }).count(), 1, 'only the newest reply has buttons');
 });
 
-test('progress shows up by itself when Claude saves something', async (t) => {
-  const { page, demo } = await open(t);
+for (const motion of [false, true]) test(`progress shows up by itself when Claude saves something${motion ? ', and the eraser cleans up after itself' : ''}`, async (t) => {
+  const { page, demo } = await open(t, { motion });
   await page.getByText('5 of 13 sites have let you go').waitFor();
   const store = await openStore(demo.dir, demo.keychain, () => new Date(Date.now() + 4 * 86_400_000));
   const agent = new Agent(store, demo.recipes);
@@ -129,6 +132,10 @@ test('progress shows up by itself when Claude saves something', async (t) => {
   agent.recordCheck(listing.id, 'not_listed', 'No results');
   store.close();
   await page.getByText('6 of 13 sites have let you go').waitFor({ timeout: 5000 });
+  if (motion) await page.locator('.rubber').waitFor({ state: 'attached' });
+  await page.locator('.rubber').waitFor({ state: 'detached' });
+  assert.equal(await page.locator('.before, .crumb').count(), 0);
+  assert.equal(await page.locator('.zone.gone').getByText(/People\s*Search\s*Now/).count(), 1);
 });
 
 test('P3-7 every screen: no sideways scrolling, readable text, keyboard reachable, in both themes', async (t) => {
@@ -152,8 +159,6 @@ const CHECK = `(() => {
   const rgb = (c) => { const m = c.match(/[\\d.]+/g).map(Number); return { r: m[0], g: m[1], b: m[2], a: m[3] ?? 1 }; };
   const lum = ({ r, g, b }) => [r, g, b].map((v) => (v /= 255) <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((s, v, i) => s + v * [.2126, .7152, .0722][i], 0);
   const ground = (e) => { for (let n = e; n; n = n.parentElement) {
-    if (n.classList.contains('sky')) return rgb('rgb(45, 35, 72)');
-    if (n.classList.contains('box') && !n.closest('.needs.on')) return rgb(getComputedStyle(n, '::before').backgroundColor);
     const c = rgb(getComputedStyle(n).backgroundColor); if (c.a > .99) return c; } return rgb('rgb(255,255,255)'); };
   const faint = [];
   for (const e of document.querySelectorAll('#app *')) {

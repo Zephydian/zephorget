@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { api, ApiError, type Broker, type Profile, type Review, type Settings, type Site, type View } from './api.ts';
-import { Box, Dart, Logo, Name, Oops, Out, useAction } from './parts.tsx';
-import { Sky } from './sky.tsx';
+import { Box, Hero, Logo, Mark, Name, Oops, Out, useAction } from './parts.tsx';
+import { Wipe } from './wipe.tsx';
 import { brokerLine, date, day, EVENTS, FIELD_NAMES, moment, note } from './words.ts';
 
 export interface ScreenProps { view: View; refresh: () => void; ask: (text: string) => void }
@@ -34,6 +34,7 @@ export function Home({ view, ask }: ScreenProps) {
   const shown = list.slice(0, 3);
   return (
     <div className="grid">
+      {!view.profile && <div className="c12"><Hero /></div>}
       <div className={`needs c12 ${list.length ? 'on' : ''}`}>
         <section className="box">
           {list.length ? <>
@@ -42,10 +43,10 @@ export function Home({ view, ask }: ScreenProps) {
               <li key={t.title}><h3>{t.title}</h3><p>{t.text}</p>
                 <button className={i ? 'btn' : 'btn go'} type="button" onClick={() => (t.say ? ask(t.say) : location.assign(t.href!))}>{t.button}</button></li>
             ))}</ul>
-          </> : <div className="rest"><Dart kind="trace" /><div><strong>Nothing needs you</strong><p>{view.next[0] ? `You can close this. The next check is ${date(view.next[0].at)}.` : 'You can close this.'}</p></div></div>}
+          </> : <div className="rest"><Mark /><div><strong>Nothing needs you</strong><p>{view.next[0] ? `You can close this. The next check is ${date(view.next[0].at)}.` : 'You can close this.'}</p></div></div>}
         </section>
       </div>
-      <Sky groups={view.groups} />
+      <Wipe groups={view.groups} />
       <Box title="Coming up" className="c5"><ol className="rows next">
         {view.next.slice(0, 5).map((n) => <li key={n.at + n.kind}><time>{date(n.at)}</time><b>{n.names.length > 1 ? `${n.names.length} sites` : n.names[0]}</b><span>{n.kind === 'confirm' ? 'See if you’re gone' : 'Make sure you’re still gone'}</span></li>)}
         {!view.next.length && <li className="empty">Checks are scheduled after your first opt-out</li>}
@@ -116,7 +117,7 @@ function ReviewItem({ r, broker, on, ready, single, busy, onTick, onApprove, onD
   );
 }
 const Pair = ({ name, children }: { name: string; children: ReactNode }) => <><dt>{name}</dt><dd>{children}</dd></>;
-const Empty = ({ title, text, children }: { title: string; text: string; children?: ReactNode }) => <Box className="narrow"><div className="rest"><Dart kind="trace" /><div><strong>{title}</strong><p>{text}</p>{children && <div className="acts" style={{ marginTop: '1rem' }}>{children}</div>}</div></div></Box>;
+const Empty = ({ title, text, children }: { title: string; text: string; children?: ReactNode }) => <Box className="narrow"><div className="rest"><Mark /><div><strong>{title}</strong><p>{text}</p>{children && <div className="acts" style={{ marginTop: '1rem' }}>{children}</div>}</div></div></Box>;
 
 /* ---------- Brokers ---------- */
 export function Brokers({ view, refresh, open }: ScreenProps & { open?: string }) {

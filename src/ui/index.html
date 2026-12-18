@@ -10,15 +10,18 @@
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <symbol id="s-leaving" viewBox="0 0 120 120"><g transform="translate(9,0)" stroke-linejoin="round" stroke-width="4">
-    <path d="M80 22 4.6 57.6 40 76ZM86 28 48 82 61.3 112.5Z" fill="var(--trail-2)" stroke="var(--trail-2)"/><path d="M83 19 7.6 54.6 43 73ZM89 25 51 79 64.3 109.5Z" fill="var(--trail-1)" stroke="var(--trail-1)"/>
-    <path d="M86 16 10.6 51.6 46 70Z" fill="#8B5CF6" stroke="#8B5CF6"/><path d="M86 16 10.6 51.6 48.65 47.43Z" fill="#C4B5FD"/><path d="M10.6 51.6 46 70 48.65 47.43Z" fill="#A78BFA"/>
-    <path d="M92 22 54 76 67.3 106.5Z" fill="#6D28D9" stroke="#6D28D9"/><path d="M92 22 54 76 72.5 64.9Z" fill="#8B5CF6"/><path d="M54 76 67.3 106.5 72.5 64.9Z" fill="#5B21B6"/><path d="M92 22 72.5 64.9 67.3 106.5Z" fill="#7C3AED"/></g></symbol>
-  <symbol id="s-trace" viewBox="0 0 120 120"><g transform="translate(9,0)" fill="none" stroke-linejoin="round" stroke-width=".7">
-    <path d="M80 22 4.6 57.6 40 76ZM86 28 48 82 61.3 112.5Z" stroke="var(--trail-2)"/><path d="M83 19 7.6 54.6 43 73ZM89 25 51 79 64.3 109.5Z" stroke="var(--trail-1)"/>
-    <path d="M86 16 10.6 51.6 46 70ZM10.6 51.6 48.65 47.43 46 70M48.65 47.43 86 16M92 22 54 76 67.3 106.5ZM54 76 72.5 64.9 67.3 106.5M72.5 64.9 92 22" stroke="var(--faint)"/></g></symbol>
-  <symbol id="s-gone" viewBox="0 0 120 120"><g transform="translate(3,-2)" fill="none" stroke="var(--faint)" stroke-width="5" stroke-linejoin="round" stroke-dasharray="9 8">
-    <path d="M86 16 10.6 51.6 46 70ZM92 22 54 76 67.3 106.5Z"/></g></symbol>
+  <defs><g id="g-eraser" stroke-linejoin="round">
+    <polygon points="44,37 61,20 80,34 86,70 78,103 42,103 34,72" fill="var(--echo-2)" stroke="var(--echo-2)" stroke-width="4" transform="translate(-8,10)"/><polygon points="44,37 61,20 80,34 86,70 78,103 42,103 34,72" fill="var(--echo-1)" stroke="var(--echo-1)" stroke-width="4" transform="translate(-4,5)"/>
+    <path d="M44 37 61 20 80 34 78 40 46 46Z" fill="#7C3AED"/><path d="M34 72 44 37 46 46 52 84Z" fill="#5B21B6"/><path d="M46 46 78 40 60 70 52 84Z" fill="#8B5CF6"/><path d="M78 40 86 70 80 86 52 84 60 70Z" fill="#1E1A26"/>
+    <path d="M36 84 52 84 80 86 78 103 42 103Z" fill="#6EE7B7"/><path d="M52 84 80 86 78 103 60 103Z" fill="#34D399"/><path d="M36 84 52 84 80 86" fill="none" stroke="#10B981" stroke-width="2.5"/>
+    <polygon points="44,37 61,20 80,34 86,70 78,103 42,103 34,72" fill="none" stroke="#8B5CF6" stroke-width="4.5"/></g>
+    <mask id="rubbed" maskUnits="userSpaceOnUse" x="0" y="0" width="120" height="120"><rect width="120" height="120" fill="#fff"/><path d="M47 58H55V73H42ZM42 86H50V92H40Z"/></mask></defs>
+  <symbol id="s-eraser" viewBox="0 0 120 120"><use href="#g-eraser" transform="translate(62,58) rotate(30) translate(-60,-62)"/></symbol>
+  <symbol id="s-rubbing" viewBox="0 0 120 156"><use href="#g-eraser" opacity=".6" transform="translate(62,58) rotate(30) translate(-60,-62)"/>
+    <g fill="var(--crumb)"><rect x="29.7" y="125.7" width="6.5" height="6.5" rx="1.6" opacity=".85"/><rect x="18.5" y="137" width="4.8" height="4.8" rx="1.6" opacity=".6"/><rect x="38" y="142" width="4.8" height="4.8" rx="1.6" opacity=".45"/><rect x="9" y="146.7" width="4" height="4" rx="1.6" opacity=".3"/></g></symbol>
+  <symbol id="s-mark" viewBox="0 0 120 120"><g mask="url(#rubbed)" fill="var(--face)"><rect x="16" y="58" width="15" height="15" rx="2.5" opacity=".78"/><rect x="40" y="58" width="15" height="15" rx="2.5" opacity=".4"/><rect x="20" y="86" width="30" height="6" rx="2.5" opacity=".55"/></g>
+    <g fill="#34D399"><rect x="52" y="74" width="4" height="4" rx="1" opacity=".85"/><rect x="57" y="79" width="3" height="3" rx="1" opacity=".6"/><rect x="45" y="94" width="3.5" height="3.5" rx="1" opacity=".7"/><rect x="51" y="98" width="2.5" height="2.5" rx="1" opacity=".45"/></g>
+    <use href="#g-eraser" transform="translate(80,42) rotate(30) scale(.72) translate(-60,-62)"/></symbol>
 </svg>
 <div id="app"></div>
 </body>

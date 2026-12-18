@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { api, ApiError, type View } from './api.ts';
 import { ChatPanel, useChat } from './chat.tsx';
-import { Dart, Icon, Logos, type IconName } from './parts.tsx';
+import { Hero, Icon, Logos, Wordmark, type IconName } from './parts.tsx';
 import { Brokers, Home, ProfileScreen, ReviewScreen, SettingsScreen } from './screens.tsx';
 import { day } from './words.ts';
 
@@ -35,7 +35,7 @@ function App() {
   const title = SCREENS.find(([id]) => id === route.screen)![1];
   useEffect(() => { document.title = `${title} - Zephorget`; }, [title]);
 
-  if (gate) return <div className="gate"><Dart kind="trace" className="logo-big" /><h1>{gate.title}</h1><p className="soft">{gate.text}</p></div>;
+  if (gate) return <div className="gate"><Hero /><h1>{gate.title}</h1><p className="soft">{gate.text}</p></div>;
   if (!view) return <div className="gate" aria-busy="true"><p className="soft">Opening…</p></div>;
 
   // On smaller windows the chat covers the page, so it starts closed.
@@ -49,7 +49,7 @@ function App() {
   return (
     <Logos value={view.logos}><div className={`shell ${open ? 'talk' : ''}`} style={{ '--chat': `${chatWidth}px` } as React.CSSProperties}>
       <div className="side">
-        <a className="brand" href="#/"><Dart />Zephorget</a>
+        <a className="brand" href="#/"><Wordmark /></a>
         <nav aria-label="Main"><ul>{SCREENS.map(([id, label]) => <li key={id}><a href={`#/${id === 'home' ? '' : id}`} aria-current={route.screen === id ? 'page' : undefined}><Icon name={id} /><span>{label}</span>{id === 'review' && view.review.length > 0 && <b>{view.review.length}</b>}</a></li>)}</ul></nav>
         <p className="local">Your details are encrypted on this computer.</p>
       </div>
