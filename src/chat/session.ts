@@ -124,7 +124,11 @@ export class Chat {
         if (did) this.#add('did', did);
       }
     }
-    if (m.type === 'system' && m.subtype === 'permission_denied') this.#add('did', 'Your browser or Claude Code blocked a step');
+    if (m.type === 'system' && m.subtype === 'permission_denied') {
+      // Ours: a tool the chat is never given. Otherwise usually Chrome asking for one step at a time; Claude retries.
+      const tool = typeof (m as { tool_name?: unknown }).tool_name === 'string' ? (m as { tool_name: string }).tool_name : '';
+      this.#add('did', BLOCKED.includes(tool) ? 'Skipped a browser tool Zephorget doesn’t allow' : 'Chrome turned a step down, so it tried another way');
+    }
     if (m.type === 'result') {
       this.state = 'idle';
       if (m.is_error && /log ?in|auth|credential/i.test(m.result ?? '')) this.state = 'not_signed_in';
