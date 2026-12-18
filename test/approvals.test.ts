@@ -144,6 +144,7 @@ test('the inbox link can only point at a webmail site, and Claude gets it with t
   owner.approve([id]);
   agent.getStepDetails(id, 'request');
   assert.equal(agent.getStepDetails(id, 'open_email').inbox_url, 'https://mail.google.com/mail/u/2/');
+  assert.equal(agent.getPending().inbox_url, 'https://mail.google.com/mail/u/2/', 'also for checks and replies');
   owner.saveSettings({ inbox_url: '' });
   assert.equal(store.settings().inbox_url, '');
 });
