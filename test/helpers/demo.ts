@@ -12,7 +12,7 @@ import { openInBrowser } from '../../src/web/open.ts';
 import { startDashboard, type DashboardOptions } from '../../src/web/server.ts';
 import { fileKeychain, PERSON, RECIPE_YAML } from './fixtures.ts';
 
-const NAMES = ['Radaris', 'ThatsThem', 'MyLife', 'Whitepages', 'Spokeo', 'USPhonebook', 'FastPeopleSearch', 'PeopleSearchNow', 'PeopleFinders', 'TruePeopleSearch', 'SearchPeopleFree', 'FamilyTreeNow', 'SmartBackgroundChecks', 'ExampleFinder'];
+const NAMES = ['Radaris', 'ThatsThem', 'MyLife', 'Whitepages', 'Spokeo', 'USPhonebook', 'FastPeopleSearch', 'PeopleSearchNow', 'PeopleFinders', 'TruePeopleSearch', 'SearchPeopleFree', 'FamilyTreeNow', 'SmartBackgroundChecks', 'ExampleFinder', 'SocialCatfish'];
 export const demoRecipes = (): Map<string, Recipe> => new Map(NAMES.map((name) => {
   const id = name.toLowerCase();
   const yaml = RECIPE_YAML.replaceAll('fakebroker.test', `${id}.example`).replace('id: fakebroker', `id: ${id}`).replace('name: Fake Broker', `name: ${name}`);
@@ -20,7 +20,7 @@ export const demoRecipes = (): Map<string, Recipe> => new Map(NAMES.map((name) =
   // Made-up labels, so every kind shows: a few confirmed, a few tested, the rest not tested yet.
   const accepted_on = ['PeopleFinders', 'USPhonebook', 'SearchPeopleFree', 'TruePeopleSearch'].includes(name) ? today : null;
   const confirmed_on = ['PeopleFinders', 'SearchPeopleFree'].includes(name) ? today : null;
-  return [id, { ...parseRecipe(yaml), last_tested: today, accepted_on, confirmed_on, link_checked: today, tier: name === 'MyLife' ? 'manual' as const : 'agent' as const }];
+  return [id, { ...parseRecipe(yaml), last_tested: today, accepted_on, confirmed_on, link_checked: today, tier: name === 'MyLife' ? 'manual' as const : 'agent' as const, lookup: name === 'SocialCatfish' ? 'none' as const : 'search' as const }];
 }));
 
 export async function startDemo(options: { empty?: boolean; env?: 'demo' } & Partial<DashboardOptions> = {}) {

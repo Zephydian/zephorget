@@ -22,7 +22,7 @@ export function moment(iso: string): string {
 /** The short line under a site's name. */
 export function note(s: Site): string {
   switch (s.status) {
-    case 'found': return s.approved ? 'Approved, not sent yet' : s.match === 'strong' ? 'Looks like you' : 'Might be someone else';
+    case 'found': return s.approved ? 'Approved, not sent yet' : s.unsearched ? 'Can’t look you up' : s.match === 'strong' ? 'Looks like you' : 'Might be someone else';
     case 'not_removed': return 'Still there after an opt-out';
     case 'relisted': return 'Listed you again';
     case 'submitting': return 'Opting out now';
@@ -45,6 +45,7 @@ export const EVENTS: Record<string, string> = {
 export function brokerLine(b: Broker): string {
   const mine = b.listings.filter((l) => l.status !== 'not_me');
   if (mine.length) return mine.map(note).join(', ');
+  if (b.lookup === 'none') return 'No public search';
   return ({ not_started: 'Not searched yet', not_listed: 'Doesn’t list you', couldnt_check: 'Couldn’t check', listed: 'Not you' } as Record<string, string>)[b.search] ?? '';
 }
 

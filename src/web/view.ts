@@ -6,8 +6,8 @@ import type { Owner } from '../core/owner.ts';
 import type { Listing, Settings, Store } from '../core/store.ts';
 
 export type Group = 'listed' | 'leaving' | 'gone';
-export interface Site { listing_id: string; broker_id: string; name: string; status: string; match: string; url?: string; shown: string; why?: string; approved: boolean; at: string | null; due_at: string | null }
-export interface Broker { id: string; name: string; tier: string; states: string; search_url: string; optout_url: string; last_tested: string | null; badge: Badge; accepted_on: string | null; confirmed_on: string | null; link_checked: string | null; stale: boolean; /** False when the site only removes listings in states with a privacy law, and the person's state has none. */ removes_here: boolean; search: string; searched_at: string | null; notes?: string; steps: string[]; listings: Site[] }
+export interface Site { /** On a site with no public search: not known to be listed. */ unsearched: boolean; listing_id: string; broker_id: string; name: string; status: string; match: string; url?: string; shown: string; why?: string; approved: boolean; at: string | null; due_at: string | null }
+export interface Broker { id: string; name: string; tier: string; lookup: string; states: string; search_url: string; optout_url: string; last_tested: string | null; badge: Badge; accepted_on: string | null; confirmed_on: string | null; link_checked: string | null; stale: boolean; /** False when the site only removes listings in states with a privacy law, and the person's state has none. */ removes_here: boolean; search: string; searched_at: string | null; notes?: string; steps: string[]; listings: Site[] }
 export type Review = ReturnType<Owner['review']>[number];
 export interface View {
   profile: Profile | null; settings: Settings;
@@ -27,8 +27,10 @@ export interface View {
 const STALE_DAYS = 120;
 
 /** A page we couldn't check is never shown as gone. */
-export function groupOf(l: Pick<Listing, 'status'>): Group | null {
+export function groupOf(l: Pick<Listing, 'status' | 'data'>): Group | null {
   if (l.status === 'not_me') return null;
+  // Nobody knows whether a site with no public search lists the person, until a request is sent.
+  if (l.data.unsearched && ['found', 'denied'].includes(l.status)) return null;
   if (l.status === 'removed') return 'gone';
   return ['found', 'not_removed', 'relisted', 'denied'].includes(l.status) ? 'listed' : 'leaving';
 }
@@ -40,7 +42,7 @@ export function buildView(store: Store, owner: Owner, recipes: ReadonlyMap<strin
   const searched = new Map(store.db.prepare('SELECT * FROM brokers').all().map((r) => [r.broker_id, r]));
   const name = (id: string) => recipes.get(id)?.name ?? id;
   const site = (l: Listing): Site => ({
-    listing_id: l.id, broker_id: l.broker_id, name: name(l.broker_id), status: l.status, match: l.match,
+    unsearched: !!l.data.unsearched, listing_id: l.id, broker_id: l.broker_id, name: name(l.broker_id), status: l.status, match: l.match,
     url: l.data.url && recipes.has(l.broker_id) && hostAllowed(l.data.url, recipes.get(l.broker_id)!.allowed_domains) ? l.data.url : undefined,
     shown: l.data.shown, why: l.status === 'needs_you' ? l.needs?.note : undefined, approved: (store.liveApproval(l.id)?.expires_at ?? '') > now, at: changed.get(l.id) ?? null, due_at: l.due_at,
   });
@@ -71,7 +73,7 @@ export function buildView(store: Store, owner: Owner, recipes: ReadonlyMap<strin
     next: [...upcoming.values()].sort((a, b) => a.at.localeCompare(b.at)),
     log: store.recentEvents(40).filter((e) => e.kind !== 'step_started').slice(0, 8).map((e) => ({ at: e.at, name: name(e.broker_id), kind: e.kind })),
     brokers: [...recipes.values()].map((r) => ({
-      id: r.id, name: r.name, tier: r.tier, states: r.states, search_url: r.search_url, optout_url: r.optout_url, last_tested: r.last_tested, notes: r.notes,
+      id: r.id, name: r.name, tier: r.tier, lookup: r.lookup, states: r.states, search_url: r.search_url, optout_url: r.optout_url, last_tested: r.last_tested, notes: r.notes,
       badge: badge(r), accepted_on: r.accepted_on, confirmed_on: r.confirmed_on, link_checked: r.link_checked, removes_here: !profile || removesIn(r, profile.state),
       // Steps nobody has tried yet are "Not tested yet", not stale.
       stale: r.tier === 'agent' && !!r.last_tested && Date.parse(now) - Date.parse(r.last_tested) > STALE_DAYS * 86_400_000,

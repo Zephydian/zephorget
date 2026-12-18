@@ -65,7 +65,7 @@ export async function startSite({ trick = false, zip = false, captcha = false } 
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   /** Built by hand: the recipe checker rightly refuses plain http, so this can never be a real recipe. */
   const recipe: Recipe = {
-    id: 'peoplespotter', name: 'PeopleSpotter', tier: 'agent', search_url: `${origin}/`, optout_url: `${origin}/opt-out`, allowed_domains: ['127.0.0.1'], email_domains: ['127.0.0.1'],
+    id: 'peoplespotter', name: 'PeopleSpotter', tier: 'agent', lookup: 'search', search_url: `${origin}/`, optout_url: `${origin}/opt-out`, allowed_domains: ['127.0.0.1'], email_domains: ['127.0.0.1'],
     covers: [], states: 'all', processing_days: 3, last_tested: new Date().toISOString().slice(0, 10), accepted_on: null, confirmed_on: null, link_checked: null,
     notes: `Listings have no link of their own. For this site the webmail is at ${origin}/mail`,
     steps: [

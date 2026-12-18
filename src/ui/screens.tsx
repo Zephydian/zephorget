@@ -95,12 +95,12 @@ function ReviewItem({ r, broker, on, ready, single, busy, onTick, onApprove, onD
       <div className="pick">
         {single ? <span /> : <input type="checkbox" id={r.listing_id} checked={on} disabled={!ready} onChange={(e) => onTick(e.target.checked)} />}
         <Logo id={broker.id} name={broker.name} />
-        <label htmlFor={single ? undefined : r.listing_id}><h2>{r.broker}</h2><span className={r.match === 'strong' ? 'soft' : 'flag'}>{r.match === 'strong' ? 'Looks like you' : 'Might be someone else'}</span></label>
-        <button className="btn calm" type="button" disabled={busy} onClick={onDismiss}>Not me</button>
+        <label htmlFor={single ? undefined : r.listing_id}><h2>{r.broker}</h2>{r.unsearched ? <span className="soft">Can’t look you up. Ask anyway?</span> : <span className={r.match === 'strong' ? 'soft' : 'flag'}>{r.match === 'strong' ? 'Looks like you' : 'Might be someone else'}</span>}</label>
+        <button className="btn calm" type="button" disabled={busy} onClick={onDismiss}>{r.unsearched ? 'Don’t ask' : 'Not me'}</button>
       </div>
       <dl className="facts">
-        <dt>What it shows</dt><dd>{r.shown}{link && <> <Out href={link}>Open the listing</Out></>}</dd>
-        <dt>Why it’s a match</dt><dd>{r.reason}</dd>
+        <dt>{r.unsearched ? 'About this site' : 'What it shows'}</dt><dd>{r.shown}{link && <> <Out href={link}>Open the listing</Out></>}</dd>
+        {r.unsearched ? <><dt>If you ask</dt><dd>The site gets the details below even if it never had a record of you.</dd></> : <><dt>Why it’s a match</dt><dd>{r.reason}</dd></>}
         {r.needs?.note && <><dt>What happened</dt><dd>{r.needs.note}</dd></>}
       </dl>
       <dl className="facts" aria-label={`What ${r.broker} would receive`}>
@@ -118,7 +118,8 @@ const Empty = ({ title, text, children }: { title: string; text: string; childre
 
 /* ---------- Brokers ---------- */
 export function Brokers({ view, refresh, open }: ScreenProps & { open?: string }) {
-  const has = (f: (b: Broker) => boolean) => view.brokers.filter(f).length;
+  // Sites with no public search can't say whether they list you, so they aren't counted.
+  const has = (f: (b: Broker) => boolean) => view.brokers.filter((b) => b.lookup === 'search' && f(b)).length;
   const tally = [['List you, or did', has((b) => b.listings.some((l) => l.status !== 'not_me'))], ['Don’t list you', has((b) => b.search !== 'not_started' && b.search !== 'couldnt_check' && !b.listings.some((l) => l.status !== 'not_me'))], ['Couldn’t check', has((b) => b.search === 'couldnt_check' && !b.listings.length)], ['Not searched yet', has((b) => b.search === 'not_started')]] as const;
   return (
     <div className="stack">
