@@ -1,0 +1,14 @@
+{
+  "name": "zephydian",
+  "description": "Tools from Zephydian",
+  "owner": {
+    "name": "Zephydian"
+  },
+  "plugins": [
+    {
+      "name": "zephorget",
+      "source": "./",
+      "description": "Find and remove your own listings on people-search sites, with your approval."
+    }
+  ]
+}

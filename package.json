@@ -1,9 +1,22 @@
 {
   "name": "zephorget",
-  "version": "0.0.1",
-  "private": true,
+  "version": "0.1.0",
   "description": "Helps your AI agent remove your details from people-search sites, and keep them removed.",
   "license": "MIT",
+  "author": "Zephydian (https://zephydian.com)",
+  "homepage": "https://github.com/Zephydian/zephorget#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Zephydian/zephorget.git"
+  },
+  "bugs": "https://github.com/Zephydian/zephorget/issues",
+  "keywords": [
+    "privacy",
+    "data-brokers",
+    "people-search",
+    "opt-out",
+    "mcp"
+  ],
   "type": "module",
   "engines": {
     "node": ">=22.18"
@@ -24,7 +37,9 @@
     "links": "node scripts/check-links.mjs",
     "demo": "npm run build --silent && node test/helpers/demo.ts",
     "test:ui": "node --disable-warning=ExperimentalWarning --test test/ui.test.ts",
-    "test:live": "node --disable-warning=ExperimentalWarning test/live/run.ts"
+    "test:live": "node --disable-warning=ExperimentalWarning test/live/run.ts",
+    "prepack": "npm run build",
+    "prepublishOnly": "npm run check"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.5.0",

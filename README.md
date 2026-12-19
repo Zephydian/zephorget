@@ -1,7 +1,7 @@
 <h1>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/images/wordmark-dark.png">
-    <img src=".github/images/wordmark-light.png" alt="Zephorget" width="380">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Zephydian/zephorget/main/.github/images/wordmark-dark.png">
+    <img src="https://raw.githubusercontent.com/Zephydian/zephorget/main/.github/images/wordmark-light.png" alt="Zephorget" width="380">
   </picture>
 </h1>
 
@@ -10,8 +10,8 @@
 People-search sites publish your name, age, address and phone number. Most of them have to be asked, one by one, to take you down. Zephorget gets your own Claude to do the asking, and you approve what each site is sent.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/images/home-dark.png">
-  <img src=".github/images/home-light.png" alt="The Home screen: what needs you, which sites still list you, which are letting go, and which are gone">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Zephydian/zephorget/main/.github/images/home-dark.png">
+  <img src="https://raw.githubusercontent.com/Zephydian/zephorget/main/.github/images/home-light.png" alt="The Home screen: what needs you, which sites still list you, which are letting go, and which are gone">
 </picture>
 
 <sub>The person and the progress in these pictures are made up.</sub>
@@ -25,35 +25,40 @@ People-search sites publish your name, age, address and phone number. Most of th
 5. **It checks again later.** A site counts as gone only after a new search doesn't find you.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/images/review-dark.png">
-  <img src=".github/images/review-light.png" alt="The Review screen: what a listing shows, why it matches, and every detail the site would get">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Zephydian/zephorget/main/.github/images/review-dark.png">
+  <img src="https://raw.githubusercontent.com/Zephydian/zephorget/main/.github/images/review-light.png" alt="The Review screen: what a listing shows, why it matches, and every detail the site would get">
 </picture>
 
 ## Get started
 
-Zephorget is early. It isn't on npm yet, so for now you run it from this repository.
-
 You need:
 
 - A Mac. Windows and Linux haven't been tested.
-- [Node.js](https://nodejs.org) 22.18 or newer, and Git.
+- [Node.js](https://nodejs.org) 22.18 or newer.
 - A paid Claude plan. An API key isn't enough, because Claude can't use your browser with one.
 - [Claude Code](https://code.claude.com/docs), installed and signed in with that plan.
 - Google Chrome with the [Claude in Chrome](https://code.claude.com/docs/en/chrome) extension, connected to the same account.
 
+Then run this in Terminal:
+
 ```sh
-git clone https://github.com/Zephydian/zephorget.git
-cd zephorget
-npm ci
-npm run build
-node dist/cli.js
+npx zephorget@latest
 ```
 
 The dashboard opens in your browser. The first time, your Mac may ask to let Node use your keychain, which is where the encryption key is kept. Fill in your profile, then choose **Talk to Claude** and ask it to find your listings.
 
-To open it again, run `node dist/cli.js` in the same folder. To update, run `git pull`, `npm ci` and `npm run build`. Your saved details are kept somewhere else, so updating doesn't touch them.
+Run the same command to open it again. It always gets the newest version, and your saved details stay where they are.
 
-**Just want a look?** `npm run demo` opens it with a made-up person. It contacts no people-search sites and doesn't use your Claude account.
+### As a Claude Code plugin
+
+The dashboard's chat is the easiest way. If you'd rather work in Claude Code itself, open the dashboard once first, then run:
+
+```sh
+claude plugin marketplace add Zephydian/zephorget
+claude plugin install zephorget@zephydian
+```
+
+You still approve everything in the dashboard. Claude Code can also run commands on your computer, so with the plugin, approvals protect against mistakes but aren't a complete wall. The dashboard's chat has no commands or file access.
 
 ## The sites
 
@@ -87,6 +92,15 @@ Zephorget is for removing yourself. It holds one person's details, and Claude is
 
 ## For developers
 
+```sh
+git clone https://github.com/Zephydian/zephorget.git
+cd zephorget
+npm ci
+npm run demo
+```
+
+The demo uses a made-up person. It contacts no people-search sites and doesn't use your Claude account. To run your own copy for real, use `npm run build` and then `node dist/cli.js`.
+
 | Command | What it does |
 | --- | --- |
 | `npm run demo` | Opens the dashboard with made-up data |
@@ -94,8 +108,6 @@ Zephorget is for removing yourself. It holds one person's details, and Claude is
 | `npm run links` | Opens every opt-out link to see if it still works |
 
 The steps for each site are plain text files in [`brokers/`](brokers). The browser tests need Chrome or Brave.
-
-There is also a Claude Code plugin in this repository. It needs the npm package, so it won't work until that is published.
 
 When you report a problem, please leave out your personal details and listing links. Issues here are public.
 
