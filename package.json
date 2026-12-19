@@ -32,7 +32,7 @@
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json && node scripts/build-ui.mjs",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.ui.json",
-    "test": "node --disable-warning=ExperimentalWarning --test test/approvals.test.ts test/status.test.ts test/recipes.test.ts test/storage.test.ts test/mcp.test.ts test/cli.test.ts test/web.test.ts test/remind.test.ts test/badges.test.ts test/states.test.ts test/unsearched.test.ts test/style.test.ts",
+    "test": "node --disable-warning=ExperimentalWarning --test test/approvals.test.ts test/status.test.ts test/recipes.test.ts test/storage.test.ts test/mcp.test.ts test/cli.test.ts test/web.test.ts test/remind.test.ts test/badges.test.ts test/states.test.ts test/unsearched.test.ts test/style.test.ts test/websites.test.ts",
     "check": "npm run typecheck && npm run build && npm test && npm run test:ui",
     "links": "node scripts/check-links.mjs",
     "demo": "npm run build --silent && node test/helpers/demo.ts",
