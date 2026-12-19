@@ -102,3 +102,14 @@ test('P2-8 two setups at once agree on one key', async (t) => {
   assert.deepEqual(results.sort(), ['already_set_up', 'created']);
   (await openStore(dir, fileKeychain(dir))).close();
 });
+
+test('other emails saved by early versions are deleted when Zephorget opens, and the profile still saves', async (t) => {
+  const { dir, owner, store } = await world(t);
+  const before = store.profile();
+  store.db.prepare('UPDATE profile SET data = ?').run(store.vault.seal({ ...before, other_emails: ['old@example.com'] }, 'profile'));
+  store.close();
+  const again = await openStore(dir, fileKeychain(dir));
+  t.after(() => again.close());
+  assert.deepEqual(again.profile(), before);
+  assert.throws(() => owner.saveProfile({ ...before, other_emails: [] }), 'it can no longer be saved');
+});

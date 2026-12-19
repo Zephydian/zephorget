@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 
-/** A settings section: what it's about on the left, its rows on the right. */
+/** A settings section: a card with its heading, then its rows. */
 export const Section = ({ title, text, children }: { title: string; text: string; children: ReactNode }) => (
-  <section className="section"><div><h2>{title}</h2><p>{text}</p></div><div className="box">{children}</div></section>
+  <section className="box section"><header><h2>{title}</h2><p>{text}</p></header>{children}</section>
 );
 
 /** One setting: its name and what it does, then the control. */
