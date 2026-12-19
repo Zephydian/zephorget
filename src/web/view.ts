@@ -1,13 +1,13 @@
 import { badge, hostAllowed, type Badge, type Recipe } from '../core/recipe.ts';
 import { Refusal } from '../core/errors.ts';
 import { removesIn } from '../core/states.ts';
-import type { Profile } from '../core/fields.ts';
+import type { Field, Profile } from '../core/fields.ts';
 import type { Owner } from '../core/owner.ts';
 import type { Listing, Settings, Store } from '../core/store.ts';
 
 export type Group = 'listed' | 'leaving' | 'gone';
 export interface Site { /** On a site with no public search: not known to be listed. */ unsearched: boolean; listing_id: string; broker_id: string; name: string; status: string; match: string; url?: string; shown: string; why?: string; approved: boolean; at: string | null; due_at: string | null }
-export interface Broker { id: string; name: string; tier: string; lookup: string; states: string; search_url: string; optout_url: string; last_tested: string | null; badge: Badge; accepted_on: string | null; confirmed_on: string | null; link_checked: string | null; stale: boolean; /** False when the site only removes listings in states with a privacy law, and the person's state has none. */ removes_here: boolean; search: string; searched_at: string | null; notes?: string; steps: string[]; listings: Site[] }
+export interface Broker { id: string; name: string; tier: string; lookup: string; states: string; search_url: string; optout_url: string; last_tested: string | null; badge: Badge; accepted_on: string | null; confirmed_on: string | null; link_checked: string | null; stale: boolean; /** False when the site only removes listings in states with a privacy law, and the person's state has none. */ removes_here: boolean; search: string; searched_at: string | null; notes?: string; /** Details its opt-out may ask for. */ asks: Field[]; steps: string[]; listings: Site[] }
 export type Review = ReturnType<Owner['review']>[number];
 export interface View {
   profile: Profile | null; settings: Settings;
@@ -78,7 +78,7 @@ export function buildView(store: Store, owner: Owner, recipes: ReadonlyMap<strin
       // Steps nobody has tried yet are "Not tested yet", not stale.
       stale: r.tier === 'agent' && !!r.last_tested && Date.parse(now) - Date.parse(r.last_tested) > STALE_DAYS * 86_400_000,
       search: (searched.get(r.id)?.status ?? 'not_started') as string, searched_at: (searched.get(r.id)?.searched_at ?? null) as string | null,
-      steps: r.steps.map((s) => s.instructions), listings: listings.filter((l) => l.broker_id === r.id).map(site),
+      asks: [...new Set(r.steps.flatMap((s) => [...s.required_fields, ...s.optional_fields]))], steps: r.steps.map((s) => s.instructions), listings: listings.filter((l) => l.broker_id === r.id).map(site),
     })),
   };
 }

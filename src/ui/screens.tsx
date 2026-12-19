@@ -1,5 +1,5 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
-import { api, ApiError, type Broker, type Profile, type Review, type Settings, type View } from './api.ts';
+import { useState, type ReactNode } from 'react';
+import { api, type Broker, type Review, type View } from './api.ts';
 import { Box, Hero, Logo, Mark, Oops, Out, useAction } from './parts.tsx';
 import { Wipe } from './wipe.tsx';
 import { date, EVENTS, FIELD_NAMES, moment } from './words.ts';
@@ -107,7 +107,7 @@ function ReviewItem({ r, broker, on, ready, single, busy, onTick, onApprove, onD
         {r.needs?.note && <><dt>What happened</dt><dd>{r.needs.note}</dd></>}
       </dl>
       <dl className="facts" aria-label={`What ${r.broker} would receive`}>
-        {[...details].map(([f, v]) => <Pair key={f} name={FIELD_NAMES[f]! + (extra.includes(f) ? ' (new)' : '')}>{v ?? <a className="link" href="#/profile">Add this to your profile</a>}</Pair>)}
+        {[...details].map(([f, v]) => <Pair key={f} name={FIELD_NAMES[f]! + (extra.includes(f) ? ' (new)' : '')}>{v ?? <a className="link" href={`#/profile/${f}`}>Add this to your profile</a>}</Pair>)}
       </dl>
       <dl className="facts"><dt>You confirm that</dt><dd>{promises.map((p) => <p key={p}>{p}</p>)}</dd></dl>
       {(blocked(r) || gaps.length > 0 || single) && <div className="pad acts">
@@ -118,82 +118,3 @@ function ReviewItem({ r, broker, on, ready, single, busy, onTick, onApprove, onD
 }
 const Pair = ({ name, children }: { name: string; children: ReactNode }) => <><dt>{name}</dt><dd>{children}</dd></>;
 const Empty = ({ title, text, children }: { title: string; text: string; children?: ReactNode }) => <Box className="narrow"><div className="rest"><Mark /><div><strong>{title}</strong><p>{text}</p>{children && <div className="acts" style={{ marginTop: '1rem' }}>{children}</div>}</div></div></Box>;
-
-/* ---------- Profile ---------- */
-const FIELDS: [keyof Profile, string, string, string?][] = [
-  ['first_name', 'First name', 'given-name'], ['last_name', 'Last name', 'family-name'], ['city', 'City', 'address-level2'], ['state', 'State', 'address-level1', 'Two letters, such as IL'],
-  ['birth_year', 'Birth year', 'bday-year', 'Tells you apart from people with your name'], ['email', 'Email for opt-outs', 'email', 'Sites send their confirmation links here'],
-];
-const OPTIONAL: [keyof Profile, string, string, string?][] = [
-  ['middle_name', 'Middle name', 'additional-name'], ['street', 'Street address', 'address-line1', 'Many opt-out forms ask for it'], ['zip', 'ZIP code', 'postal-code'], ['phone', 'Phone', 'tel'],
-  ['birth_date', 'Full birth date', 'bday', 'Only needed by a few sites'],
-];
-const LISTS: [keyof Profile, string, string][] = [['other_names', 'Other names you’ve used', 'Maiden names or nicknames, separated by commas'], ['past_cities', 'Cities you’ve lived in', 'Separated by commas'], ['other_emails', 'Other emails', 'Separated by commas']];
-
-export function ProfileScreen({ view, refresh }: ScreenProps) {
-  const p = view.profile;
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [saved, setSaved] = useState(false);
-  const { busy, error, run } = useAction(refresh);
-  const save = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const form = new FormData(e.currentTarget), body: Record<string, unknown> = {};
-    for (const [k] of [...FIELDS, ...OPTIONAL]) { const v = String(form.get(k) ?? '').trim(); if (v) body[k] = k === 'state' ? v.toUpperCase() : v; }
-    for (const [k] of LISTS) body[k] = String(form.get(k) ?? '').split(',').map((v) => v.trim()).filter(Boolean);
-    setErrors({}); setSaved(false);
-    void run(() => api('profile', body).catch((x: ApiError) => { setErrors(x.fields); throw x; })).then((ok) => setSaved(ok));
-  };
-  const field = ([k, label, auto, hint]: (typeof FIELDS)[number], required: boolean) => <label className="field" key={k}><span>{label}</span>
-    <input name={k} type={k === 'birth_date' ? 'date' : k === 'email' ? 'email' : 'text'} autoComplete={auto} required={required} defaultValue={(p?.[k] as string) ?? ''} aria-invalid={!!errors[k]} maxLength={200} />
-    {errors[k] ? <small className="bad">{errors[k]}</small> : hint && <small>{hint}</small>}</label>;
-  return (
-    <form className="stack narrow" onSubmit={save}>
-      <p className="lede" style={{ margin: 0 }}>Everything here is encrypted on this computer. Claude sees your name, city and birth year to find your listings. It gets anything else only for an opt-out you approve.</p>
-      <Box title="The basics"><div className="pad form">{FIELDS.map((f) => field(f, true))}</div></Box>
-      <Box title="Optional"><div className="pad form">{OPTIONAL.map((f) => field(f, false))}
-        {LISTS.map(([k, label, hint]) => <label className="field wide" key={k}><span>{label}</span><input name={k} defaultValue={((p?.[k] as string[]) ?? []).join(', ')} /><small className={errors[k] ? 'bad' : ''}>{errors[k] ?? hint}</small></label>)}
-        <p className="wide soft">Zephorget never asks for a Social Security number, an ID or your relatives’ names.</p></div></Box>
-      <Oops>{error}</Oops>
-      <div className="bottom"><button className="btn" type="submit" disabled={busy}>Save details</button>{saved && <span role="status">Saved. {p && 'Anything you had approved needs approving again.'}</span>}</div>
-    </form>
-  );
-}
-
-/* ---------- Settings ---------- */
-function Inbox({ saved, refresh }: { saved: string; refresh: () => void }) {
-  const [text, setText] = useState(saved);
-  const [done, setDone] = useState(false);
-  const { busy, error, run } = useAction(refresh);
-  const save = () => { setDone(false); void run(() => api('settings', { inbox_url: text })).then((ok) => setDone(ok)); };
-  return <div className="form" style={{ marginTop: '1.25rem' }}><label className="field wide"><span>Your inbox link</span>
-    <input value={text} onChange={(e) => { setText(e.target.value); setDone(false); }} placeholder="mail.google.com/mail/u/0/" aria-invalid={!!error} maxLength={300} />
-    <small className={error ? 'bad' : ''}>{error || 'Copy it from your webmail’s address bar. Claude opens exactly this inbox, which matters if you’re signed in to more than one.'}</small></label>
-    <div className="acts"><button className="btn calm" type="button" disabled={busy || text.trim() === saved} onClick={save}>Save link</button>{done && <span role="status">Saved.</span>}</div></div>;
-}
-
-export function SettingsScreen({ view, refresh, onDeleted }: ScreenProps & { onDeleted: () => void }) {
-  const { error, run } = useAction(refresh);
-  const [typed, setTyped] = useState('');
-  // Show the choice right away; go back if it couldn't be saved.
-  const [draft, setDraft] = useState<Partial<Settings>>({});
-  const settings = { ...view.settings, ...draft };
-  const set = (change: Partial<Settings>) => { setDraft({ ...draft, ...change }); void run(() => api('settings', change)).then((ok) => { if (!ok) setDraft({}); }); };
-  const choices = (name: 'approval_mode' | 'email_method' | 'theme', options: [string, string, string?][]) => options.map(([value, label, hint]) => (
-    <label className="choice" key={value}><input type="radio" name={name} checked={settings[name] === value} onChange={() => set({ [name]: value })} /><span>{label}</span>{hint && <small>{hint}</small>}</label>));
-  return (
-    <div className="stack narrow">
-      <Oops>{error}</Oops>
-      <Box title="Approvals"><div className="pad">{choices('approval_mode', [['once_per_run', 'Approve a whole list at once', 'You see every listing and detail first, then approve together.'], ['every_submission', 'Approve one opt-out at a time', 'The next one waits until the current one is finished.']])}</div></Box>
-      <Box title="Confirmation emails"><div className="pad">{choices('email_method', [['webmail', 'Claude opens the links', 'It searches your webmail only for that site’s message, and opens links only to that site.'], ['self', 'I’ll open the links myself', 'Claude stops and tells you which email to look for.']])}
-        {settings.email_method === 'webmail' && <Inbox saved={view.settings.inbox_url} refresh={refresh} />}</div></Box>
-      <Box title="Checking again"><div className="pad form"><label className="field"><span>Check that I’m still gone every</span><select value={settings.recheck_days} onChange={(e) => set({ recheck_days: Number(e.target.value) })}>{[30, 60, 90, 180].map((d) => <option key={d} value={d}>{d} days</option>)}</select><small>Sites can list you again later.</small></label></div></Box>
-      <Box title="Reminders"><div className="pad stack">{view.can_remind ? <>
-        <div><label className="choice"><input type="checkbox" checked={settings.reminders === 'on'} onChange={(e) => set({ reminders: e.target.checked ? 'on' : 'off' })} /><span>Remind me when a check is due</span><small>Once a day, your Mac runs a small check that reads only site names and dates, then stops. macOS may tell you that a background item was added. That’s this.</small></label></div>
-        <div className="acts"><button className="btn calm" type="button" onClick={() => void run(() => api('reminders/test', {}))}>Show me a test reminder</button></div></> : <p className="soft">Reminders only work on a Mac for now.</p>}</div></Box>
-      <Box title="Look"><div className="pad">{choices('theme', [['system', 'Match my computer'], ['dark', 'Dark'], ['light', 'Light']])}</div></Box>
-      <Box title="Delete everything"><div className="pad stack"><p className="soft">Removes your details, history and encryption key from this computer. This can’t be undone, and it doesn’t cancel opt-outs you’ve already sent.</p>
-        <div className="acts"><input className="typed" style={{ maxWidth: '18rem' }} aria-label="Type delete everything to confirm" placeholder="Type: delete everything" value={typed} onChange={(e) => setTyped(e.target.value)} />
-          <button className="btn" type="button" disabled={typed.trim().toLowerCase() !== 'delete everything'} onClick={() => void api('delete-everything', { confirm: 'delete everything' }).then(onDeleted)}>Delete everything</button></div></div></Box>
-    </div>
-  );
-}

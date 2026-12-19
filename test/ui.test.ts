@@ -32,10 +32,14 @@ test('P3-1 first visit: fill in a profile, with mistakes explained', async (t) =
   const hero = page.getByText('Make the internet forget you.');
   await hero.waitFor();
   await page.getByRole('button', { name: 'Add details' }).click();
-  for (const [label, value] of [['First name', PERSON.first_name], ['Last name', PERSON.last_name], ['City', PERSON.city], ['State', 'Illinois'], ['Birth year', PERSON.birth_year], ['Email for opt-outs', PERSON.email]] as const) await page.getByLabel(label).first().fill(value);
+  for (const [label, value] of [['First name', PERSON.first_name], ['Last name', PERSON.last_name], ['City', PERSON.city], ['Year', PERSON.birth_year], ['Email for opt-outs', PERSON.email], ['Day', '30']] as const) await page.getByLabel(label).first().fill(value);
+  await page.getByLabel('State').selectOption({ label: 'Illinois' });
   await page.getByRole('button', { name: 'Save details' }).click();
-  await page.getByText('Use the two-letter state code').waitFor();
-  await page.getByLabel('State').fill('il');
+  await page.getByText('Add both the month and the day').waitFor();
+  await page.getByLabel('Month').selectOption({ label: 'February' });
+  await page.getByRole('button', { name: 'Save details' }).click();
+  await page.getByText('That day doesn’t exist').waitFor();
+  await page.getByLabel('Day').fill('5');
   await page.getByRole('button', { name: 'Save details' }).click();
   await page.getByText('Saved.').waitFor();
   await go(page, 'Home');
@@ -66,10 +70,65 @@ test('P3-1 review: uncertain starts unticked, approve sends the rest, a missing 
 test('P3-1 approving one at a time', async (t) => {
   const { page } = await open(t);
   await go(page, 'Settings');
-  await page.getByLabel('Approve one opt-out at a time').check();
+  await page.getByRole('radio', { name: 'One at a time' }).check();
+  await page.getByText('Saved', { exact: true }).waitFor();
   await go(page, 'Review');
   await page.getByRole('button', { name: 'Approve this opt-out' }).first().waitFor();
   assert.equal(await page.getByRole('checkbox').count(), 0);
+});
+
+test('Profile: one detail at a time, private ones hidden, the rest untouched', async (t) => {
+  const { page, demo } = await open(t);
+  const saved = async () => { const store = await openStore(demo.dir, demo.keychain); try { return store.profile(); } finally { store.close(); } };
+  await go(page, 'Profile');
+  await page.getByText('USPhonebook is waiting for your ZIP code.').waitFor();
+  await page.evaluate("location.hash = '#/profile/zip'");
+  await page.getByLabel('ZIP code').fill('12');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByText('Use the five-digit ZIP code').waitFor();
+  await page.getByLabel('ZIP code').fill('00000');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByText('Saved', { exact: true }).waitFor();
+  const { zip, ...before } = await saved();
+  assert.equal(zip, '00000');
+  assert.equal(await page.getByText('12 Imaginary Way').count(), 0, 'the street is hidden until asked for');
+  await page.getByRole('button', { name: 'Show address' }).click();
+  await page.getByText('12 Imaginary Way').waitFor();
+  await page.getByRole('button', { name: 'Edit past cities' }).click();
+  assert.equal(await page.getByRole('button', { name: 'Edit name' }).isDisabled(), true, 'one at a time');
+  await page.getByLabel('Add a city').fill('Springfield, IL');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Remove Madeupburg' }).click();
+  await page.getByLabel('Add a city').fill('Nowhereton');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByText('Saved', { exact: true }).waitFor();
+  assert.deepEqual(await saved(), { ...before, zip, past_cities: ['Springfield, IL', 'Nowhereton'] });
+  await page.getByRole('button', { name: 'Edit birth date' }).click();
+  await page.getByLabel('Month').selectOption({ label: 'March' });
+  await page.getByLabel('Day').fill('5');
+  assert.deepEqual(await page.evaluate(CHECK), { sideways: false, faint: [], unnamed: [] });
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByText('•••• ••, 1971').waitFor();
+  assert.equal((await saved()).birth_date, '1971-03-05');
+  await page.getByRole('button', { name: 'Edit phone' }).click();
+  await page.getByRole('textbox', { name: 'Phone' }).fill('555-0199');
+  await page.keyboard.press('Escape');
+  assert.equal((await saved()).phone, PERSON.phone);
+});
+
+test('Settings: deleting needs the typed words, and can be backed out of', async (t) => {
+  const { page } = await open(t);
+  await go(page, 'Settings');
+  await page.getByRole('switch', { name: 'Remind me when a check is due' }).check();
+  await page.getByText('Saved', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Delete…' }).click();
+  const sure = page.getByRole('button', { name: 'Delete everything' });
+  assert.equal(await sure.isDisabled(), true);
+  await page.getByRole('button', { name: 'Keep my data' }).click();
+  await page.getByRole('button', { name: 'Delete…' }).click();
+  await page.getByLabel('Type “delete everything” to confirm').fill('delete everything');
+  await sure.click();
+  await page.getByRole('heading', { name: 'Everything is deleted' }).waitFor();
 });
 
 test('P3-12 the chat can be resized by mouse and keyboard, and remembers its width', async (t) => {
