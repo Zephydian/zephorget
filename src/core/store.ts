@@ -140,6 +140,17 @@ function assertKey(db: DatabaseSync, key: Buffer) {
   if (row?.value !== keyCheck(key)) throw new Refusal('wrong_key', 'The key in the keychain does not match the saved data.');
 }
 
+/** Early versions saved "other emails" that nothing used. Delete them from profiles that still have them. */
+function dropOtherEmails(store: Store) {
+  const has = () => store.hasProfile() && 'other_emails' in store.profile();
+  if (!has()) return;
+  store.write(() => {
+    if (!has()) return;
+    const { other_emails: _, ...profile } = store.profile() as Profile & { other_emails?: unknown };
+    store.db.prepare('UPDATE profile SET data = ? WHERE id = 1').run(store.vault.seal(profile, 'profile'));
+  });
+}
+
 export async function openStore(dir: string, keychain: Keychain, clock: Clock = () => new Date()): Promise<Store> {
   const key = await keychain.get();
   if (!key || !existsSync(join(dir, DB_FILE))) throw new Refusal('not_set_up', 'Zephorget is not set up yet. The user needs to open it once by running: npx zephorget');
@@ -150,7 +161,9 @@ export async function openStore(dir: string, keychain: Keychain, clock: Clock = 
     db.close();
     throw error;
   }
-  return new Store(db, new Vault(key), clock);
+  const store = new Store(db, new Vault(key), clock);
+  dropOtherEmails(store);
+  return store;
 }
 
 /** Removes the profile, history, proof and key. The key goes first: without it, leftovers are unreadable. */

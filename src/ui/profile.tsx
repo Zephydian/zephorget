@@ -7,10 +7,10 @@ import { FIELD_NAMES } from './words.ts';
 
 type Key = keyof Profile;
 type Errors = Partial<Record<string, string>>;
-type Part = 'name' | 'names' | 'birth' | 'address' | 'cities' | 'phone' | 'email' | 'emails';
+type Part = 'name' | 'names' | 'birth' | 'address' | 'cities' | 'phone' | 'email';
 /** Which row holds a detail, so a link such as #/profile/zip opens the right one. */
 const HOME: Record<string, Part> = { first_name: 'name', middle_name: 'name', last_name: 'name', birth_year: 'birth', birth_date: 'birth', street: 'address', city: 'address', state: 'address', zip: 'address', phone: 'phone', email: 'email' };
-const PROBLEMS: Errors = { zip: 'Use the five-digit ZIP code', email: 'Check this email address', birth_date: 'That day doesn’t exist', birth_year: 'Use four digits, such as 1971', other_emails: 'One of these isn’t an email address' };
+const PROBLEMS: Errors = { zip: 'Use the five-digit ZIP code', email: 'Check this email address', birth_date: 'That day doesn’t exist', birth_year: 'Use four digits, such as 1971' };
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const STATES = 'AL Alabama,AK Alaska,AZ Arizona,AR Arkansas,CA California,CO Colorado,CT Connecticut,DE Delaware,DC District of Columbia,FL Florida,GA Georgia,HI Hawaii,ID Idaho,IL Illinois,IN Indiana,IA Iowa,KS Kansas,KY Kentucky,LA Louisiana,ME Maine,MD Maryland,MA Massachusetts,MI Michigan,MN Minnesota,MS Mississippi,MO Missouri,MT Montana,NE Nebraska,NV Nevada,NH New Hampshire,NJ New Jersey,NM New Mexico,NY New York,NC North Carolina,ND North Dakota,OH Ohio,OK Oklahoma,OR Oregon,PA Pennsylvania,PR Puerto Rico,RI Rhode Island,SC South Carolina,SD South Dakota,TN Tennessee,TX Texas,UT Utah,VT Vermont,VA Virginia,WA Washington,WV West Virginia,WI Wisconsin,WY Wyoming'.split(',').map((s) => [s.slice(0, 2), s.slice(3)] as const);
 
@@ -43,7 +43,7 @@ const EmailAsk = (a: Ask) => <Text {...a} k="email" label="Email for opt-outs" a
 const PhoneAsk = (a: Ask) => <Text {...a} k="phone" label="Phone" auto="tel" type="tel" inputMode="tel" />;
 
 /** Add and remove one at a time. A city can keep its comma: "Springfield, IL". */
-function ListAsk({ p, errors, k, label, example }: Ask & { k: 'other_names' | 'past_cities' | 'other_emails'; label: string; example: string }) {
+function ListAsk({ p, errors, k, label, example }: Ask & { k: 'other_names' | 'past_cities'; label: string; example: string }) {
   const [items, setItems] = useState<string[]>(p?.[k] ?? []);
   const [text, setText] = useState('');
   const add = () => { const t = text.trim(); if (t) setItems([...items.filter((i) => i !== t), t]); setText(''); };
@@ -52,7 +52,7 @@ function ListAsk({ p, errors, k, label, example }: Ask & { k: 'other_names' | 'p
       {items.length > 0 && <ul className="chips">{items.map((i) => <li key={i}>{i}<button type="button" aria-label={`Remove ${i}`} onClick={() => setItems(items.filter((x) => x !== i))}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17" /></svg></button></li>)}</ul>}
       <input type="hidden" name={k} value={JSON.stringify(text.trim() ? [...items.filter((i) => i !== text.trim()), text.trim()] : items)} />
       <label htmlFor={`new-${k}`}><span>{label}</span></label>
-      <div className="adding"><input id={`new-${k}`} type={k === 'other_emails' ? 'email' : 'text'} value={text} placeholder={example} maxLength={200} autoComplete="off" onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && text.trim()) { e.preventDefault(); add(); } }} /><button className="btn calm" type="button" onClick={add}>Add</button></div>
+      <div className="adding"><input id={`new-${k}`} value={text} placeholder={example} maxLength={200} autoComplete="off" onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && text.trim()) { e.preventDefault(); add(); } }} /><button className="btn calm" type="button" onClick={add}>Add</button></div>
       {errors[k] && <small className="bad">{errors[k]}</small>}
     </div>
   );
@@ -63,7 +63,7 @@ function read(form: FormData, p: Profile | null): { body: Record<string, unknown
   const body: Record<string, unknown> = { ...p }, errors: Errors = {};
   for (const [k, raw] of form) {
     const v = String(raw).trim();
-    if (['other_names', 'past_cities', 'other_emails'].includes(k)) body[k] = JSON.parse(v);
+    if (k === 'other_names' || k === 'past_cities') body[k] = JSON.parse(v);
     else if (k !== 'month' && k !== 'day') { if (v) body[k] = v; else delete body[k]; }
   }
   if (form.has('month')) {
@@ -89,24 +89,21 @@ function useProfileForm(p: Profile | null, refresh: () => void, done: () => void
 }
 
 /* ---------- The page ---------- */
-const Promise3 = () => (
-  <section className="box safe" aria-label="How your details are kept">
-    <ul>
-      <li><Icon name="lock" /><div><h3>Kept on this computer</h3><p>Encrypted, with the key in this computer’s keychain. Zephorget has no servers.</p></div></li>
-      <li><Icon name="listed" /><div><h3>Claude sees the basics</h3><p>Your names, cities, state and birth year, to find you. Like any message to Claude, that goes to Anthropic.</p></div></li>
-      <li><Icon name="send" /><div><h3>Sites get what you approve</h3><p>You see every detail on Review before it’s sent.</p></div></li>
-    </ul>
-    <p>Zephorget never asks for a Social Security number, an ID or your relatives’ names.</p>
-  </section>
+const Kept = () => (
+  <ul className="kept" aria-label="How your details are kept">
+    <li><Icon name="lock" />Encrypted on this computer. Zephorget has no servers.</li>
+    <li><Icon name="listed" />Claude sees your names, cities, state and birth year to find you. Like any message to Claude, that goes to Anthropic.</li>
+    <li><Icon name="send" />Sites only get what you approve on Review. Zephorget never asks for a Social Security number, an ID or your relatives’ names.</li>
+  </ul>
 );
 
 export function ProfileScreen({ view, refresh, ask, open }: ScreenProps & { open?: string }) {
   const [fresh, setFresh] = useState(false);
-  if (!view.profile) return <div className="sections"><Promise3 /><Start refresh={refresh} done={() => setFresh(true)} /></div>;
+  if (!view.profile) return <div className="sections"><Start refresh={refresh} done={() => setFresh(true)} /><Kept /></div>;
   return <div className="sections">
     {fresh && <section className="box"><div className="pad acts"><p role="status">Saved. Claude has what it needs to look for you. You can add more below whenever you like.</p><button className="btn" type="button" onClick={() => { setFresh(false); ask('Find my listings'); }}>Find my listings</button></div></section>}
-    <Promise3 />
     <Details view={view} p={view.profile} refresh={refresh} open={open} />
+    <Kept />
   </div>;
 }
 
@@ -115,11 +112,15 @@ function Start({ refresh, done }: { refresh: () => void; done: () => void }) {
   const a = { p: null, errors };
   return (
     <form onSubmit={submit} className="sections">
-      <Section title="Who to look for" text="Just enough to find you and tell you apart from people with the same name."><div className="editor"><NameAsk {...a} /><BirthAsk {...a} /></div></Section>
-      <Section title="Where you live" text="Sites list people by city. Your street address can wait until a site needs it."><div className="editor"><CityAsk {...a} /></div></Section>
-      <Section title="How sites reach you" text="It’s only given to a site when you approve an opt-out."><div className="editor"><EmailAsk {...a} /></div></Section>
-      <Oops>{Object.keys(errors).length ? '' : error}</Oops>
-      <div className="acts"><button className="btn" type="submit" disabled={busy}>Save details</button><span className="soft">You can change or delete this at any time.</span></div>
+      <Section title="The basics" text="Just enough to find you. Nothing goes to a site until you approve it.">
+        <div className="editor">
+          <NameAsk {...a} />
+          <CityAsk {...a} />
+          <div className="asking"><BirthAsk {...a} /><EmailAsk {...a} /></div>
+          <Oops>{Object.keys(errors).length ? '' : error}</Oops>
+          <div className="acts"><button className="btn" type="submit" disabled={busy}>Save details</button><span className="soft">You can change or delete this at any time.</span></div>
+        </div>
+      </Section>
     </form>
   );
 }
@@ -145,7 +146,7 @@ function Details({ view, p, refresh, open }: { view: View; p: Profile; refresh: 
   const place = `${p.city}, ${p.state}${p.zip ? ` ${p.zip}` : ''}`;
   const birthday = p.birth_date && new Date(`${p.birth_date}T12:00`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
   return <>
-    <Section title="About you" text="Used to find your listings and tell you apart from people with the same name.">
+    <Section title="About you" text="To find your listings and tell you apart from people with your name.">
       {row('name', 'Name', [p.first_name, p.middle_name, p.last_name].filter(Boolean).join(' '), 'claude', '', (a) => <NameAsk {...a} />, { keys: ['first_name', 'middle_name', 'last_name'] })}
       {row('names', 'Other names', list(p.other_names), 'claude', 'A maiden name or nickname can turn up listings you’d miss.', (a) => <ListAsk {...a} k="other_names" label="Add a name" example="Maiden name or nickname" />)}
       {row('birth', 'Birth date', birthday || p.birth_year, 'both', p.birth_date ? 'Claude sees only the year while searching.' : `Only the year, so far. ${asked('birth_date')}`, (a) => <BirthAsk {...a} />, { hidden: birthday && `•••• ••, ${p.birth_year}`, keys: ['birth_date'] })}
@@ -157,8 +158,6 @@ function Details({ view, p, refresh, open }: { view: View; p: Profile; refresh: 
     <Section title="How sites reach you" text="Only given to a site as part of an opt-out you approve.">
       {row('email', 'Email', p.email, 'you', 'Sites send their confirmation links here.', (a) => <EmailAsk {...a} />, { keys: ['email'] })}
       {row('phone', 'Phone', p.phone, 'you', p.phone ? '' : asked('phone'), (a) => <PhoneAsk {...a} />, { hidden: p.phone && `••• ••${p.phone.replace(/\D/g, '').slice(-2)}`, keys: ['phone'] })}
-      {/* Nothing uses these yet, so they're only shown to someone who already added some and may want to remove them. */}
-      {p.other_emails.length > 0 && row('emails', 'Other emails', list(p.other_emails), 'you', 'Nothing uses these yet. You can remove them.', (a) => <ListAsk {...a} k="other_emails" label="Add an email" example="name@example.com" />)}
     </Section>
   </>;
 }
@@ -179,8 +178,8 @@ function Detail({ part, title, value, hidden, sees, why, waiting, warn, form, p,
         {value ? <div>{hidden && !show ? hidden : value}{hidden && <> <button className="plain" type="button" aria-label={`${show ? 'Hide' : 'Show'} ${title.toLowerCase()}`} onClick={() => setShow(!show)}>{show ? 'Hide' : 'Show'}</button></>}</div> : <div className="soft">Not added</div>}
         {waiting.map((w) => <p key={w} className="flag">{w}</p>)}
         {why && <p>{why}</p>}
-        <p className="sees"><Icon name={icon} />{text}</p>
       </div>
+      <p className="sees"><Icon name={icon} />{text}</p>
       <div className="control"><button className="btn calm" type="button" id={`edit-${part}`} aria-label={`${value ? 'Edit' : 'Add'} ${title.toLowerCase()}`} disabled={blocked} onClick={onEdit}>{value ? 'Edit' : 'Add'}</button></div>
     </div>
   );

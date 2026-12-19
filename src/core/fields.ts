@@ -25,7 +25,6 @@ export const profileSchema = z.strictObject({
   birth_date: z.iso.date().optional(),
   other_names: z.array(text).max(20).default([]),
   past_cities: z.array(text).max(50).default([]),
-  other_emails: z.array(z.email()).max(20).default([]),
 });
 export type Profile = z.infer<typeof profileSchema>;
 
