@@ -54,7 +54,7 @@ export function Brokers({ view, refresh, open }: ScreenProps & { open?: string }
   const filtered = filter.tab !== 'all' || !!find || filter.who !== 'anyone' || filter.here;
   return (
     <div className="stack">
-      <p className="lede" style={{ margin: 0 }}>Claude can handle {byClaude} of these {view.brokers.length} sites. For the rest, you get the link and the steps, and Zephorget keeps track.</p>
+      <p className="lede">Claude can handle {byClaude} of these {view.brokers.length} sites. For the rest, you get the link and the steps, and Zephorget keeps track.</p>
       {view.profile?.state === 'CA' && <Drop done={view.settings.drop_done === 'yes'} refresh={refresh} />}
       <section className="box filters" aria-label="Filters">
         <div className="tabs" role="group" aria-label="Show sites by where you stand">{TABS.map(([id, label]) => <button key={id} type="button" className={`at-${id}`} aria-pressed={filter.tab === id} onClick={() => change({ tab: id })}>{id !== 'all' && <Icon name={id} />}<span>{label}</span> <b className="num">{inTab(id).length}</b></button>)}</div>
@@ -77,7 +77,7 @@ export function Brokers({ view, refresh, open }: ScreenProps & { open?: string }
 
 function Drop({ done, refresh }: { done: boolean; refresh: () => void }) {
   const { run, error } = useAction(refresh);
-  return <Box title="California’s one-stop request"><div className="pad stack"><p className="soft" style={{ maxWidth: '62ch' }}>California has a free state service called DROP. One request asks hundreds of registered data brokers to delete your details. You send it yourself, because the state checks that you live there.</p>
+  return <Box title="California’s one-stop request"><div className="pad stack"><p className="lede">California has a free state service called DROP. One request asks hundreds of registered data brokers to delete your details. You send it yourself, because the state checks that you live there.</p>
     <div className="acts"><Out href="https://consumer.drop.privacy.ca.gov">Open DROP</Out><button className="btn calm" type="button" onClick={() => void run(() => api('settings', { drop_done: done ? 'no' : 'yes' }))}>{done ? 'Done. Undo' : 'I’ve sent it'}</button></div><Oops>{error}</Oops></div></Box>;
 }
 
@@ -121,7 +121,7 @@ function BrokerRow({ b, you, decide, refresh }: { b: Broker; you: boolean; decid
           {b.notes && <Fact name="Good to know">{b.notes}</Fact>}
         </dl></div>
         {!byHand && <details className="more-steps"><summary>Do it by hand instead</summary><div className="part">{hand}</div></details>}
-        <div className="part"><h3>Checked it yourself?</h3><div className="acts"><input className="typed" style={{ maxWidth: '26rem' }} aria-label={`Link to your listing on ${b.name}`} placeholder="Link to your listing, if it has one" value={link} onChange={(e) => setLink(e.target.value)} />
+        <div className="part"><h3>Checked it yourself?</h3><div className="acts"><input className="typed" aria-label={`Link to your listing on ${b.name}`} placeholder="Link to your listing, if it has one" value={link} onChange={(e) => setLink(e.target.value)} />
           {button('It lists me', 'search', { broker_id: b.id, outcome: 'listed', ...(link.trim() && { url: link.trim() }) })}{button('It doesn’t list me', 'search', { broker_id: b.id, outcome: 'not_listed' })}</div></div>
         <Oops>{error}</Oops>
       </div>

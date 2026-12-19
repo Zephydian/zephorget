@@ -5,6 +5,6 @@ await build({ entryPoints: { app: 'src/ui/main.tsx' }, bundle: true, minify: tru
 await build({ entryPoints: ['src/ui/app.css'], bundle: true, minify: true, outdir: 'dist/ui', external: ['/fonts/*'] });
 for (const file of ['index.html', 'icon.svg']) cpSync(`src/ui/${file}`, `dist/ui/${file}`);
 mkdirSync('dist/ui/fonts', { recursive: true });
-for (const [font, weights] of [['chakra-petch', [600]], ['ibm-plex-sans', [400, 500]], ['ibm-plex-mono', [400]]]) {
+for (const [font, weights] of [['chakra-petch', [600]], ['ibm-plex-sans', [400, 500]]]) {
   for (const w of weights) cpSync(`node_modules/@fontsource/${font}/files/${font}-latin-${w}-normal.woff2`, `dist/ui/fonts/${font}-latin-${w}-normal.woff2`);
 }

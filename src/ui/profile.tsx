@@ -3,7 +3,7 @@ import { api, ApiError, type Profile, type View } from './api.ts';
 import { Icon, Oops, useAction } from './parts.tsx';
 import { Saved, Section } from './rows.tsx';
 import type { ScreenProps } from './screens.tsx';
-import { FIELD_NAMES } from './words.ts';
+import { inText } from './words.ts';
 
 type Key = keyof Profile;
 type Errors = Partial<Record<string, string>>;
@@ -132,7 +132,7 @@ function Details({ view, p, refresh, open }: { view: View; p: Profile; refresh: 
   const close = (part: Part, ok: boolean) => { setEditing(null); setSaved(ok ? part : null); setTimeout(() => document.getElementById(`edit-${part}`)?.focus()); };
   /** Sites on Review that can't be approved until a detail is added. */
   const waiting = (keys: string[]) => view.review.flatMap((r) => {
-    const gaps = [...new Set(r.steps.flatMap((s) => s.details.filter((d) => !d.value && keys.includes(d.field)).map((d) => FIELD_NAMES[d.field]!.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase()))))];
+    const gaps = [...new Set(r.steps.flatMap((s) => s.details.filter((d) => !d.value && keys.includes(d.field)).map((d) => inText(d.field))))];
     return gaps.length ? [`${r.broker} is waiting for your ${gaps.join(' and ')}.`] : [];
   });
   const approved = view.brokers.some((b) => b.listings.some((l) => l.approved));

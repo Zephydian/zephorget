@@ -86,3 +86,5 @@ export const EVENT_GROUP: Record<string, 'you' | 'listed' | 'leaving' | 'gone' |
   offered: 'you', needs_you: 'you', found: 'listed', search_listed: 'listed', relisted: 'listed', not_removed: 'listed', denied: 'listed',
   approved: 'leaving', awaiting_verification: 'leaving', submitted: 'leaving', sent_by_hand: 'leaving', removed: 'gone', search_not_listed: 'clear', not_me: 'clear',
 };
+/** A detail's name inside a sentence: "email", but still "ZIP code". */
+export const inText = (field: string) => FIELD_NAMES[field]!.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase());
