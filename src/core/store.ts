@@ -1,7 +1,7 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Vault } from './crypto.ts';
 import { Refusal } from './errors.ts';
@@ -66,7 +66,18 @@ export const WEBMAIL = ['mail.google.com', 'outlook.live.com', 'outlook.office.c
 export type Settings = { [K in keyof typeof SETTINGS]: (typeof SETTINGS)[K][number] } & { [K in keyof typeof NUMBER_SETTINGS]: number } & { inbox_url: string };
 
 export function defaultDir(): string {
-  if (process.env.ZEPHORGET_HOME) return process.env.ZEPHORGET_HOME;
+  return process.env.ZEPHORGET_HOME || standardDir();
+}
+
+/**
+ * Another data folder gets its own key, so deleting one install never locks the other out.
+ * The folder decides, not the setting: the chat names the folder even when it is the usual one.
+ */
+export function keyName(dir = defaultDir()): string {
+  return resolve(dir) === resolve(standardDir()) ? 'zephorget' : `zephorget-${createHash('sha256').update(dir).digest('hex').slice(0, 8)}`;
+}
+
+function standardDir(): string {
   if (process.platform === 'darwin') return join(homedir(), 'Library', 'Application Support', 'Zephorget');
   if (process.platform === 'win32') return join(process.env.APPDATA ?? homedir(), 'Zephorget');
   return join(process.env.XDG_DATA_HOME ?? join(homedir(), '.local', 'share'), 'zephorget');
@@ -153,7 +164,7 @@ function dropOtherEmails(store: Store) {
 
 export async function openStore(dir: string, keychain: Keychain, clock: Clock = () => new Date()): Promise<Store> {
   const key = await keychain.get();
-  if (!key || !existsSync(join(dir, DB_FILE))) throw new Refusal('not_set_up', 'Zephorget is not set up yet. The user needs to open it once by running: npx zephorget');
+  if (!key || !existsSync(join(dir, DB_FILE))) throw new Refusal('not_set_up', 'Zephorget is not set up yet. The user needs to open the Zephorget dashboard once first.');
   const db = openDatabase(dir);
   try {
     assertKey(db, key);

@@ -5,7 +5,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { deleteEverything, openStore, setUp } from '../src/core/store.ts';
+import { defaultDir, deleteEverything, keyName, openStore, setUp } from '../src/core/store.ts';
 import { fileKeychain, LISTING, PERSON, refused, tempDir, world } from './helpers/fixtures.ts';
 
 test('P2-4 nothing personal is readable in the saved files', async (t) => {
@@ -112,4 +112,15 @@ test('other emails saved by early versions are deleted when Zephorget opens, and
   t.after(() => again.close());
   assert.deepEqual(again.profile(), before);
   assert.throws(() => owner.saveProfile({ ...before, other_emails: [] }), 'it can no longer be saved');
+});
+
+test('the chat finds the usual key when it is told the usual folder, and another folder has its own', (t) => {
+  const before = process.env.ZEPHORGET_HOME;
+  t.after(() => { if (before === undefined) delete process.env.ZEPHORGET_HOME; else process.env.ZEPHORGET_HOME = before; });
+  delete process.env.ZEPHORGET_HOME;
+  assert.equal(keyName(), 'zephorget');
+  process.env.ZEPHORGET_HOME = defaultDir(); // What the dashboard passes to the chat.
+  assert.equal(keyName(), 'zephorget');
+  process.env.ZEPHORGET_HOME = tempDir(t);
+  assert.match(keyName(), /^zephorget-[0-9a-f]{8}$/);
 });
