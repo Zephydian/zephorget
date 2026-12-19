@@ -56,14 +56,14 @@ function App() {
         <nav aria-label="Main"><ul>{SCREENS.map(([id, label]) => <li key={id}><a href={`#/${id === 'home' ? '' : id}`} aria-current={route.screen === id ? 'page' : undefined}><Icon name={id} /><span>{label}</span>{id === 'review' && view.review.length > 0 && <b>{view.review.length}</b>}</a></li>)}</ul></nav>
         <p className="local">Your details are encrypted on this computer.</p>
       </div>
-      <main>
+      <main><div className="page">
         <div className="top"><h1>{title}</h1>{route.screen === 'home' && searched && <p>Last search {day(searched)}</p>}<button className="btn talkto" type="button" onClick={() => { setOpen(true); setTimeout(() => document.getElementById('say')?.focus()); }}>Talk to Claude</button></div>
         {route.screen === 'home' && <Home {...props} />}
         {route.screen === 'review' && <ReviewScreen {...props} />}
         {route.screen === 'brokers' && <Brokers {...props} open={route.detail} />}
         {route.screen === 'profile' && <ProfileScreen {...props} open={route.detail} />}
         {route.screen === 'settings' && <SettingsScreen {...props} onDeleted={() => setGate({ title: 'Everything is deleted', text: 'You can close this page. Run “zephorget” to start fresh.' })} />}
-      </main>
+      </div></main>
       {open && <ChatPanel talk={talk} width={chatWidth} onWidth={resize} onClose={() => setOpen(false)} />}
     </div></Logos>
   );
