@@ -4,7 +4,9 @@ import { api, ApiError, type View } from './api.ts';
 import { Brokers } from './brokers.tsx';
 import { ChatPanel, useChat } from './chat.tsx';
 import { Hero, Icon, Logos, Wordmark, type IconName } from './parts.tsx';
-import { Home, ProfileScreen, ReviewScreen, SettingsScreen } from './screens.tsx';
+import { ProfileScreen } from './profile.tsx';
+import { Home, ReviewScreen } from './screens.tsx';
+import { SettingsScreen } from './settings.tsx';
 import { day } from './words.ts';
 
 const SCREENS: [IconName, string][] = [['home', 'Home'], ['review', 'Review'], ['brokers', 'Brokers'], ['profile', 'Profile'], ['settings', 'Settings']];
@@ -59,7 +61,7 @@ function App() {
         {route.screen === 'home' && <Home {...props} />}
         {route.screen === 'review' && <ReviewScreen {...props} />}
         {route.screen === 'brokers' && <Brokers {...props} open={route.detail} />}
-        {route.screen === 'profile' && <ProfileScreen {...props} />}
+        {route.screen === 'profile' && <ProfileScreen {...props} open={route.detail} />}
         {route.screen === 'settings' && <SettingsScreen {...props} onDeleted={() => setGate({ title: 'Everything is deleted', text: 'You can close this page. Run “zephorget” to start fresh.' })} />}
       </main>
       {open && <ChatPanel talk={talk} width={chatWidth} onWidth={resize} onClose={() => setOpen(false)} />}
