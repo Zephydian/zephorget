@@ -1,4 +1,4 @@
-import type { Broker, Site } from './api.ts';
+import type { Broker, Site, SiteName, View } from './api.ts';
 
 const DAY = 86_400_000;
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
@@ -19,6 +19,16 @@ export function moment(iso: string): string {
   return n === -1 ? 'Yesterday' : date(iso);
 }
 
+/** How far away a day is: "Tomorrow", "In 3 months". */
+export function until(iso: string): string {
+  const n = daysFrom(iso);
+  if (n <= 1) return n === 1 ? 'Tomorrow' : 'Today';
+  const [count, unit] = n < 14 ? [n, 'days'] : n < 60 ? [Math.round(n / 7), 'weeks'] : [Math.round(n / 30.4), 'months'];
+  return `In ${count} ${unit}`;
+}
+/** "A", "A and B", "A, B and 2 more". */
+export const names = (list: string[]) => list.length < 3 ? list.join(' and ') : `${list[0]}, ${list[1]} and ${list.length - 2} more`;
+
 /** The short line under a site's name. */
 export function note(s: Site): string {
   switch (s.status) {
@@ -37,7 +47,7 @@ export function note(s: Site): string {
 }
 
 export const EVENTS: Record<string, string> = {
-  offered: 'can’t look you up, so it’s your call', found: 'lists you', relisted: 'lists you again', approved: 'opt-out approved by you', awaiting_verification: 'is sending an email',
+  offered: 'can’t look you up, so it’s your call', found: 'lists you', relisted: 'lists you again', approved: 'opt-out approved by you', awaiting_verification: 'sending a confirmation email',
   submitted: 'accepted your opt-out', sent_by_hand: 'opt-out sent by you', removed: 'no longer lists you', not_removed: 'still lists you', needs_you: 'needs you', couldnt_check: 'page couldn’t be checked',
   search_listed: 'searched, listing found', search_not_listed: 'searched, not listed', search_blocked: 'blocked the search', not_me: 'listing marked as not you', denied: 'refused your opt-out',
 };
@@ -52,4 +62,27 @@ export function brokerLine(b: Broker): string {
 export const FIELD_NAMES: Record<string, string> = {
   first_name: 'First name', middle_name: 'Middle name', last_name: 'Last name', email: 'Email', phone: 'Phone', street: 'Street address',
   city: 'City', state: 'State', zip: 'ZIP code', birth_year: 'Birth year', birth_date: 'Birth date', listing_url: 'Link to the listing',
+};
+
+/** Recent events, easy to scan: only the newest per site each day, and sites where the same thing happened share a line. */
+export function recent(log: View['log']): { at: string; kind: string; sites: SiteName[] }[] {
+  const seen = new Set<string>(), lines = new Map<string, { at: string; kind: string; sites: SiteName[] }>();
+  for (const { at, id, name, kind } of log) {
+    const when = daysFrom(at);
+    if (seen.has(`${when} ${id}`)) continue;
+    seen.add(`${when} ${id}`);
+    const line = lines.get(`${when} ${kind}`) ?? { at, kind, sites: [] };
+    line.sites.push({ id, name });
+    lines.set(`${when} ${kind}`, line);
+  }
+  return [...lines.values()];
+}
+export function eventLine(kind: string, many: boolean): string {
+  const text = EVENTS[kind] ?? kind;
+  return (many ? text.replace(/\b(list|need)s\b/, '$1') : text).replace(/^[a-z]/, (c) => c.toUpperCase());
+}
+/** The icon and color each event shares with the groups on Brokers. */
+export const EVENT_GROUP: Record<string, 'you' | 'listed' | 'leaving' | 'gone' | 'clear' | 'unknown'> = {
+  offered: 'you', needs_you: 'you', found: 'listed', search_listed: 'listed', relisted: 'listed', not_removed: 'listed', denied: 'listed',
+  approved: 'leaving', awaiting_verification: 'leaving', submitted: 'leaving', sent_by_hand: 'leaving', removed: 'gone', search_not_listed: 'clear', not_me: 'clear',
 };

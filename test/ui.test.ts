@@ -1,7 +1,7 @@
 /** Drives the real dashboard in a browser. Run with: npm run test:ui */
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { after, before, test, type TestContext } from 'node:test';
+import { afterEach, beforeEach, test, type TestContext } from 'node:test';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { PERSON } from './helpers/fixtures.ts';
 import { startDemo } from './helpers/demo.ts';
@@ -9,10 +9,10 @@ import { Agent } from '../src/core/agent.ts';
 import { openStore } from '../src/core/store.ts';
 
 let browser: Browser;
-/** Any installed Chromium browser works. It opens hidden, with an empty profile. */
+/** Any installed Chromium browser works. It opens hidden, with an empty profile. A fresh one for each test, because Brave quits by itself after about 30 seconds. */
 const installed = [process.env.TEST_BROWSER, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser', '/usr/bin/google-chrome', '/usr/bin/chromium'].find((p) => p && existsSync(p));
-before(async () => { browser = await chromium.launch(installed ? { executablePath: installed } : { channel: 'chrome' }); });
-after(() => browser?.close());
+beforeEach(async () => { browser = await chromium.launch(installed ? { executablePath: installed } : { channel: 'chrome' }); });
+afterEach(() => browser?.close());
 
 async function open(t: TestContext, { width = 1900, height = 1100, empty = false, dark = true, motion = false, expected = /409|400/ } = {}) {
   const demo = await startDemo({ empty });
@@ -215,7 +215,11 @@ test('P3-7 every screen: no sideways scrolling, readable text, keyboard reachabl
 
 test('Brokers: tabs, filters and links lead to the right sites', async (t) => {
   const { page } = await open(t);
-  await page.getByText('SocialCatfish can’t look you up, so it’s your call').waitFor();
+  const activity = page.locator('.box', { hasText: 'Recent activity' }).getByRole('link');
+  await activity.filter({ hasText: 'Can’t look you up, so it’s your call' }).waitFor();
+  assert.equal(await activity.filter({ hasText: 'USPhonebook' }).count(), 1, 'one line per site a day');
+  await page.getByRole('link', { name: /Make sure you’re still gone/ }).first().click();
+  await page.locator('.filters').getByText('5 of 15 sites').waitFor();
   await go(page, 'Brokers');
   const rows = page.locator('.broker'), tab = (name: string) => page.getByRole('group', { name: 'Show sites' }).getByRole('button', { name });
   const count = (text: string) => page.locator('.filters').getByText(text, { exact: true }).waitFor();

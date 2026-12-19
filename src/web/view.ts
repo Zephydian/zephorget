@@ -7,6 +7,7 @@ import type { Listing, Settings, Store } from '../core/store.ts';
 
 export type Group = 'listed' | 'leaving' | 'gone';
 export interface Site { /** On a site with no public search: not known to be listed. */ unsearched: boolean; listing_id: string; broker_id: string; name: string; status: string; match: string; url?: string; shown: string; why?: string; approved: boolean; at: string | null; due_at: string | null }
+export interface SiteName { id: string; name: string }
 export interface Broker { id: string; name: string; tier: string; lookup: string; states: string; search_url: string; optout_url: string; last_tested: string | null; badge: Badge; accepted_on: string | null; confirmed_on: string | null; link_checked: string | null; stale: boolean; /** False when the site only removes listings in states with a privacy law, and the person's state has none. */ removes_here: boolean; search: string; searched_at: string | null; notes?: string; /** Details its opt-out may ask for. */ asks: Field[]; steps: string[]; listings: Site[] }
 export type Review = ReturnType<Owner['review']>[number];
 export interface View {
@@ -15,8 +16,8 @@ export interface View {
   review: Review[];
   needs: Site[];
   due: Site[];
-  next: { at: string; names: string[]; kind: 'confirm' | 'recheck' }[];
-  log: { at: string; name: string; kind: string }[];
+  next: { at: string; sites: SiteName[]; kind: 'confirm' | 'recheck' }[];
+  log: (SiteName & { at: string; kind: string })[];
   brokers: Broker[];
   /** Ids of sites whose logo ships with Zephorget. */
   logos: string[];
@@ -57,8 +58,8 @@ export function buildView(store: Store, owner: Owner, recipes: ReadonlyMap<strin
   for (const l of current.filter((x) => x.due_at && x.due_at > now && x.status !== 'not_me')) {
     const kind = l.phase === 'recheck' ? 'recheck' : 'confirm';
     const key = `${l.due_at!.slice(0, 10)} ${kind}`;
-    const entry = upcoming.get(key) ?? { at: l.due_at!, names: [], kind };
-    entry.names.push(name(l.broker_id));
+    const entry = upcoming.get(key) ?? { at: l.due_at!, sites: [], kind };
+    entry.sites.push({ id: l.broker_id, name: name(l.broker_id) });
     upcoming.set(key, entry);
   }
   let profile: Profile | null = null;
@@ -71,7 +72,7 @@ export function buildView(store: Store, owner: Owner, recipes: ReadonlyMap<strin
     needs: current.filter((l) => l.status === 'needs_you').map(site),
     due: current.filter((l) => l.due_at && l.due_at <= now && l.phase !== 'opt_out').map(site),
     next: [...upcoming.values()].sort((a, b) => a.at.localeCompare(b.at)),
-    log: store.recentEvents(40).filter((e) => e.kind !== 'step_started').slice(0, 8).map((e) => ({ at: e.at, name: name(e.broker_id), kind: e.kind })),
+    log: store.recentEvents(40).filter((e) => e.kind !== 'step_started').map((e) => ({ at: e.at, id: e.broker_id, name: name(e.broker_id), kind: e.kind })),
     brokers: [...recipes.values()].map((r) => ({
       id: r.id, name: r.name, tier: r.tier, lookup: r.lookup, states: r.states, search_url: r.search_url, optout_url: r.optout_url, last_tested: r.last_tested, notes: r.notes,
       badge: badge(r), accepted_on: r.accepted_on, confirmed_on: r.confirmed_on, link_checked: r.link_checked, removes_here: !profile || removesIn(r, profile.state),
