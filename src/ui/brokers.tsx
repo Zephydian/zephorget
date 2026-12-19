@@ -31,9 +31,9 @@ const needsYou = (b: Broker, view: View) => b.listings.some((l) => l.status === 
 export function Brokers({ view, refresh, open }: ScreenProps & { open?: string }) {
   const [filter, setFilter] = useState(START);
   const change = (next: Partial<typeof START>) => setFilter({ ...filter, ...next });
-  // A link can lead to one site (#/brokers/radaris) or one tab (#/brokers/gone).
+  // A link can lead to one site (#/brokers/radaris) or one tab (#/brokers/gone). Plain Brokers shows everything.
   useEffect(() => {
-    if (!open) return;
+    if (!open) return setFilter(START);
     const tab = TABS.find(([id]) => id === open)?.[0];
     setFilter({ ...START, tab: tab ?? 'all' });
     if (tab) return;

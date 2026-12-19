@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from 'react';
-import { api, type Broker, type Review, type View } from './api.ts';
-import { Box, Hero, Logo, Mark, Oops, Out, useAction } from './parts.tsx';
+import { api, type Broker, type Review, type SiteName, type View } from './api.ts';
+import { Box, Hero, Icon, Logo, Mark, Oops, Out, useAction, type IconName } from './parts.tsx';
 import { Wipe } from './wipe.tsx';
-import { date, EVENTS, FIELD_NAMES, moment } from './words.ts';
+import { date, EVENT_GROUP, eventLine, FIELD_NAMES, moment, names, recent, until } from './words.ts';
 
 export interface ScreenProps { view: View; refresh: () => void; ask: (text: string) => void }
 const COUNT = ['', 'One thing needs you', 'Two things need you', 'Three things need you'];
@@ -47,15 +47,26 @@ export function Home({ view, ask }: ScreenProps) {
         </section>
       </div>
       <Wipe groups={view.groups} />
-      <Box title="Coming up" className="c5"><ol className="rows next">
-        {view.next.slice(0, 5).map((n) => <li key={n.at + n.kind}><time>{date(n.at)}</time><b>{n.names.length > 1 ? `${n.names.length} sites` : n.names[0]}</b><span>{n.kind === 'confirm' ? 'See if you’re gone' : 'Make sure you’re still gone'}</span></li>)}
+      <Box title="Coming up" className="c6"><ul className="feed">
+        {view.next.slice(0, 5).map((n) => <Line key={n.at + n.kind} sites={n.sites} href={n.kind === 'confirm' ? 'leaving' : 'gone'} group={n.kind === 'confirm' ? 'leaving' : 'gone'} text={n.kind === 'confirm' ? 'See if you’re gone' : 'Make sure you’re still gone'}><b>{until(n.at)}</b><time>{date(n.at)}</time></Line>)}
         {!view.next.length && <li className="empty">Checks are scheduled after your first opt-out</li>}
-      </ol></Box>
-      <Box title="Recent activity" className="c7"><ol className="rows log">
-        {view.log.slice(0, 6).map((e, i) => <li key={e.at + i}><time>{moment(e.at)}</time><span><b>{e.name}</b> {EVENTS[e.kind] ?? e.kind}</span></li>)}
+      </ul></Box>
+      <Box title="Recent activity" className="c6"><ul className="feed">
+        {recent(view.log).slice(0, 5).map((e) => <Line key={e.at + e.kind} sites={e.sites} href="" group={EVENT_GROUP[e.kind] ?? 'unknown'} text={eventLine(e.kind, e.sites.length > 1)}><time>{moment(e.at)}</time></Line>)}
         {!view.log.length && <li className="empty">Everything that happens shows up here</li>}
-      </ol></Box>
+      </ul></Box>
     </div>
+  );
+}
+
+/** One line about one or more sites: logos, what it is, and when. Leads to the site, or to its group on Brokers. */
+function Line({ sites, href, group, text, children }: { sites: SiteName[]; href: string; group: IconName; text: string; children: ReactNode }) {
+  return (
+    <li><a href={`#/brokers/${sites.length === 1 ? sites[0]!.id : href}`}>
+      {sites.length === 1 ? <Logo {...sites[0]!} /> : <span className="several">{sites.slice(0, 4).map((s) => <Logo key={s.id} {...s} />)}</span>}
+      <span className="about"><b>{names(sites.map((s) => s.name))}</b><span className={`at-${group}`}><Icon name={group} />{text}</span></span>
+      <span className="when">{children}</span>
+    </a></li>
   );
 }
 
