@@ -45,7 +45,7 @@ Then run this in Terminal:
 npx zephorget@latest
 ```
 
-The dashboard opens in your browser. The first time, your Mac may ask to let Node use your keychain, which is where the encryption key is kept. Fill in your profile, then choose **Talk to Claude** and ask it to find your listings.
+The first time, it asks to install Zephorget: type `y` and press Return. The dashboard then opens in your browser. Your Mac may ask to let Node use your keychain, which is where the encryption key is kept. Fill in your profile, then choose **Talk to Claude** and ask it to find your listings.
 
 Run the same command to open it again. It always gets the newest version, and your saved details stay where they are.
 
