@@ -24,8 +24,11 @@ export interface AgentEvents {
   said(text: string): void;
   /** One plain line about something it did. Never the details it typed. */
   did(text: string): void;
-  /** It isn't running any more, or never started. The driver cleans up first: `stop` isn't called after this. */
-  closed(why: 'no_agent' | 'failed'): void;
+  /**
+   * It isn't running any more, or never started. The driver cleans up first: `stop` isn't called after this.
+   * `blocked` means it can't be used safely as it is now. Say why, and what to do, with `did` first.
+   */
+  closed(why: 'no_agent' | 'failed' | 'blocked'): void;
 }
 
 export interface AgentSession {
@@ -36,3 +39,9 @@ export interface AgentSession {
 
 /** One kind of agent. It has to limit the agent to `setup.mcp` and a browser: no command line, no files. */
 export interface Driver { readonly info: AgentInfo; start(setup: AgentSetup, events: AgentEvents): AgentSession }
+
+/** One plain line for each of Zephorget's own tools, the same for every agent. */
+export const didWithZephorget = (tool: string): string | null => ({
+  get_pending_actions: 'Checked what needs doing', record_search: 'Saved what it found', get_step_details: 'Got the details you approved',
+  report_extra_details: 'Stopped to ask you about something new', record_submission: 'Saved the progress', record_check: 'Saved the check',
+} as Record<string, string>)[tool] ?? null;

@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import type { AgentEvents, AgentSetup, Driver } from './driver.ts';
+import { didWithZephorget, type AgentEvents, type AgentSetup, type Driver } from './driver.ts';
 
 export interface ClaudeOptions { command?: string; commandArgs?: string[]; /** For tests and debugging: every line Claude Code prints. */ onLine?: (message: Record<string, unknown>) => void }
 
@@ -71,8 +71,5 @@ export function describe(tool: string, input: Record<string, unknown>): string |
     const link = /^https?:/.test(input.url) ? input.url : `https://${input.url}`;
     return URL.canParse(link) && link.includes('.') ? `Opened ${new URL(link).hostname.replace(/^www\./, '')}` : null;
   }
-  return ({
-    get_pending_actions: 'Checked what needs doing', record_search: 'Saved what it found', get_step_details: 'Got the details you approved',
-    report_extra_details: 'Stopped to ask you about something new', record_submission: 'Saved the progress', record_check: 'Saved the check',
-  } as Record<string, string>)[name] ?? null;
+  return didWithZephorget(name);
 }

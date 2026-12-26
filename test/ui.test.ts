@@ -172,6 +172,19 @@ test('the chat answers, and never offers to approve', async (t) => {
   assert.equal(await page.getByRole('complementary').count(), 0);
 });
 
+test('an agent that can’t be used yet says why, and can be tried again', async (t) => {
+  const { page } = await open(t);
+  const reason = 'Zephorget hasn’t been tested with your version of Robin.';
+  const agent = { name: 'Robin', app: 'Robin CLI', company: 'Example Inc', install: '', sign_in: '' };
+  await page.route('**/api/chat', (route) => route.fulfill({ json: { state: 'blocked', agent, messages: [{ id: 1, from: 'you', text: 'Hi' }, { id: 2, from: 'did', text: reason }] } }));
+  const panel = page.getByRole('complementary', { name: 'Chat with Robin' });
+  await panel.getByText('Robin CLI can’t be used yet').waitFor();
+  await panel.getByText(reason).waitFor();
+  assert.equal(await panel.getByRole('button', { name: 'Stop' }).count(), 0);
+  await panel.getByLabel('Message Robin').fill('Hi again');
+  assert.ok(await panel.getByRole('button', { name: 'Send' }).isEnabled());
+});
+
 test('"I’ve done it" tells Claude to go on, and older tasks stop asking', async (t) => {
   const { page } = await open(t);
   await page.getByRole('button', { name: 'Find my listings' }).click();

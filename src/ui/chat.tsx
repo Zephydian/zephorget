@@ -3,7 +3,7 @@ import { api, type AgentInfo, type ChatState, type ChatTask, type ChatView } fro
 import { useAction, useAgent, Oops } from './parts.tsx';
 
 const states = ({ app }: AgentInfo): Record<ChatState, string> => ({
-  off: 'Ready', starting: `Starting ${app}`, working: 'Working', idle: 'Ready', no_agent: `${app} isn’t installed`, not_signed_in: `${app} isn’t signed in`, failed: `${app} stopped`,
+  off: 'Ready', starting: `Starting ${app}`, working: 'Working', idle: 'Ready', no_agent: `${app} isn’t installed`, not_signed_in: `${app} isn’t signed in`, blocked: `${app} can’t be used yet`, failed: `${app} stopped`,
 });
 const help = ({ install, sign_in }: AgentInfo): Partial<Record<ChatState, string>> => ({
   no_agent: `${install}, then send your message again. You can still do everything by hand on the Brokers screen.`,
