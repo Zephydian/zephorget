@@ -218,8 +218,8 @@ test('real Codex: signed out, a refused sign-in, own instructions and a used-up 
   assert.equal(agents.chat.state, 'blocked');
   assert.match(agents.chat.messages.at(-1)!.text, /own instructions.*AGENTS\.md/);
 
-  for (const key of ['model_instructions_file', 'experimental_compact_prompt_file', 'compact_prompt']) {
-    const own = await realChat(t, () => [say('No')], { config: `${key} = ${JSON.stringify(key === 'compact_prompt' ? 'MINE' : fileURLToPath(import.meta.url))}\n` });
+  for (const key of ['instructions', 'model_instructions_file', 'experimental_compact_prompt_file', 'compact_prompt']) {
+    const own = await realChat(t, () => [say('No')], { config: `${key} = ${JSON.stringify(!key.endsWith('_file') ? 'MINE' : fileURLToPath(import.meta.url))}\n` });
     own.chat.send('Hi');
     await settled(own.chat);
     assert.equal(own.chat.state, 'blocked', key);

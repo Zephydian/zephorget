@@ -34,8 +34,8 @@ const lockedServers = (inherited: string[], mcp: McpCommand) => ({
   ...Object.fromEntries(inherited.map((name) => [`mcp_servers.${name}.enabled`, false])),
   [`mcp_servers.${SERVER}`]: { ...mcp, required: true, default_tools_approval_mode: 'approve' },
 });
-/** Settings that put the person's own text in place of Codex's. `instructionSources` doesn't mention these. */
-const REWRITES = ['model_instructions_file', 'experimental_compact_prompt_file', 'compact_prompt'];
+/** Settings that put the person's own text into the chat, or in place of Codex's. `instructionSources` doesn't mention these. */
+const REWRITES = ['instructions', 'model_instructions_file', 'experimental_compact_prompt_file', 'compact_prompt'];
 
 export interface CodexOptions { command?: string; commandArgs?: string[]; env?: NodeJS.ProcessEnv; /** For tests. Normally the person's own choice. */ model?: string }
 type Launch = Omit<CodexOptions, 'model'> & { cwd: string };
