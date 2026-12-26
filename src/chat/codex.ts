@@ -187,7 +187,9 @@ export function appServer(args: string[], options: Launch, onItem: (item: Item, 
 type AppServer = ReturnType<typeof appServer>;
 
 type Config = Record<string, unknown>;
-export const readConfig = async (codex: AppServer, cwd: string) => (await codex.request<{ config: Config }>('config/read', { cwd })).config;
+/** Which file or setting each value came from. */
+type Origins = Record<string, { name?: { type?: string } } | undefined>;
+export const readConfig = (codex: AppServer, cwd: string) => codex.request<{ config: Config; origins?: Origins }>('config/read', { cwd });
 export const serverNames = (config: Config) => Object.keys(config.mcp_servers ?? {});
 
 /** Opens a conversation with only Zephorget's tools, and says what really came of it. Check that before sending anything. */
@@ -235,8 +237,20 @@ const REWRITES = ['instructions', 'model_instructions_file', 'model_catalog_json
 const isOn = (name: string, value: unknown) => (typeof value === 'object' && value ? ((value as { enabled?: unknown }).enabled ?? name !== 'code_mode') !== false : value === true);
 const notFine = (features: unknown) => Object.entries(features ?? {}).filter(([name, value]) => isOn(name, value) && !FINE.includes(name)).map(([name]) => `features.${name}`);
 
+/**
+ * A company's older settings files win over the command line, so this looks at what became of each `-c` lock.
+ * Codex doesn't show the value of the `tools` ones, only where it came from. Its own instructions could replace ours too.
+ */
+const overruled = (config: Config, origins: Origins) => [
+  ...LOCKED_ARGS.filter((_, i) => LOCKED_ARGS[i - 1] === '-c').map((lock) => [lock.slice(0, lock.indexOf('=')), lock.slice(lock.indexOf('=') + 1)] as const).filter(([key, wanted]) => {
+    const now = key.split('.').reduce<unknown>((value, part) => (value as Config | null | undefined)?.[part], config);
+    return now === undefined ? origins[key]?.name?.type !== 'sessionFlags' : JSON.stringify(now) !== wanted;
+  }).map(([key]) => key),
+  ...(origins.developer_instructions?.name?.type?.startsWith('legacyManaged') ? ['developer_instructions'] : []),
+];
+
 /** The person's own settings, and what Codex made of ours. */
-export function checkConfig(config: Config, modelUrl?: string) {
+export function checkConfig({ config, origins = {} }: { config: Config; origins?: Origins }, modelUrl?: string) {
   const rewrites = REWRITES.filter((key) => config[key]);
   if (rewrites.length) throw ownText(`${list(rewrites)} in your Codex settings`);
 
@@ -249,6 +263,9 @@ export function checkConfig(config: Config, modelUrl?: string) {
 
   const features = notFine(config.features);
   if (features.length) throw blocked(`Your Codex settings turn on ${list(features)}, which Zephorget can’t limit. Turn that off while you use the chat, then send your message again.`);
+
+  const lost = overruled(config, origins);
+  if (lost.length) throw blocked(`Something on this computer, such as a company’s settings, overrules Zephorget on ${list(lost)} in Codex, so the chat can’t be kept safe. You can still do everything by hand on the Brokers screen.`);
 
   const servers = serverNames(config);
   if (servers.includes(SERVER)) throw blocked(`Your Codex settings already have a server called “${SERVER}”. Rename it, then send your message again.`);
@@ -324,14 +341,14 @@ export const codexCli = ({ command = 'codex', commandArgs, env, testing = {} }: 
       running = codex;
       const { userAgent, codexHome } = await codex.start();
       if (/^zephorget\/(\S+)/.exec(userAgent ?? '')?.[1] !== version || !codexHome) throw blocked('Codex changed while it was starting. Send your message again.');
-      const config = await readConfig(codex, cwd);
-      checkConfig(config, modelUrl);
+      const settings = await readConfig(codex, cwd);
+      checkConfig(settings, modelUrl);
       checkManaged((await codex.request<{ requirements: Record<string, unknown> | null }>('configRequirements/read')).requirements);
       const { account } = await codex.request<{ account: unknown }>('account/read').catch((error: unknown) => {
         throw error instanceof Declined ? blocked('Codex couldn’t check your sign-in. Check your internet connection, then send your message again.') : error;
       });
       if (!account) throw new Ended('not_signed_in');
-      const opened = await openThread(codex, setup, serverNames(config), model);
+      const opened = await openThread(codex, setup, serverNames(settings.config), model);
       checkThread(opened);
       threadId = opened.thread.id;
       if (stopped) return;
@@ -358,7 +375,7 @@ export const codexCli = ({ command = 'codex', commandArgs, env, testing = {} }: 
       await running?.stop();
       if (stopped) return;
       // Codex says plainly what is wrong with a setting it can't read. Its first line is enough.
-      const end = error instanceof Declined ? blocked(`Codex can’t start with your settings. It says: “${error.message.split('\n')[0]!.slice(0, 300)}”`) : error;
+      const end = error instanceof Declined ? blocked(`Codex couldn’t start the chat. It says: “${error.message.split('\n')[0]!.slice(0, 300)}”`) : error;
       const why = end instanceof Ended ? end.why : 'failed';
       if (why === 'blocked') events.did((end as Ended).message);
       if (why === 'not_signed_in') events.state(why);

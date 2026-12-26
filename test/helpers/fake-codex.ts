@@ -4,7 +4,7 @@ import { dirname } from 'node:path';
 import { createInterface } from 'node:readline';
 
 export interface Fake {
-  version?: string; signedOut?: boolean; config?: Record<string, unknown>; sources?: string[]; /** Changes what the servers report. */ servers?: Record<string, string | null>;
+  version?: string; signedOut?: boolean; config?: Record<string, unknown>; /** Laid over where each setting came from. */ origins?: Record<string, unknown>; sources?: string[]; /** Changes what the servers report. */ servers?: Record<string, string | null>;
   agent?: string; managed?: Record<string, unknown>; offline?: boolean; /** Laid over the answer to thread/start. */ thread?: Record<string, unknown>;
   /** Doesn't stop when asked. */ stubborn?: boolean; /** Never answers this request. */ silent?: string;
 }
@@ -57,7 +57,19 @@ const answers: Record<string, (params: any) => unknown> = {
   initialize: () => ({ userAgent: fake.agent ?? 'zephorget/0.162.1 (Mac OS)', codexHome: dirname(log) }),
   'configRequirements/read': () => ({ requirements: fake.managed ?? null }),
   'account/read': () => ({ account: fake.signedOut ? null : { type: 'apiKey' }, requiresOpenaiAuth: true }),
-  'config/read': () => ({ config: { chatgpt_base_url: 'https://chatgpt.com/backend-api/', features: { fast_mode: true, shell_tool: false, code_mode: { direct_only_tool_namespaces: [] } }, ...fake.config } }),
+  'config/read': () => {
+    const config: Record<string, any> = { chatgpt_base_url: 'https://chatgpt.com/backend-api/', features: { fast_mode: true, shell_tool: false } };
+    const origins: Record<string, unknown> = {};
+    for (const [i, lock] of args.entries()) {
+      if (args[i - 1] !== '-c') continue;
+      const [key, value] = [lock.slice(0, lock.indexOf('=')), lock.slice(lock.indexOf('=') + 1)];
+      const path = key.split('.'), last = path.pop()!;
+      origins[key] = { name: { type: 'sessionFlags' } };
+      if (path[0] !== 'tools') path.reduce((at, part) => (at[part] ??= {}), config)[last] = JSON.parse(value); // The real one leaves these out too.
+    }
+    const { features, ...others } = fake.config ?? {};
+    return { config: { ...config, ...others, features: { ...config.features, ...features as object } }, origins: { ...origins, ...fake.origins } };
+  },
   'thread/start': ({ config }) => { servers = Object.keys(config).map((k) => k.replace(/^mcp_servers\.|\.enabled$/g, '')); return { thread: { id: threadId }, instructionSources: fake.sources ?? [], modelProvider: 'openai', approvalPolicy: 'never', sandbox: { type: 'readOnly' }, ...fake.thread }; },
   // One on each page.
   'mcpServerStatus/list': ({ cursor }) => {

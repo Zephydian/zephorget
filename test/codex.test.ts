@@ -100,7 +100,7 @@ command = ${JSON.stringify(`echo hook >> '${log}'`)}
     const { thread, instructionSources } = await codex.request<{ thread: { id: string }; instructionSources: string[] }>('thread/start', { model, cwd });
     return { thread, instructionSources, servers: await serverStatus(codex, thread.id) };
   };
-  const { thread, instructionSources, servers } = locked ? await openThread(codex, { cwd, mcp, instructions: 'OUR-INSTRUCTIONS' }, serverNames(await readConfig(codex, cwd)), model) : await open();
+  const { thread, instructionSources, servers } = locked ? await openThread(codex, { cwd, mcp, instructions: 'OUR-INSTRUCTIONS' }, serverNames((await readConfig(codex, cwd)).config), model) : await open();
   return { dir, fake, codex, thread, instructionSources, servers, reports, log: () => readFileSync(log, 'utf8') };
 }
 
@@ -265,7 +265,7 @@ test('stopping Codex while it starts or waits for an answer leaves nothing runni
 });
 
 test('real Codex: signed out, a refused sign-in, own instructions and a used-up plan are explained', { skip, timeout: 60_000 }, async (t) => {
-  const out = await realChat(t, () => [say('No')], { signedIn: false });
+  const out = await realChat(t, () => [say('No')], { signedIn: false, ownUrl: true }); // Exactly as the person would run it, with no fake address.
   out.chat.send('Hi');
   await settled(out.chat);
   assert.equal(out.chat.state, 'not_signed_in');
@@ -401,7 +401,11 @@ test('Codex that can\'t be trusted to stay limited is refused before anything is
     [{ config: { model_provider: 'x' } }, /other than OpenAI.*“model_provider”/],
     [{ config: { openai_base_url: 'http://127.0.0.1:9' } }, /other than OpenAI.*“openai_base_url”/],
     [{ config: { chatgpt_base_url: 'http://127.0.0.1:9' } }, /other than OpenAI.*“chatgpt_base_url”/],
-    [{ config: { features: { brand_new: true, newer: { enabled: true }, newest: {}, code_mode: { enabled: true }, off: { enabled: false } } } }, /“features\.brand_new” and “features\.newer” and “features\.newest” and “features\.code_mode”, which/],
+    [{ config: { features: { brand_new: true, newer: { enabled: true }, newest: {}, code_mode: { enabled: true, direct_only_tool_namespaces: [`mcp__${SERVER}`] }, off: { enabled: false } } } }, /“features\.code_mode” and “features\.brand_new” and “features\.newer” and “features\.newest”, which/],
+    [{ config: { web_search: 'live', agents: { enabled: true }, notify: ['x'] } }, /overrules Zephorget on “web_search” and “agents\.enabled” and “notify” in/],
+    [{ config: { otel: { exporter: { 'otlp-http': {} }, trace_exporter: 'none', metrics_exporter: 'none', log_user_prompt: false } } }, /overrules Zephorget on “otel\.exporter” in/],
+    [{ origins: { 'tools.update_plan.enabled': { name: { type: 'legacyManagedConfigTomlFromMdm' } } } }, /overrules Zephorget on “tools\.update_plan\.enabled” in/],
+    [{ origins: { developer_instructions: { name: { type: 'legacyManagedConfigTomlFromFile' } } } }, /overrules Zephorget on “developer_instructions” in/],
     [{ config: { mcp_servers: { [SERVER]: {} } } }, /already have a server called/],
     [{ config: { mcp_servers: { 'a.b': {} } } }, /can’t turn off “a\.b”/],
     [{ config: { mcp_servers: { theirs: {} } }, servers: { theirs: 'connected' } }, /couldn’t be limited/],
