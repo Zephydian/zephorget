@@ -1,0 +1,33 @@
+id: neighborwho
+name: NeighborWho
+tier: agent
+search_url: https://www.neighborwho.com/svc/optout/search/optouts
+search_tips: Use the search on this opt-out page. The main site asks for payment.
+optout_url: https://www.neighborwho.com/svc/optout/search/optouts
+allowed_domains:
+- neighborwho.com
+email_domains:
+- neighborwho.com
+states: unknown
+processing_days: 2
+last_tested: null
+link_checked: '2026-12-26'
+steps:
+- id: request
+  kind: form
+  instructions: Search with the name and state, pick only the record that is the user, enter the email and send the
+    request. The page should say an email was sent.
+  required_fields:
+  - first_name
+  - last_name
+  - state
+  - email
+  optional_fields: []
+  attestation: The record is about you.
+- id: open_email
+  kind: email_link
+  single_use_link: true
+  instructions: Find the newest email from neighborwho.com and open its link once. It is accepted when the page says the
+    opt-out was confirmed.
+notes: Run by the same group as BeenVerified, but it has its own opt-out. Mostly takes 24 hours. This covers its people
+  search. Its property search has a separate link on the same page.

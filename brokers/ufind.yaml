@@ -1,0 +1,18 @@
+id: ufind
+name: uFind.name
+tier: manual
+search_url: https://ufind.name/
+optout_url: https://ufind.name/opt-out
+allowed_domains:
+- ufind.name
+states: unknown
+last_tested: null
+link_checked: '2026-12-26'
+steps:
+- id: step_1
+  kind: form
+  instructions: Find the page that shows your details, and copy its link.
+- id: step_2
+  kind: form
+  instructions: Paste the link on the opt-out page, pass the human check and send it.
+notes: One page can mix several people with the same name, so removing it can affect them too. That’s why this one is by hand.

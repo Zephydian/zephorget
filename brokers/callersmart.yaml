@@ -1,0 +1,21 @@
+id: callersmart
+name: CallerSmart
+tier: manual
+search_url: https://www.callersmart.com/
+optout_url: https://www.callersmart.com/opt-out
+allowed_domains:
+- callersmart.com
+states: unknown
+last_tested: null
+link_checked: '2026-12-26'
+steps:
+- id: step_1
+  kind: form
+  instructions: Make a free account with your email.
+- id: step_2
+  kind: form
+  instructions: Go to Manage Your Listing, enter your phone number, and enter the 6-digit code it texts or calls you with.
+- id: step_3
+  kind: form
+  instructions: Turn off the listing for your number.
+notes: Needs your phone for the code. It emails you when the listing is off. Your number still shows a general area.

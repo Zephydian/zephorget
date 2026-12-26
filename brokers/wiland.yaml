@@ -1,0 +1,23 @@
+id: wiland
+name: Wiland
+tier: manual
+lookup: none
+search_url: https://wiland.com/
+optout_url: https://wiland.com/privacy-choices/
+allowed_domains:
+- wiland.com
+states: all
+last_tested: null
+link_checked: '2026-12-26'
+steps:
+- id: step_1
+  kind: form
+  instructions: Choose the request to delete your personal information, and open its form.
+- id: step_2
+  kind: form
+  instructions: Fill in your name, email and address, tick that you are the person, pass the human check and send it.
+- id: step_3
+  kind: form
+  instructions: Open the email it sends to confirm the request.
+notes: Marketing data company. It only takes requests from the person or their family, so this one is by hand. Deleting
+  is better than only opting out.

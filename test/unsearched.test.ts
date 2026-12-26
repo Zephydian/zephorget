@@ -51,5 +51,8 @@ test('"Don’t ask" sticks: the offer does not come back', async (t) => {
 
 test('the shipped sites with no public search', () => {
   const shipped = loadRecipes(fileURLToPath(new URL('../brokers', import.meta.url)));
-  assert.deepEqual([...shipped.values()].filter((r) => r.tier === 'agent' && r.lookup === 'none').map((r) => r.id).sort(), ['pipl', 'privaterecords', 'syncme']);
+  assert.deepEqual([...shipped.values()].filter((r) => r.tier === 'agent' && r.lookup === 'none').map((r) => r.id).sort(), [
+    'claritas', 'fullcontact', 'liveramp', 'pipl', 'porchgroupmedia', 'privaterecords', 'propertyiq', 'publicdatacheck', 'publicinfoservices',
+    'quickpublicrecords', 'searchpublicrecords', 'spyfly', 'syncme',
+  ]);
 });

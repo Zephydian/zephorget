@@ -1,0 +1,35 @@
+id: claritas
+name: Claritas
+tier: agent
+lookup: none
+search_url: https://claritas.com/
+optout_url: https://privacyportal.onetrust.com/webform/68582716-6ce4-4f6e-bf08-78371b5f3292/6c7dc52d-0e2b-481f-9256-0755179e3783
+allowed_domains:
+- claritas.com
+- privacyportal.onetrust.com
+email_domains:
+- claritas.com
+- onetrust.com
+states: all
+processing_days: 45
+last_tested: null
+link_checked: '2026-12-26'
+steps:
+- id: request
+  kind: form
+  instructions: Choose "Request to be Deleted from Database". If it asks, say whether the user lives in California. Fill
+    in the name, address, email and phone, and pick Text as the contact preference. The user does the human check. Then
+    submit. It is accepted when the page confirms the request. If it asks for an ID, stop.
+  required_fields:
+  - first_name
+  - last_name
+  - street
+  - city
+  - state
+  - zip
+  - email
+  - phone
+  optional_fields: []
+  attestation: You are asking Claritas to delete your own details.
+notes: Marketing data company. Says it honors requests from any U.S. resident. The form runs on OneTrust, a service many
+  companies use for privacy requests. It may email you to check the request.

@@ -1,0 +1,18 @@
+id: staterecords
+name: StateRecords.org
+tier: manual
+search_url: https://staterecords.org/
+optout_url: https://staterecords.org/do-not-sell-share-my-personal-information
+allowed_domains:
+- staterecords.org
+states: unknown
+last_tested: null
+link_checked: '2026-12-26'
+steps:
+- id: step_1
+  kind: form
+  instructions: Enter your name and state in the form under "Request to Opt-Out", and pick the record that is you.
+- id: step_2
+  kind: form
+  instructions: Ask for a confirmation email and send it. Send one request for each record.
+notes: A private company, not a government site. Run by the company behind InfoTracer, but it has its own opt-out.

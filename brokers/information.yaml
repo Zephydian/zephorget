@@ -1,0 +1,38 @@
+id: information
+name: Information.com
+tier: agent
+search_url: https://information.com/
+optout_url: https://information.com/opt-out/
+allowed_domains:
+- information.com
+email_domains:
+- information.com
+states: unknown
+processing_days: 7
+last_tested: null
+link_checked: '2026-12-26'
+steps:
+- id: request
+  kind: form
+  instructions: Enter the email, tick the box agreeing to the terms, and continue. The page should say an email was sent.
+  required_fields:
+  - email
+  optional_fields: []
+  attestation: You agree to Information.com’s Terms of Service and Privacy Policy, and to emails about this request.
+- id: open_email
+  kind: email_link
+  single_use_link: true
+  instructions: Find the newest email from information.com and open its link once, only when ready to finish the next step.
+- id: suppress
+  kind: form
+  instructions: Search with the name and state, pick only the record that is the user, and choose to suppress it. It is
+    accepted when the page says the record is suppressed.
+  required_fields:
+  - first_name
+  - last_name
+  - state
+  optional_fields:
+  - city
+  - birth_year
+  attestation: You are the person in the record.
+notes: Says a request takes 5 to 7 days to take effect.

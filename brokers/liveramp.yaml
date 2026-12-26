@@ -1,0 +1,31 @@
+id: liveramp
+name: LiveRamp
+tier: agent
+lookup: none
+search_url: https://liveramp.com/
+optout_url: https://submit-irm.trustarc.com/services/validation/ac603fe1-fc25-44b9-8b84-9d87e2d426df
+allowed_domains:
+- liveramp.com
+- submit-irm.trustarc.com
+email_domains:
+- liveramp.com
+- trustarc.com
+states: all
+processing_days: 15
+last_tested: null
+link_checked: '2026-12-26'
+steps:
+- id: request
+  kind: form
+  instructions: Say the request is for yourself as a consumer, choose the user’s state, fill in the email and name, and
+    choose the opt-out request, not deletion or access. The user does the human check. Then submit. It is accepted when
+    the page confirms the request.
+  required_fields:
+  - email
+  - first_name
+  - last_name
+  - state
+  optional_fields: []
+  attestation: You are asking LiveRamp to stop using your own details.
+notes: "Advertising data company. The opt-out is open to everyone in the US. It stops most use of your details but
+  doesn’t delete them: LiveRamp only deletes for people in states with privacy laws. The form runs on TrustArc."

@@ -1,0 +1,21 @@
+id: freepeopledirectory
+name: FreePeopleDirectory
+tier: agent
+search_url: https://freepeopledirectory.com/
+optout_url: https://freepeopledirectory.com/optout
+allowed_domains:
+- freepeopledirectory.com
+states: unknown
+last_tested: null
+link_checked: '2026-12-26'
+steps:
+- id: request
+  kind: form
+  instructions: Paste the link to the listing into the box and submit it. It is accepted when the page says the listing
+    was removed or the request was received.
+  required_fields:
+  - listing_url
+  optional_fields: []
+  attestation: The listing is about you.
+notes: 'The page has ads that look like buttons: use only the box under "To remove a listing". Says removal happens
+  right away. It doesn’t say which states it covers.'

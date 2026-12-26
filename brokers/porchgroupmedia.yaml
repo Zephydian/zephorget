@@ -1,0 +1,30 @@
+id: porchgroupmedia
+name: Porch Group Media
+tier: agent
+lookup: none
+search_url: https://porchgroupmedia.com/
+optout_url: https://optout.porchgroupmedia.com/
+allowed_domains:
+- porchgroupmedia.com
+states: all
+processing_days: 14
+last_tested: null
+link_checked: '2026-12-26'
+steps:
+- id: request
+  kind: form
+  instructions: Choose Myself. Fill in the name, address, email and phone, put today’s date as MM/DD/YYYY, and submit. It
+    is accepted when the page confirms the request.
+  required_fields:
+  - first_name
+  - last_name
+  - street
+  - city
+  - state
+  - zip
+  - email
+  - phone
+  optional_fields: []
+  attestation: The details belong to you.
+notes: Marketing data company. Says any person can ask, and that it removes your data within 10 business days. Companies
+  that already bought it may keep it.

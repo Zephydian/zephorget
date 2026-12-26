@@ -1,0 +1,26 @@
+id: voterdirectory
+name: VoterDirectory
+tier: agent
+search_url: https://voterdirectory.com/search
+optout_url: https://voterdirectory.com/opt-out/
+allowed_domains:
+- voterdirectory.com
+states: unknown
+processing_days: 3
+last_tested: null
+link_checked: '2026-12-26'
+steps:
+- id: request
+  kind: form
+  instructions: Fill in the opt-out form with the name, email, state and the link to the listing, and submit it. Leave the
+    details box empty. Keep the request number the page shows. It is accepted when that number appears.
+  required_fields:
+  - first_name
+  - last_name
+  - email
+  - listing_url
+  optional_fields:
+  - state
+  attestation: The record is about you.
+notes: Shows public voter records from the states that release them. Reviews each request, and says it takes 48 to 72
+  hours. Hiding the record here doesn’t change your voter registration.

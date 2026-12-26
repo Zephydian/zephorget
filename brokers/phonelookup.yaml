@@ -1,0 +1,21 @@
+id: phonelookup
+name: PhoneLookup.com
+tier: manual
+search_url: https://www.phonelookup.com/
+optout_url: https://www.phonelookup.com/opt
+allowed_domains:
+- phonelookup.com
+states: unknown
+last_tested: null
+link_checked: '2026-12-26'
+steps:
+- id: step_1
+  kind: form
+  instructions: Make a free account and confirm your email.
+- id: step_2
+  kind: form
+  instructions: Get a PIN on your phone by call or text, and enter it.
+- id: step_3
+  kind: form
+  instructions: Choose Make Unpublished for your number.
+notes: Needs your phone for the PIN. If you can’t get the PIN, the opt-out page also links to a contact form.

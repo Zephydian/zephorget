@@ -1,0 +1,34 @@
+id: quickpublicrecords
+name: QuickPublicRecords
+tier: agent
+lookup: none
+search_url: https://www.quickpublicrecords.com/
+optout_url: https://www.quickpublicrecords.com/help-center/privacy-requests
+allowed_domains:
+- quickpublicrecords.com
+email_domains:
+- quickpublicrecords.com
+states: all
+processing_days: 2
+last_tested: null
+link_checked: '2026-12-26'
+steps:
+- id: request
+  kind: form
+  instructions: Choose "Suppress My Public Records Profile", not the account options. Type the details instead of pasting
+    them, because the boxes block pasting. Work out the age from the birth year and, if one of two ages is possible, ask
+    the user. The user does any human check. Then pick only the record that is the user, enter the email if asked, and
+    finish the verification. If it asks for an ID, stop.
+  required_fields:
+  - first_name
+  - last_name
+  - city
+  - state
+  - zip
+  - birth_year
+  - email
+  optional_fields: []
+  attestation: You are the person in the record.
+notes: Says it accepts requests from people in every state. It has no free search,
+  so Zephorget can’t look you up first. It emails when the record is suppressed, mostly within 24 hours. New data can bring a record
+  back. Sites that look the same belong to other companies and need their own request.

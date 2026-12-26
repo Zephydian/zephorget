@@ -1,0 +1,26 @@
+id: fullcontact
+name: FullContact
+tier: agent
+lookup: none
+search_url: https://www.fullcontact.com/
+optout_url: https://app.fullcontact.com/your-privacy-choices
+allowed_domains:
+- fullcontact.com
+email_domains:
+- fullcontact.com
+states: all
+processing_days: 45
+last_tested: null
+link_checked: '2026-12-26'
+steps:
+- id: request
+  kind: form
+  instructions: Choose Delete My Data, then United States, then Use My Email. Enter the email and continue. If it sends a
+    code, ask the user for it. The page should say the request was received or that an email was sent. If it asks for an
+    ID, stop.
+  required_fields:
+  - email
+  optional_fields: []
+  attestation: The email address is yours.
+notes: Sells identity data to other companies. Says it handles requests from everyone, wherever they live. It looks you
+  up by email.
