@@ -30,7 +30,7 @@ export function offered(request: ModelRequest): string[] {
   return names.sort();
 }
 
-export async function fakeModel(script: (request: ModelRequest, turn: number) => Reply) {
+export async function fakeModel(script: (request: ModelRequest, turn: number) => Reply | Promise<Reply>) {
   const requests: ModelRequest[] = [];
   const server = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
@@ -39,7 +39,7 @@ export async function fakeModel(script: (request: ModelRequest, turn: number) =>
     const raw = Buffer.concat(chunks);
     const request = JSON.parse((req.headers['content-encoding'] === 'zstd' ? zstdDecompressSync(raw) : raw).toString()) as ModelRequest;
     requests.push(request);
-    const reply = script(request, requests.length);
+    const reply = await script(request, requests.length);
     if (!Array.isArray(reply)) { res.writeHead(reply.status, { 'content-type': 'application/json' }).end(JSON.stringify(reply.body)); return; }
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     const event = (e: { type: string } & Record<string, unknown>) => res.write(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`);

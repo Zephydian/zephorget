@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { appServer, LOCKED_ARGS, LOCKED_THREAD, lockedServers, SERVER } from './helpers/codex.ts';
+import { appServer, codexCli, inheritedSettings, LOCKED_ARGS, openThread, SERVER, serverStatus, TESTED } from '../src/chat/codex.ts';
+import { Chat } from '../src/chat/session.ts';
+import type { Fake } from './helpers/fake-codex.ts';
 import { call, fakeModel, freeform, offered, say, type Reply } from './helpers/fake-model.ts';
-import { world } from './helpers/fixtures.ts';
+import { tempDir, world } from './helpers/fixtures.ts';
 
 /** Uses the real installed Codex with a throwaway home, a made-up sign-in and a fake model. No account, no internet, nothing of the person's. */
 const skip = spawnSync('codex', ['--version']).status === 0 ? false : 'Codex is not installed';
@@ -64,12 +67,12 @@ command = ${JSON.stringify(`echo hook >> '${log}'`)}
   t.after(() => codex.stop());
   await codex.start();
   await codex.request('account/login/start', { type: 'chatgptAuthTokens', accessToken: SIGN_IN, chatgptAccountId: 'made-up', chatgptPlanType: 'pro' });
-  const { config } = await codex.request<{ config: { mcp_servers?: Record<string, unknown> } }>('config/read', { cwd });
-  const { thread, instructionSources } = await codex.request<{ thread: { id: string }; instructionSources: string[] }>('thread/start', {
-    model, cwd, ...(locked && { ...LOCKED_THREAD, developerInstructions: 'OUR-INSTRUCTIONS', config: lockedServers(Object.keys(config.mcp_servers ?? {}), mcp) }),
-  });
-  const servers = await codex.request<{ data: { name: string; runtimeStatus: string }[] }>('mcpServerStatus/list', { threadId: thread.id });
-  return { dir, fake, codex, thread, instructionSources, servers: Object.fromEntries(servers.data.map((s) => [s.name, s.runtimeStatus])), log: () => readFileSync(log, 'utf8') };
+  const open = async () => {
+    const { thread, instructionSources } = await codex.request<{ thread: { id: string }; instructionSources: string[] }>('thread/start', { model, cwd });
+    return { thread, instructionSources, servers: await serverStatus(codex, thread.id) };
+  };
+  const { thread, instructionSources, servers } = locked ? await openThread(codex, { cwd, mcp, instructions: 'OUR-INSTRUCTIONS' }, (await inheritedSettings(codex, cwd)).servers, model) : await open();
+  return { dir, fake, codex, thread, instructionSources, servers, log: () => readFileSync(log, 'utf8') };
 }
 
 /** The model tries everything, including tools it was never offered. */
@@ -146,4 +149,206 @@ test('Codex says plainly when the plan has run out', { skip, timeout: 60_000 }, 
   const turn = await s.codex.turn(s.thread.id, 'hello');
   assert.equal(turn.status, 'failed');
   assert.equal(turn.error?.codexErrorInfo, 'usageLimitExceeded');
+});
+
+const until = async (what: () => boolean, ms = 15_000) => { for (const start = Date.now(); !what();) { assert.ok(Date.now() - start < ms, 'took too long'); await sleep(20); } };
+const settled = (chat: Chat) => until(() => !['starting', 'working'].includes(chat.state));
+const texts = (chat: Chat) => chat.messages.map((m) => `${m.from}: ${m.text}`);
+/** Every process with this test's folder in its command, so the person's own Codex isn't counted. */
+const left = (dir: string) => execFileSync('ps', ['-axww', '-o', 'pid=,command='], { encoding: 'utf8' }).split('\n').filter((l) => l.includes(dir));
+
+/** The real driver and the real Codex, in a throwaway home with a made-up key and a fake model. */
+async function realChat(t: TestContext, script: (turn: number) => Reply | Promise<Reply>, { signedIn = true, config = '' } = {}) {
+  const { dir } = await world(t);
+  const home = join(dir, 'codex');
+  mkdirSync(home);
+  const fake = await fakeModel((_, turn) => script(turn));
+  t.after(() => fake.close());
+  writeFileSync(join(home, 'config.toml'), `openai_base_url = "${fake.url}"\nchatgpt_base_url = "${fake.url}"\ncli_auth_credentials_store = "file"\n${config}`);
+  if (signedIn) writeFileSync(join(home, 'auth.json'), JSON.stringify({ OPENAI_API_KEY: 'made-up' }));
+  const mcp = { command: process.execPath, args: ['--disable-warning=ExperimentalWarning', fileURLToPath(new URL('helpers/server.ts', import.meta.url)), dir] };
+  const chat = new Chat({ dir, mcp, driver: codexCli({ model: 'gpt-6.1-sol', commandArgs: ['-c', `log_dir="${join(dir, 'logs')}"`], env: { CODEX_HOME: home, OPENAI_API_KEY: '', CODEX_API_KEY: '' } }) });
+  t.after(async () => { chat.stop(); await until(() => !left(dir).length); });
+  return { dir, home, fake, chat };
+}
+
+test('a chat with Codex uses Zephorget and remembers the conversation', { skip, timeout: 60_000 }, async (t) => {
+  const { dir, fake, chat } = await realChat(t, (turn) => (turn === 1 ? [say('Let me look.'), call('get_pending_actions', {}, `mcp__${SERVER}`), call('get_step_details', { listing_id: 'none', step_id: 'none' }, `mcp__${SERVER}`)] : [say(`Answer ${turn}`)]));
+  chat.send('First question');
+  chat.send('Second question');
+  assert.equal(chat.state, 'starting');
+  await settled(chat);
+  assert.deepEqual([chat.state, ...texts(chat)], ['idle', 'you: First question', 'you: Second question', 'agent: Let me look.', 'did: Checked what needs doing', 'agent: Answer 2', 'agent: Answer 3']);
+  assert.match(JSON.stringify(fake.requests[1]), /fakebroker/, 'the tool really ran');
+  assert.match(JSON.stringify(fake.requests[2]), /First question.*Answer 2.*Second question/);
+  assert.match(JSON.stringify(fake.requests[0]), /You are the chat inside the Zephorget dashboard/);
+  const names = offered(fake.requests[0]!);
+  assert.deepEqual(names.filter((n) => !HARMLESS.includes(n)), TOOLS);
+  assert.ok(left(dir).some((l) => l.includes('app-server')) && left(dir).some((l) => l.includes('server.ts')), 'the check for leftovers sees both Codex and its server');
+  chat.stop();
+  await until(() => !left(dir).length, 5000);
+});
+
+test('stopping Codex while it starts or waits for an answer leaves nothing running', { skip, timeout: 60_000 }, async (t) => {
+  const { dir, fake, chat } = await realChat(t, () => new Promise<Reply>(() => {}));
+  for (const ms of [0, 40, 80, 120, 160, 200, 250]) {
+    chat.send('Hi');
+    await sleep(ms);
+    chat.stop();
+  }
+  chat.send('Hi');
+  const before = fake.requests.length;
+  await until(() => fake.requests.length > before);
+  assert.equal(chat.state, 'working');
+  chat.stop();
+  await until(() => !left(dir).length, 5000);
+  assert.equal(chat.state, 'off');
+});
+
+test('real Codex: signed out, a refused sign-in, own instructions and a used-up plan are explained', { skip, timeout: 60_000 }, async (t) => {
+  const out = await realChat(t, () => [say('No')], { signedIn: false });
+  out.chat.send('Hi');
+  await settled(out.chat);
+  assert.equal(out.chat.state, 'not_signed_in');
+
+  const agents = await realChat(t, () => [say('No')]);
+  writeFileSync(join(agents.home, 'AGENTS.md'), 'PERSONAL-AGENTS-FILE');
+  agents.chat.send('Hi');
+  await settled(agents.chat);
+  assert.equal(agents.chat.state, 'blocked');
+  assert.match(agents.chat.messages.at(-1)!.text, /own instructions.*AGENTS\.md/);
+
+  for (const key of ['model_instructions_file', 'experimental_compact_prompt_file', 'compact_prompt']) {
+    const own = await realChat(t, () => [say('No')], { config: `${key} = ${JSON.stringify(key === 'compact_prompt' ? 'MINE' : fileURLToPath(import.meta.url))}\n` });
+    own.chat.send('Hi');
+    await settled(own.chat);
+    assert.equal(own.chat.state, 'blocked', key);
+    assert.ok(own.chat.messages.at(-1)!.text.includes(key));
+    assert.equal(own.fake.requests.length, 0);
+  }
+
+  const limit = await realChat(t, () => ({ status: 429, body: { error: { type: 'usage_limit_reached', message: 'Limit', plan_type: 'pro', resets_at: 4102444800 } } }));
+  limit.chat.send('Hi');
+  await settled(limit.chat);
+  assert.deepEqual([limit.chat.state, limit.chat.messages.at(-1)!.text], ['idle', 'You’ve reached your Codex usage limit. Wait until it resets, then send your message again.']);
+  const expired = await realChat(t, () => ({ status: 401, body: { error: { message: 'No' } } }));
+  expired.chat.send('Hi');
+  await settled(expired.chat);
+  assert.equal(expired.chat.state, 'not_signed_in');
+  for (const { fake } of [out, agents]) assert.equal(fake.requests.length, 0, 'nothing was sent');
+  for (const { dir } of [out, agents]) assert.deepEqual(left(dir), [], 'stopped before saying so');
+});
+
+/** The same driver with a small stand-in for Codex, so these also run where Codex isn't installed. */
+function fakeChat(t: TestContext, fake: Fake = {}) {
+  const dir = tempDir(t);
+  const log = join(dir, 'codex.log');
+  const chat = new Chat({ dir, driver: codexCli({ command: process.execPath, commandArgs: [fileURLToPath(new URL('helpers/fake-codex.ts', import.meta.url)), log, JSON.stringify(fake)] }) });
+  t.after(async () => { chat.stop(); await until(() => !left(dir).length); });
+  const heard = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
+  return { dir, chat, heard, methods: () => heard().map((m) => m.method).filter(Boolean) as string[] };
+}
+
+test('messages wait for Codex to be ready and are answered one at a time, in order', async (t) => {
+  const { chat, heard, methods } = fakeChat(t, { config: { mcp_servers: { theirs: {}, another: {} } } });
+  const seen: string[] = [];
+  for (const text of ['one', 'two', 'three']) chat.send(text);
+  await until(() => { if (seen.at(-1) !== chat.state) seen.push(chat.state); return chat.state === 'idle'; });
+  assert.deepEqual(seen, ['starting', 'working', 'idle'], 'not idle between messages');
+  assert.deepEqual(texts(chat).slice(3), ['agent: You said: one', 'agent: You said: two', 'agent: You said: three']);
+  chat.send('four');
+  assert.equal(chat.state, 'working');
+  await settled(chat);
+  assert.equal(texts(chat).at(-1), 'agent: You said: four');
+  assert.ok(!heard().includes('two turns at once'));
+  assert.deepEqual(methods().filter((m) => m !== 'mcpServerStatus/list'), ['initialize', 'initialized', 'account/read', 'config/read', 'thread/start', ...Array(4).fill('turn/start')]);
+  const [version, server] = heard().filter((m) => m.command);
+  assert.equal(version.command, '--version');
+  assert.deepEqual([server.command, server.args], ['app-server', LOCKED_ARGS]);
+  const { params } = heard().find((m) => m.method === 'thread/start');
+  assert.deepEqual([params.environments, params.approvalPolicy, params.sandbox, params.ephemeral], [[], 'never', 'read-only', true]);
+  assert.deepEqual([params.config['mcp_servers.theirs.enabled'], params.config['mcp_servers.another.enabled']], [false, false]);
+  assert.deepEqual(params.config[`mcp_servers.${SERVER}`].args.slice(1), ['mcp']);
+});
+
+test('only finished work with Zephorget is shown, never details, and every question from Codex is declined', async (t) => {
+  const { chat, heard } = fakeChat(t);
+  chat.send('tools');
+  chat.send('ask');
+  await settled(chat);
+  assert.deepEqual(texts(chat).slice(2), ['did: Checked what needs doing', 'agent: You said: tools', 'agent: You said: ask']);
+  assert.deepEqual(heard().filter((m) => m.error).map((m) => [m.id, m.error.message]), [['q1', 'Not allowed'], [7, 'Not allowed']]);
+});
+
+test('Codex that is missing, signed out, or stops by itself is explained', async (t) => {
+  const missing = new Chat({ dir: tempDir(t), driver: codexCli({ command: 'no-such-codex' }) });
+  missing.send('Hi');
+  await settled(missing);
+  assert.equal(missing.state, 'no_agent');
+
+  const out = fakeChat(t, { signedOut: true });
+  out.chat.send('Hi');
+  await settled(out.chat);
+  assert.equal(out.chat.state, 'not_signed_in');
+  assert.ok(!out.methods().includes('thread/start'));
+  assert.deepEqual(left(out.dir), []);
+
+  const { chat, dir } = fakeChat(t);
+  for (const [text, state] of [['expired', 'not_signed_in'], ['crash', 'failed'], ['Hello again', 'idle']] as const) {
+    chat.send(text);
+    await settled(chat);
+    assert.equal(chat.state, state);
+    if (state !== 'idle') assert.deepEqual(left(dir), [], 'stopped before saying so');
+  }
+});
+
+test('Codex that can\'t be trusted to stay limited is refused before anything is sent, with the reason', async (t) => {
+  const cases: [Fake, RegExp][] = [
+    [{ version: '0.163.0' }, /tested with your version of Codex \(0\.163\.0\).*Install Codex 0\.162\.1/],
+    [{ version: '0.162.1-alpha.1' }, /tested with your version/],
+    [{ version: '' }, /tested with your version of Codex, so/],
+    [{ sources: ['/somewhere/AGENTS.md'] }, /own instructions.*\/somewhere\/AGENTS\.md/],
+    [{ config: { model_instructions_file: '/x.md' } }, /own instructions.*model_instructions_file/],
+    [{ config: { mcp_servers: { [SERVER]: {} } } }, /already have a server called/],
+    [{ config: { mcp_servers: { theirs: {} } }, servers: { theirs: 'connected' } }, /couldn’t be limited/],
+    [{ servers: { surprise: null } }, /couldn’t be limited/],
+    [{ servers: { [SERVER]: 'failed' } }, /couldn’t be limited/],
+  ];
+  await Promise.all(cases.map(async ([fake, reason]) => {
+    const { chat, dir, heard, methods } = fakeChat(t, fake);
+    chat.send('Hi');
+    await settled(chat);
+    assert.equal(chat.state, 'blocked');
+    assert.match(chat.messages.at(-1)!.text, reason);
+    assert.ok(!methods().includes('turn/start'));
+    if (fake.version !== undefined) assert.ok(!heard().some((m) => m.command === 'app-server'), 'never started');
+    assert.deepEqual(left(dir), [], 'stopped before saying so');
+  }));
+  assert.deepEqual(TESTED, ['0.162.1'], 'run every test here with the real Codex before adding a version');
+});
+
+test('a used-up plan or a failed answer is explained, and the conversation goes on', async (t) => {
+  const { chat, methods } = fakeChat(t);
+  for (const text of ['limit', 'dropped']) chat.send(text);
+  await settled(chat);
+  assert.deepEqual([chat.state, ...texts(chat).slice(2)], ['idle', 'did: You’ve reached your Codex usage limit. Wait until it resets, then send your message again.']);
+  chat.send('overloaded');
+  chat.send('hello');
+  await settled(chat);
+  assert.deepEqual(texts(chat).slice(-2), ['did: Codex couldn’t finish its answer. Send your message again.', 'agent: You said: hello']);
+  assert.equal(methods().filter((m) => m === 'thread/start').length, 1);
+});
+
+test('stop works at any moment, even when Codex doesn\'t listen', async (t) => {
+  for (const fake of [{ silent: 'initialize' }, { silent: 'thread/start' }, { stubborn: true }] as Fake[]) {
+    const { chat, dir, methods, heard } = fakeChat(t, fake);
+    chat.send('hang');
+    await until(() => methods().includes(fake.silent ?? 'turn/start'));
+    assert.ok(left(dir).length > 0);
+    const shown = chat.messages.length;
+    chat.stop();
+    await until(() => !left(dir).length, 5000);
+    if (fake.stubborn) assert.ok(heard().includes('asked to stop'));
+    assert.deepEqual([chat.state, chat.messages.length], ['off', shown]);
+  }
 });
