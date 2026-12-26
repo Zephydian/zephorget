@@ -300,7 +300,7 @@ test('real Codex: signed out, a refused sign-in, own instructions and a used-up 
     [`openai_base_url = "${url}"\nchatgpt_base_url = "${url}"`, '“openai_base_url” and “chatgpt_base_url”', true],
     ['[features]\nartifact = true\nnot_known_yet = true', '“features.artifact” and “features.not_known_yet”'],
     ['[mcp_servers."a.b"]\ncommand = "/usr/bin/true"', '“a.b”'],
-    ['profile = "mine"', 'legacy `profile = "mine"` config is no longer supported'],
+    ['profile = "mine"', 'legacy `profile = …` config is no longer supported'],
     ['model_catalog_json = "/nowhere.json"', 'No such file'],
   ];
   for (const [config, reason, ownUrl] of settings) {
