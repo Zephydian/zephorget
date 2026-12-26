@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { api, type Settings } from './api.ts';
-import { Oops, useAction } from './parts.tsx';
+import { Oops, useAction, useAgent } from './parts.tsx';
 import { Pick, Row, Saved, Section, Switch } from './rows.tsx';
 import type { ScreenProps } from './screens.tsx';
 
@@ -8,8 +8,9 @@ function Inbox({ saved, refresh }: { saved: string; refresh: () => void }) {
   const [text, setText] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const { busy, error, run } = useAction(refresh);
+  const agent = useAgent().name;
   const save = () => void run(() => api('settings', { inbox_url: text ?? '' })).then((ok) => { if (ok) { setText(null); setDone(true); } });
-  if (text === null) return <Row title="Your inbox" saved={done} hint={<>{saved ? <><b>{saved.replace(/^https:\/\//, '')}</b><br />Claude opens exactly this inbox.</> : 'Not set. If you’re signed in to more than one, add its link so Claude opens the right one.'}</>}><button className="btn calm" type="button" onClick={() => { setText(saved); setDone(false); }}>{saved ? 'Change' : 'Add link'}</button></Row>;
+  if (text === null) return <Row title="Your inbox" saved={done} hint={<>{saved ? <><b>{saved.replace(/^https:\/\//, '')}</b><br />{agent} opens exactly this inbox.</> : `Not set. If you’re signed in to more than one, add its link so ${agent} opens the right one.`}</>}><button className="btn calm" type="button" onClick={() => { setText(saved); setDone(false); }}>{saved ? 'Change' : 'Add link'}</button></Row>;
   return (
     <form className="editor" onSubmit={(e) => { e.preventDefault(); save(); }} onKeyDown={(e) => { if (e.key === 'Escape') setText(null); }}>
       <label className="field"><span>Your inbox link</span><input autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder="mail.google.com/mail/u/0/" aria-invalid={!!error} maxLength={300} />
@@ -36,6 +37,7 @@ function DeleteAll({ onDeleted }: { onDeleted: () => void }) {
 
 export function SettingsScreen({ view, refresh, onDeleted }: ScreenProps & { onDeleted: () => void }) {
   const { error, run } = useAction(refresh);
+  const agent = useAgent().name;
   const [saved, setSaved] = useState('');
   const [shown, setShown] = useState(false);
   // Show the choice right away; go back if it couldn't be saved.
@@ -48,8 +50,8 @@ export function SettingsScreen({ view, refresh, onDeleted }: ScreenProps & { onD
       <Section title="Opt-outs" text="Nothing is ever sent without your approval. Choose how hands-on you want to be.">
         <Row title="Approving" saved={saved === 'approval_mode'} hint={s.approval_mode === 'once_per_run' ? 'You see every listing and detail first, then approve them together.' : 'You approve each opt-out by itself. The next one waits until it’s finished.'}>
           <Pick name="approval_mode" label="Approving" value={s.approval_mode} options={[['once_per_run', 'Whole list at once'], ['every_submission', 'One at a time']]} onPick={(v) => set({ approval_mode: v })} /></Row>
-        <Row title="Confirmation emails" saved={saved === 'email_method'} hint={s.email_method === 'webmail' ? 'Claude searches your webmail only for that site’s message, and opens links only to that site.' : 'Claude stops and tells you which email to look for.'}>
-          <Pick name="email_method" label="Confirmation emails" value={s.email_method} options={[['webmail', 'Claude opens them'], ['self', 'I open them']]} onPick={(v) => set({ email_method: v })} /></Row>
+        <Row title="Confirmation emails" saved={saved === 'email_method'} hint={s.email_method === 'webmail' ? `${agent} searches your webmail only for that site’s message, and opens links only to that site.` : `${agent} stops and tells you which email to look for.`}>
+          <Pick name="email_method" label="Confirmation emails" value={s.email_method} options={[['webmail', `${agent} opens them`], ['self', 'I open them']]} onPick={(v) => set({ email_method: v })} /></Row>
         {s.email_method === 'webmail' && <Inbox saved={view.settings.inbox_url} refresh={refresh} />}
       </Section>
       <Section title="Staying gone" text="Sites can list you again later, so Zephorget keeps checking.">

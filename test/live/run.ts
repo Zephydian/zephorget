@@ -8,6 +8,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { claudeCode } from '../../src/chat/claude.ts';
 import { Chat } from '../../src/chat/session.ts';
 import { Owner } from '../../src/core/owner.ts';
 import { openStore, setUp } from '../../src/core/store.ts';
@@ -22,7 +23,7 @@ async function world(options: Parameters<typeof startSite>[0]) {
   const store = await openStore(dir, keychain);
   const owner = new Owner(store, new Map([[site.recipe.id, site.recipe]]));
   owner.saveProfile(PERSON);
-  const chatWith = (days = 0) => new Chat({ dir, mcp: { command: process.execPath, args: ['--disable-warning=ExperimentalWarning', fileURLToPath(new URL('mcp.ts', import.meta.url))], env: { LIVE_DIR: dir, LIVE_RECIPE: JSON.stringify(site.recipe), LIVE_DAYS: String(days) } } });
+  const chatWith = (days = 0) => new Chat({ dir, driver: claudeCode(), mcp: { command: process.execPath, args: ['--disable-warning=ExperimentalWarning', fileURLToPath(new URL('mcp.ts', import.meta.url))], env: { LIVE_DIR: dir, LIVE_RECIPE: JSON.stringify(site.recipe), LIVE_DAYS: String(days) } } });
   let chat = chatWith();
   let shown = 0;
   const ask = async (text: string) => {
@@ -36,7 +37,7 @@ async function world(options: Parameters<typeof startSite>[0]) {
     }
     console.log(`   (${chat.state}, ${Math.round((Date.now() - start) / 1000)}s)`);
     assert.equal(chat.state, 'idle');
-    return chat.messages.slice(chat.messages.findLastIndex((m) => m.from === 'you') + 1).filter((m) => m.from === 'claude');
+    return chat.messages.slice(chat.messages.findLastIndex((m) => m.from === 'you') + 1).filter((m) => m.from === 'agent');
   };
   const status = () => store.listings().map((l) => l.status);
   return {
