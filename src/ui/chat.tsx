@@ -15,12 +15,12 @@ export const widest = () => Math.max(MIN, Math.min(1000, Math.round(innerWidth *
 
 export interface Talk { view: ChatView | null; send: (text: string) => Promise<unknown>; refresh: () => void }
 
-/** Asks often while the agent is busy and rarely otherwise. */
+/** Asks often while the agent is busy or nothing has loaded yet, and rarely otherwise. */
 export function useChat(): Talk {
   const [view, setView] = useState<ChatView | null>(null);
   const refresh = () => void api<ChatView>('chat').then(setView, () => {});
-  const busy = view?.state === 'working' || view?.state === 'starting';
-  useEffect(() => { refresh(); const t = setInterval(refresh, busy ? 600 : 4000); return () => clearInterval(t); }, [busy]);
+  const often = !view || view.state === 'working' || view.state === 'starting';
+  useEffect(() => { refresh(); const t = setInterval(refresh, often ? 600 : 4000); return () => clearInterval(t); }, [often]);
   return { view, refresh, send: async (text) => { await api('chat', { text }); refresh(); } };
 }
 

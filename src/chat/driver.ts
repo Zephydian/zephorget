@@ -13,15 +13,18 @@ export interface McpCommand { command: string; args: string[]; env?: Record<stri
 /** What every agent is given: an empty folder to run in, Zephorget's own tools, and how to behave. */
 export interface AgentSetup { cwd: string; mcp: McpCommand; instructions: string }
 
-/** What a running agent reports. Nothing may be reported before `start` has returned. */
+/** What a running agent reports. */
 export interface AgentEvents {
-  /** `working` once it is running, `idle` when it has answered. */
+  /**
+   * `working` once it is running, `idle` when it has answered everything it was sent.
+   * After `not_signed_in`, either report `closed` too or be ready to try again on the next message.
+   */
   state(now: 'working' | 'idle' | 'not_signed_in'): void;
   /** A whole piece of a reply, so an agent that sends it bit by bit collects it first. */
   said(text: string): void;
   /** One plain line about something it did. Never the details it typed. */
   did(text: string): void;
-  /** It isn't running any more, or never started. */
+  /** It isn't running any more, or never started. The driver cleans up first: `stop` isn't called after this. */
   closed(why: 'no_agent' | 'failed'): void;
 }
 

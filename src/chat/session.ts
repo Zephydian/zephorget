@@ -34,6 +34,8 @@ export class Chat {
   readonly messages: ChatMessage[] = [];
   readonly #options: ChatOptions;
   #session: AgentSession | null = null;
+  /** The run being listened to. Set before the agent starts, so it can report from its first moment. */
+  #run: object | null = null;
   #nextId = 1;
   #ending = false;
 
@@ -43,9 +45,9 @@ export class Chat {
 
   send(text: string) {
     this.#add('you', text);
-    const session = this.#session ?? this.#start();
-    this.state = this.state === 'starting' ? 'starting' : 'working';
-    session.send(text);
+    if (!this.#session) this.#start();
+    else if (this.state !== 'starting') this.state = 'working';
+    this.#session?.send(text);
   }
 
   /**
@@ -67,7 +69,7 @@ export class Chat {
 
   stop() {
     const session = this.#session;
-    this.#session = null;
+    this.#session = this.#run = null;
     this.state = 'off';
     session?.stop();
   }
@@ -86,16 +88,16 @@ export class Chat {
     const cli = fileURLToPath(new URL(`../cli.${import.meta.url.endsWith('.ts') ? 'ts' : 'js'}`, import.meta.url));
     const mcp = this.#options.mcp ?? { command: process.execPath, args: [cli, 'mcp'], env: { ZEPHORGET_HOME: dir } };
     // Anything a stopped session still reports is ignored.
-    const current = () => this.#session === session;
+    const run = this.#run = {};
+    const current = () => this.#run === run;
+    this.state = 'starting';
     const session = driver.start({ cwd, mcp, instructions: `${GUIDE}\n# How to talk\n\n${STYLE}` }, {
       state: (now) => { if (current()) this.state = now; },
       said: (text) => { if (current() && text.trim() && !this.#ending) this.#add('agent', text.trim()); },
       did: (text) => { if (current()) this.#add('did', text); },
-      closed: (why) => { if (current()) { this.#session = null; if (this.state !== 'not_signed_in') this.state = why; } },
+      closed: (why) => { if (current()) { this.#session = this.#run = null; if (this.state !== 'not_signed_in') this.state = why; } },
     });
-    this.#session = session;
-    this.state = 'starting';
-    return session;
+    if (current()) this.#session = session;
   }
 }
 
