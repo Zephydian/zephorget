@@ -30,4 +30,6 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: npm ci
+      # Runs the tests that need the real Codex, against a made-up model and without signing in. Must match TESTED in src/chat/codex.ts.
+      - run: npm install --global --ignore-scripts @openai/codex@0.162.1
       - run: npm run check
