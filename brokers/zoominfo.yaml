@@ -5,7 +5,7 @@ search_url: https://www.zoominfo.com/
 optout_url: https://privacyrequest.zoominfo.com/remove/verify
 allowed_domains:
 - zoominfo.com
-states: all
+states: unknown
 last_tested: null
 link_checked: null
 steps:

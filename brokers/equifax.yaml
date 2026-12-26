@@ -5,11 +5,12 @@ search_url: https://www.equifax.com/
 optout_url: https://myprivacy.equifax.com/opt-in-opt-out/personal-info/
 allowed_domains:
 - equifax.com
-states: privacy_law_states
+states: all
 last_tested: null
-link_checked: '2026-12-17'
+link_checked: '2026-12-26'
 steps:
 - id: step_1
   kind: form
-  instructions: Fill in your details and ask to opt out of marketing use of your information, then verify the request.
-notes: Covers marketing lists, not your credit report. What you can ask for depends on your state.
+  instructions: Fill in your name and address. You can leave every box marked Optional empty. On "Actions you can take", choose
+    Right to Opt-Out, not Right to Opt-In.
+notes: Covers marketing lists, not your credit report. Equifax says people in any state can opt out.

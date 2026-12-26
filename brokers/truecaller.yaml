@@ -11,8 +11,8 @@ link_checked: '2026-12-17'
 steps:
 - id: step_1
   kind: form
-  instructions: Choose to unlist, enter your number with +1 in front, and complete the check.
+  instructions: Choose to unlist, enter your number with +1 in front, give a reason, and complete the check.
 - id: step_2
   kind: form
-  instructions: Send the text message it shows from that phone. Unlisting takes up to a day.
+  instructions: Follow the phone check it shows. Enter the code it texts you, or send the message it gives you from that phone. Unlisting takes up to a day.
 notes: Caller ID app. Unlisting can't be undone.

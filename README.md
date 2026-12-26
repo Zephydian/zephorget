@@ -67,7 +67,7 @@ Zephorget knows 53 sites and services:
 - **19 that Claude can opt you out of.** Each one has accepted a real opt-out. On a few, a person did some or all of the steps by hand.
 - **34 that you do by hand,** because they block automation or need something only you can do. Zephorget gives you the link and the steps, and keeps track.
 
-**Where you live matters.** Of the 19, nine only remove people in states with a privacy law. Six remove people in any state. The other four don't say. Zephorget knows which is which and won't send your details to a site that will refuse you because of your state.
+**Where you live matters.** Of the 19, nine only remove people in states with a privacy law. Four remove people in any state. The other six don't say. Zephorget knows which is which and won't send your details to a site that will refuse you because of your state.
 
 It's made for people in the United States.
 

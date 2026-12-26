@@ -6,7 +6,7 @@ search_url: https://pipl.com/
 optout_url: https://pipl.com/personal-information-removal-request
 allowed_domains:
 - pipl.com
-states: all
+states: unknown
 last_tested: '2026-12-18'
 accepted_on: '2026-12-18'
 link_checked: '2026-12-17'
