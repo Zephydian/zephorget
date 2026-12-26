@@ -3,11 +3,12 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { appServer, codexCli, findProgram, FINE, LOCKED_ARGS, openThread, readConfig, SERVER, serverNames, serverStatus, TESTED } from '../src/chat/codex.ts';
+import { appServer, codexCli, findProgram, FINE, plainly, LOCKED_ARGS, openThread, readConfig, SERVER, serverNames, serverStatus, TESTED } from '../src/chat/codex.ts';
 import { Chat } from '../src/chat/session.ts';
 import type { Fake } from './helpers/fake-codex.ts';
 import { call, fakeModel, freeform, offered, say, type Reply } from './helpers/fake-model.ts';
@@ -15,6 +16,7 @@ import { tempDir, world } from './helpers/fixtures.ts';
 
 /** Uses the real installed Codex with a throwaway home, a made-up sign-in and a fake model. No account, no internet, nothing of the person's. */
 const skip = spawnSync('codex', ['--version']).status === 0 ? false : 'Codex is not installed';
+if (skip && process.env.CI) throw new Error('GitHub has to run these with the real Codex. See check.yml.');
 const TOOLS = [
   'get_optout_recipe', 'get_pending_actions', 'get_search_details', 'get_step_details', 'list_brokers',
   'record_check', 'record_search', 'record_submission', 'report_extra_details',
@@ -406,6 +408,7 @@ test('Codex that can\'t be trusted to stay limited is refused before anything is
     [{ config: { otel: { exporter: { 'otlp-http': {} }, trace_exporter: 'none', metrics_exporter: 'none', log_user_prompt: false } } }, /overrules Zephorget on “otel\.exporter” in/],
     [{ origins: { 'tools.update_plan.enabled': { name: { type: 'legacyManagedConfigTomlFromMdm' } } } }, /overrules Zephorget on “tools\.update_plan\.enabled” in/],
     [{ origins: { developer_instructions: { name: { type: 'legacyManagedConfigTomlFromFile' } } } }, /overrules Zephorget on “developer_instructions” in/],
+    [{ origins: { developer_instructions: { name: { type: 'enterpriseManaged' } } } }, /overrules Zephorget on “developer_instructions” in/],
     [{ config: { mcp_servers: { [SERVER]: {} } } }, /already have a server called/],
     [{ config: { mcp_servers: { 'a.b': {} } } }, /can’t turn off “a\.b”/],
     [{ config: { mcp_servers: { theirs: {} } }, servers: { theirs: 'connected' } }, /couldn’t be limited/],
@@ -554,4 +557,33 @@ test('the program that is checked is the real file that runs', (t) => {
   assert.equal(findProgram(join(dir, 'links', 'codex')), join(dir, 'real', 'codex-1'));
   rmSync(join(dir, 'real', 'codex-1'));
   assert.equal(findProgram('codex', `${dir}/plain:${dir}/links`), null);
+});
+
+test('OpenAI\'s own address, written out, is fine', async (t) => {
+  for (const chatgpt_base_url of ['https://chatgpt.com/backend-api', 'https://chatgpt.com/backend-api/']) {
+    const { chat } = fakeChat(t, { config: { openai_base_url: 'https://api.openai.com/v1', chatgpt_base_url }, origins: { developer_instructions: { name: { type: 'user' } } } });
+    chat.send('Hi');
+    await settled(chat);
+    assert.equal(chat.state, 'idle');
+  }
+});
+
+test('what Codex says about a setting never repeats its value', () => {
+  assert.equal(plainly('invalid type: string "sk-SECRET \\" 123", expected a map\nin `env`'), 'invalid type: string …, expected a map');
+  assert.equal(plainly('unknown variant `sk-SECRET`, expected `never`'), 'unknown value …, expected `never`');
+  assert.equal(plainly('`profile = "sk-SECRET"` is no longer supported'), '`profile = …` is no longer supported');
+  assert.equal(plainly('bad value "sk-SECRET'), 'bad value …');
+  assert.equal(plainly(`${homedir()}/.codex/config.toml:3:5: broken`), '~/.codex/config.toml:3:5: broken');
+});
+
+test('Codex runs under its own name, which version managers go by', async (t) => {
+  const dir = tempDir(t);
+  const shim = join(dir, 'shared-program');
+  writeFileSync(join(dir, 'shim.c'), '#include <stdio.h>\n#include <string.h>\nint main(int n, char **a) { puts(strcmp(a[0], "codex") ? "wrong name" : "codex-cli 0.0.1"); }');
+  if (spawnSync('cc', ['-o', shim, join(dir, 'shim.c')]).status !== 0) return t.skip('no C compiler');
+  symlinkSync(shim, join(dir, 'codex'));
+  const chat = new Chat({ dir, driver: codexCli({ env: { PATH: dir } }) });
+  chat.send('Hi');
+  await settled(chat);
+  assert.match(chat.messages.at(-1)!.text, /your version of Codex \(0\.0\.1\)/);
 });

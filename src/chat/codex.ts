@@ -91,9 +91,12 @@ export function findProgram(command: string, path = process.env.PATH ?? ''): str
 const KEEP = ['CODEX_HOME', 'CODEX_SQLITE_HOME', 'CODEX_CA_CERTIFICATE', 'CODEX_API_KEY', 'CODEX_ACCESS_TOKEN'];
 const environment = () => Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('CODEX_') || KEEP.includes(name)));
 
-/** Starts Codex in a process group of its own: installed with npm, it is a small program that starts the real one. */
+/**
+ * Starts Codex in a process group of its own: installed with npm, it is a small program that starts the real one.
+ * It keeps the name `codex`, because version managers share one program and look at the name to know what to run.
+ */
 function launch(args: string[], { cwd, env, command = 'codex', commandArgs = [] }: Launch) {
-  const child = spawn(command, [...commandArgs, ...args], { cwd, env: { ...environment(), ...env }, stdio: 'pipe', detached: true });
+  const child = spawn(command, [...commandArgs, ...args], { cwd, env: { ...environment(), ...env }, stdio: 'pipe', detached: true, argv0: 'codex' });
   let open = true;
   const closed = new Promise<NodeJS.ErrnoException | null>((done) => child.on('error', done).on('close', () => done(null))).finally(() => { open = false; });
   child.stdin.on('error', () => {});
@@ -237,6 +240,9 @@ const REWRITES = ['instructions', 'model_instructions_file', 'model_catalog_json
 const isOn = (name: string, value: unknown) => (typeof value === 'object' && value ? ((value as { enabled?: unknown }).enabled ?? name !== 'code_mode') !== false : value === true);
 const notFine = (features: unknown) => Object.entries(features ?? {}).filter(([name, value]) => isOn(name, value) && !FINE.includes(name)).map(([name]) => `features.${name}`);
 
+/** Where a setting can come from without winning over what we ask for. Anything else, such as a company, might. */
+const BELOW_OURS = ['user', 'system', 'project', 'sessionFlags', 'packagedDefaults'];
+
 /**
  * A company's older settings files win over the command line, so this looks at what became of each `-c` lock.
  * Codex doesn't show the value of the `tools` ones, only where it came from. Its own instructions could replace ours too.
@@ -246,8 +252,11 @@ const overruled = (config: Config, origins: Origins) => [
     const now = key.split('.').reduce<unknown>((value, part) => (value as Config | null | undefined)?.[part], config);
     return now === undefined ? origins[key]?.name?.type !== 'sessionFlags' : JSON.stringify(now) !== wanted;
   }).map(([key]) => key),
-  ...(origins.developer_instructions?.name?.type?.startsWith('legacyManaged') ? ['developer_instructions'] : []),
+  ...(BELOW_OURS.includes(origins.developer_instructions?.name?.type ?? 'user') ? [] : ['developer_instructions']),
 ];
+
+const OPENAI = 'https://api.openai.com/v1', CHATGPT = 'https://chatgpt.com/backend-api';
+const isAt = (value: unknown, address: string) => typeof value === 'string' && value.replace(/\/$/, '') === address.replace(/\/$/, '');
 
 /** The person's own settings, and what Codex made of ours. */
 export function checkConfig({ config, origins = {} }: { config: Config; origins?: Origins }, modelUrl?: string) {
@@ -256,8 +265,8 @@ export function checkConfig({ config, origins = {} }: { config: Config; origins?
 
   const elsewhere = [
     ...(config.model_provider && config.model_provider !== 'openai' ? ['model_provider'] : []),
-    ...((config.openai_base_url ?? undefined) !== modelUrl ? ['openai_base_url'] : []),
-    ...(config.chatgpt_base_url !== (modelUrl ?? 'https://chatgpt.com/backend-api/') ? ['chatgpt_base_url'] : []),
+    ...(isAt(config.openai_base_url ?? OPENAI, modelUrl ?? OPENAI) ? [] : ['openai_base_url']),
+    ...(isAt(config.chatgpt_base_url, modelUrl ?? CHATGPT) ? [] : ['chatgpt_base_url']),
   ];
   if (elsewhere.length) throw blocked(`Your Codex settings send messages somewhere other than OpenAI, with ${list(elsewhere)}. Zephorget only works with OpenAI’s own service. Turn that off while you use the chat, then send your message again.`);
 
@@ -307,6 +316,10 @@ const expected = ({ type, server, tool = '' }: Item) => ['userMessage', 'agentMe
 
 /** Codex says `unauthorized`, or wraps the plain 401 it got in the kind of failure it was. */
 const refusedSignIn = (info: unknown) => info === 'unauthorized' || (typeof info === 'object' && Object.values(info ?? {}).some((v) => (v as { httpStatusCode?: number } | null)?.httpStatusCode === 401));
+
+/** Codex's first line about a setting it can't read. It names the setting, but also repeats what it says, which can be a key, so that is left out. */
+export const plainly = (message: string) => message.split('\n')[0]!.replaceAll(homedir(), '~')
+  .replace(/unknown variant `[^`]*(`|$)/g, 'unknown value …').replace(/"(?:\\.|[^"\\])*("|$)/g, '…').slice(0, 300);
 
 /** The person's own Codex, with nothing but Zephorget's tools. It has no browser yet. */
 export const codexCli = ({ command = 'codex', commandArgs, env, testing = {} }: CodexOptions = {}): Driver => ({
@@ -374,8 +387,7 @@ export const codexCli = ({ command = 'codex', commandArgs, env, testing = {} }: 
     void talk().catch((error: unknown) => error).then(async (error) => {
       await running?.stop();
       if (stopped) return;
-      // Codex says plainly what is wrong with a setting it can't read. Its first line is enough.
-      const end = error instanceof Declined ? blocked(`Codex couldn’t start the chat. It says: “${error.message.split('\n')[0]!.slice(0, 300)}”`) : error;
+      const end = error instanceof Declined ? blocked(`Codex couldn’t start the chat. It says: “${plainly(error.message)}”`) : error;
       const why = end instanceof Ended ? end.why : 'failed';
       if (why === 'blocked') events.did((end as Ended).message);
       if (why === 'not_signed_in') events.state(why);
