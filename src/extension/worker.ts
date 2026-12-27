@@ -7,7 +7,7 @@ import {
   type After, type Answer, type Command, type Entry, type Envelope, type Filled, type FromDashboard, type FromExtension, type Meeting, type PageInfo, type SiteInfo, type TabInfo,
 } from '../browser/protocol.ts';
 import { hostAllowed } from '../core/hosts.ts';
-import { checkMail, mailOff, mailOn, readMail, stopMail } from './mail.ts';
+import { begin as note, checkMail, finished, mailOff, mailOn, readMail, stopMail } from './mail.ts';
 import { No } from './no.ts';
 import type { Ask, Locked, PageAnswer, Request } from './page.ts';
 import type { NotEmpty } from './gmail.ts';
@@ -63,6 +63,7 @@ const save = () => chrome.storage.session.set({ state });
 const started = (async () => {
   await Promise.all([chrome.storage.local, chrome.storage.session].map((s) => s.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })));
   state = { ...state, ...(await chrome.storage.session.get('state')).state as State | undefined };
+  await finish();
 })();
 const kept = async <T>(key: 'agreed' | 'secret' | 'company') => (await chrome.storage.local.get(key))[key] as T | undefined;
 
@@ -95,7 +96,7 @@ async function attempt(port: number): Promise<boolean> {
     const met = await meet(port, 'connect', async () => { const saved = connected || !await kept('agreed') ? null : await kept<string>('secret'); return saved ? fromText(saved) : null; });
     if (!connected) begin(port, met);
   } catch (error) {
-    if (error instanceof No && error.code === 'not_paired' && port === state.port) { await disconnect(); await mailOff(); }
+    if (error instanceof No && error.code === 'not_paired' && port === state.port) await inTurn(async () => { if (port === state.port) await endNow('pairing'); }).catch(() => {}); // Not one that was made in the meantime.
   }
   return connected;
 }
@@ -147,7 +148,7 @@ async function converse(port: number, session: { id: string; secret: Secret }, c
     if (command) said.result = await perform(command.command, () => wanted(port, session, command.id)).then((answer) => ({ id: command.id, answer }), (error: unknown) => ({ id: command.id, ...(error instanceof No ? { code: error.code, message: error.message, maybe: error.maybe } : { code: 'browser_error', message: 'The browser couldn’t finish that.', maybe: true }) }));
     await save(); // Also tells the browser that the worker is still busy.
     // Forget first and then say so, so that it's true.
-    if (command?.command.do === 'forget') { await disconnect(); await post(port, 'turn', await sign(session, n + 1, said)).catch(() => {}); return; }
+    if (command?.command.do === 'forget') { await post(port, 'turn', await sign(session, n + 1, said)).catch(() => {}); return; }
   }
 }
 /** While an email is looked for, nothing else gets through to us. So we ask whether it's still wanted. Both sides sign, like everywhere else. */
@@ -167,6 +168,29 @@ async function closeTabs(which: (number: number, tab: Own) => boolean = () => tr
     if (!t.from_user) await chrome.tabs.remove(t.id).catch(() => {}); // A page the person opened is theirs to close.
   }
 }
+/** One after the other, so that finishing an old one never meets a new pairing. */
+let ending: Promise<unknown> = Promise.resolve();
+function inTurn<T>(work: () => Promise<T>): Promise<T> { const mine = ending.then(work); ending = mine.catch(() => {}); return mine; };
+type Ends = 'pairing' | 'consent';
+/**
+ * The pairing is over: takes back the permission for mail, and then forgets it. `consent`: that goes too. It's noted first, so
+ * the next start finishes it if the browser stops us. When the browser keeps the permission, the rest is done all the same, and this fails.
+ */
+async function endNow(what: Ends) {
+  talk = null; connected = false;
+  await note('ending', what);
+  const kept = await mailOff().then(() => null, (error: unknown) => ({ error }));
+  await disconnect();
+  if (what === 'consent') await chrome.storage.local.remove('agreed');
+  await finished('ending');
+  if (kept) throw kept.error;
+}
+/** What was noted and never got done. */
+async function finishing() {
+  const left = await chrome.storage.local.get(['ending', 'mail_off']);
+  if (left.ending) await endNow(left.ending as Ends); else if (left.mail_off) await mailOff();
+}
+function finish(): Promise<void> { return inTurn(finishing).catch(() => {}); }
 /** Forgets the pairing, and closes the agent's tabs with it. */
 async function disconnect() {
   talk = null; connected = false; company = '';
@@ -371,9 +395,9 @@ async function perform(c: Command, still: () => Promise<boolean>): Promise<Answe
   }
   // The site counts as the one being worked on, so the person can hand over the page that its link opens.
   if (c.do === 'mail') { const from = site(c.broker); state.broker = c.broker; await save(); return readMail(c, from, newTab, still); }
-  if (c.do === 'forget') await mailOff();
-  if (c.do === 'close' || c.do === 'forget') {
-    await closeTabs((number) => c.do === 'forget' || c.tab === undefined || c.tab === number);
+  if (c.do === 'forget') { await inTurn(() => endNow('pairing')); return { done: true }; }
+  if (c.do === 'close') {
+    await closeTabs((number) => c.tab === undefined || c.tab === number);
     await save();
     return { done: true };
   }
@@ -480,7 +504,7 @@ async function pair(code: string) {
   const read = readCode(code);
   if (!read) throw new No('', 'That doesn’t look like a code from Zephorget. Copy it again.');
   const met = await meet(read.port, 'pair', async () => read.secret).catch((error: unknown) => { throw error instanceof No ? error : new No('', 'Zephorget didn’t answer. Is it still open? Get a new code and try again.'); });
-  await disconnect();
+  await inTurn(disconnect);
   await chrome.storage.local.set({ secret: toText(met.pairing) });
   begin(read.port, met);
 }
@@ -498,7 +522,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       if (m.do === 'pair') await pair(m.code);
       if (m.do === 'mail_off') await mailOff();
       if (m.do === 'mail_check') return { ...await checkMail(m.box, m.domain, m.unread, newTab), status: await status() };
-      if (m.do === 'disconnect') { await disconnect(); await mailOff(); await chrome.storage.local.remove('agreed'); }
+      if (m.do === 'disconnect') await inTurn(() => endNow('consent'));
       if (m.do === 'give') await give();
       return { status: await status() };
     } catch (error) { return { status: await status(), problem: error instanceof No ? error.message : 'Something went wrong. Try again.' }; }
@@ -516,7 +540,7 @@ chrome.runtime.onMessageExternal.addListener((_, sender, reply) => {
   if (port) void started.then(() => connect(Number(port)));
 });
 
-const wake = () => void started.then(() => { if (state.port && !connected) void connect(state.port).then((ok) => { if (!ok && state.port) void gone(); }); });
+const wake = () => void started.then(finish).then(() => { if (state.port && !connected) void connect(state.port).then((ok) => { if (!ok && state.port) void gone(); }); });
 chrome.alarms.onAlarm.addListener(wake);
 chrome.tabs.onRemoved.addListener((id) => void started.then(() => forgetTab(id)));
 chrome.tabs.onReplaced.addListener((added, removed) => void started.then(() => { for (const t of Object.values(state.tabs)) if (t.id === removed) t.id = added; return save(); }));

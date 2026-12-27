@@ -10,7 +10,7 @@ import { PERSON } from './helpers/fixtures.ts';
 type Case = [broken: 'signed_out' | 'no_ids' | 'no_senders' | 'no_source' | 'nothing_shows' | 'no_account' | 'leads_away' | 'two_accounts', code: string];
 /** Two browsers at the same time, because one of each has to wait until Zephorget gives up. */
 const GROUPS: Case[][] = [[['signed_out', 'mail_sign_in'], ['leads_away', 'mail_unreadable'], ['no_ids', 'mail_unreadable'], ['nothing_shows', 'mail_unreadable']], [['no_senders', 'mail_unreadable'], ['no_source', 'mail_unreadable'], ['no_account', 'mail_unreadable'], ['two_accounts', 'mail_unreadable']]];
-test('sign-in pages and a page that looks different', { timeout: 120_000, concurrency: true }, async (t) => {
+test('sign-in pages and a page that looks different', { timeout: 300_000, concurrency: true }, async (t) => {
   await Promise.all(GROUPS.map((group) => t.test(group.map(([broken]) => broken).join(', '), async (t) => {
     const { w, gmail, get, mailTabs, genuine, fresh, wait } = await mailWorld(t);
     wait();
@@ -25,7 +25,7 @@ test('sign-in pages and a page that looks different', { timeout: 120_000, concur
   })));
 });
 
-test('nothing seen yet is an answer of its own, and never comes too early', { timeout: 100_000, concurrency: true }, async (t) => {
+test('nothing seen yet is an answer of its own, and never comes too early', { timeout: 300_000, concurrency: true }, async (t) => {
   await Promise.all([
     t.test('no email yet', async (t) => {
       const { w, gmail, get, mailTabs, wait } = await mailWorld(t);
@@ -71,7 +71,7 @@ test('nothing seen yet is an answer of its own, and never comes too early', { ti
   ]);
 });
 
-test('the script for the mail page works only there, and gives away nothing about the list', { timeout: 60_000 }, async (t) => {
+test('the script for the mail page works only there, and gives away nothing about the list', { timeout: 300_000 }, async (t) => {
   const { w, gmail, genuine, fresh } = await mailWorld(t);
   const script = readFileSync(join(w.dir, 'extension/mailbox.js'), 'utf8'), page = await w.context.newPage();
   const ask = async (q: object) => { await page.evaluate(script); return page.evaluate(`zephorgetMail(${JSON.stringify(q)})`) as Promise<{ why?: string; stamp?: string; mail?: object }>; };

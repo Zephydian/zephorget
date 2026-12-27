@@ -27,16 +27,17 @@ export function fakeGmail(accounts: string[]) {
   const gmail = {
     asked, accounts, /** What is wrong with the page, if anything. */ broken: '' as '' | 'signed_out' | 'no_ids' | 'nothing_shows' | 'no_account' | 'no_source' | 'no_senders' | 'slow' | 'leads_away' | 'two_accounts' | 'inbox_only' | 'other_box' | 'late' | 'busy' | 'blank' | 'odd_rows' | 'moving' | 'only_hidden' | 'left',
     /** How long the slow one takes. */ hold: 3000,
+    /** How often the slow one got to answer after all. */ late: 0,
     fetched: [] as string[], onSource: null as (() => void) | null,
     put(mail: Mail) { const id = (next++).toString(16); mails.set(id, { to: accounts[0]!, ...mail, id }); return id; },
     ids: () => mails.keys(),
     /** Everything was read. */ read() { for (const m of mails.values()) m.read = true; },
-    empty() { mails.clear(); gmail.fetched.length = 0; asked.length = 0; gmail.broken = ''; gmail.hold = 3000; },
+    empty() { mails.clear(); gmail.fetched.length = 0; asked.length = 0; gmail.broken = ''; gmail.hold = 3000; gmail.late = 0; },
     more: ((req, res) => {
       const host = req.headers.host ?? '', url = new URL(req.url!, `https://${host}`), at = /^\/mail\/u\/(\d+)\/$/.exec(url.pathname);
       // Like the real one, it sends the browser on to another host for the source of a message.
       const file = host === 'mail-attachment.googleusercontent.com' || host === 'files.evil.test' ? mails.get(url.searchParams.get('th')!) : undefined;
-      if (file) { const answer = () => res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Access-Control-Allow-Origin': host.endsWith('evil.test') ? '*' : 'https://mail.google.com' }).end(sourceOf(file)); if (gmail.broken === 'slow') setTimeout(answer, gmail.hold); else answer(); return true; }
+      if (file) { const answer = () => res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Access-Control-Allow-Origin': host.endsWith('evil.test') ? '*' : 'https://mail.google.com' }).end(sourceOf(file)); if (gmail.broken === 'slow') setTimeout(() => { gmail.late++; answer(); }, gmail.hold).unref(); else answer(); return true; }
       if (!/(^|\.)google\.com$/.test(host)) return false;
       if (host === 'mail.google.com') asked.push({ method: req.method!, path: url.pathname + url.search });
       const send = (type: string, body: string, status = 200) => { res.writeHead(status, { 'Content-Type': `${type}; charset=utf-8` }).end(body); return true; };

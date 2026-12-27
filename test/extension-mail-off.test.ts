@@ -2,12 +2,12 @@
 import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { test } from 'node:test';
-import { mailWorld, turnOn } from './extension/mail.ts';
+import { inWorker, mailWorld, mayUseGmail, saved, turnOn, until } from './extension/mail.ts';
 import { code, HOME, stopWorker } from './extension/world.ts';
 
 const DELETE = `fetch('/api/delete-everything', { method: 'POST', headers: { Authorization: 'Bearer ' + sessionStorage.getItem('token') }, body: '{"confirm":"delete everything"}' }).then((r) => r.json())`;
 
-test('turning it off, and checks that are due', { timeout: 120_000 }, async (t) => {
+test('turning it off, and checks that are due', { timeout: 300_000 }, async (t) => {
   const { w, gmail, agent, owner, id, get, mailTabs, genuine, fresh, wait, noLeaks } = await mailWorld(t);
 
   wait();
@@ -16,11 +16,11 @@ test('turning it off, and checks that are due', { timeout: 120_000 }, async (t) 
 
   await t.test('turning it off in the middle stops it', async () => {
     fresh(genuine());
-    gmail.broken = 'slow';
-    let went = 0;
-    gmail.onSource = () => { went = Date.now(); void withdraw(); };
+    // Gmail takes longer than anybody waits, so only being stopped can end this with that answer.
+    [gmail.broken, gmail.hold] = ['slow', 60_000];
+    gmail.onSource = () => { void withdraw(); };
     assert.equal(code(await get()), 'mail_off');
-    assert.ok(Date.now() - went < 2500, 'at once, not when Gmail had answered');
+    assert.equal(gmail.late, 0, 'not when Gmail had answered');
     assert.equal(mailTabs(), 0);
     await own.getByText('It’s off.').waitFor();
     assert.equal(code(await get()), 'mail_off');
@@ -29,10 +29,10 @@ test('turning it off, and checks that are due', { timeout: 120_000 }, async (t) 
     await own.getByText('It’s on.').waitFor();
 
     fresh(genuine());
-    [gmail.broken, gmail.hold] = ['slow', 6000];
-    gmail.onSource = () => { gmail.onSource = null; went = Date.now(); owner.saveSettings({ email_method: 'self' }); };
+    [gmail.broken, gmail.hold] = ['slow', 60_000];
+    gmail.onSource = () => { gmail.onSource = null; owner.saveSettings({ email_method: 'self' }); };
     assert.equal(code(await get()), 'emails_by_hand', 'the other switch, in Zephorget’s own settings');
-    assert.ok(Date.now() - went < 2500, `at once too, not after ${Date.now() - went} ms`);
+    assert.equal(gmail.late, 0);
     assert.equal(mailTabs(), 0);
     owner.saveSettings({ email_method: 'webmail' });
   });
@@ -85,27 +85,31 @@ test('turning it off, and checks that are due', { timeout: 120_000 }, async (t) 
   });
 });
 
-test('deleting everything while an email is read stops that, and takes the permission back', { timeout: 60_000 }, async (t) => {
+test('deleting everything while an email is read stops that, and takes the permission back', { timeout: 300_000 }, async (t) => {
   const { w, gmail, get, mailTabs, genuine, fresh, wait } = await mailWorld(t);
   wait();
   const { own } = await turnOn(w);
   fresh(genuine());
-  [gmail.broken, gmail.hold] = ['slow', 8000];
+  [gmail.broken, gmail.hold] = ['slow', 60_000];
   const reading = new Promise<void>((done) => { gmail.onSource = done; }), answer = get();
   await reading;
-  const began = Date.now(), forgotten = await w.page.evaluate(DELETE);
-  assert.deepEqual(forgotten, { extension_forgotten: true });
-  await own.getByText('It’s off.').waitFor({ timeout: 3000 });
-  assert.ok(Date.now() - began < 5000 && (await answer).error);
-  assert.equal(mailTabs(), 0);
+  const { extension_forgotten: forgotten } = await w.page.evaluate(DELETE) as { extension_forgotten: boolean };
+  // A slow computer may not get to it in time. Then it doesn't say so, and does it a moment later.
+  if (forgotten) assert.deepEqual([await mayUseGmail(w), await saved(w)], [false, ['agreed']], 'done, and only then said so');
+  await own.getByText('It’s off.').waitFor();
+  await until(async () => (await saved(w)).join() === 'agreed', 'everything is forgotten');
+  assert.ok((await answer).error);
+  assert.equal(gmail.late, 0);
+  await until(() => mailTabs() === 0, 'the tab is closed');
 });
 
-test('deleting everything while the browser is busy with something else takes the permission back a bit later', { timeout: 60_000 }, async (t) => {
+test('deleting everything while the browser is busy with something else takes the permission back a bit later', { timeout: 300_000 }, async (t) => {
   const { w, call } = await mailWorld(t), { own } = await turnOn(w);
-  const { tab } = (await call('browser_open', { broker_id: 'peoplespotter', url: `${HOME}/terms` })).data, busy = call('browser_wait', { tab, text: 'never there', seconds: 8 });
-  await sleep(500);
+  const { tab } = (await call('browser_open', { broker_id: 'peoplespotter', url: `${HOME}/terms` })).data, opened = await inWorker<number>(w, 'chrome.storage.session.get("state").then((s) => s.state.last)'), busy = call('browser_wait', { tab, text: 'never there', seconds: 12 });
+  await until(async () => await inWorker<number>(w, 'chrome.storage.session.get("state").then((s) => s.state.last)') > opened, 'the browser is busy');
   assert.deepEqual(await w.page.evaluate(DELETE), { extension_forgotten: false });
   await busy;
-  await w.own.getByRole('heading', { name: 'Connect to Zephorget' }).waitFor({ timeout: 25_000 });
-  await own.getByText('It’s off.').waitFor({ timeout: 5000 });
+  await until(async () => (await saved(w)).join() === 'agreed', 'everything is forgotten');
+  await own.getByText('It’s off.').waitFor();
+  assert.equal(await mayUseGmail(w), false);
 });

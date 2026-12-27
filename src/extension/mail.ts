@@ -42,14 +42,29 @@ async function closeTab() {
 }
 const STOPPED = () => new No('mail_stopped', 'That was stopped, and nothing was passed on.');
 export async function stopMail(why = STOPPED()) { running?.stop(why); await closeTab(); }
-/** Gives the browser's permission back too. */
-export async function mailOff() { await stopMail(OFF()); await chrome.permissions.remove(ORIGINS).catch(() => {}); }
+/** What has to be finished, also when the browser stops the worker in the middle of it. The alarm starts it again. */
+export type Unfinished = 'ending' | 'mail_off';
+export async function begin(what: Unfinished, how: string) { await chrome.storage.local.set({ [what]: how }); await chrome.alarms.create('finish', { periodInMinutes: 0.5 }); }
+export async function finished(what: Unfinished) {
+  await chrome.storage.local.remove(what);
+  if (!Object.keys(await chrome.storage.local.get(['ending', 'mail_off'])).length) await chrome.alarms.clear('finish');
+}
+/** Gives the browser's permission back too. Until the browser has really taken it, that stays noted, and no mail is read. */
+export async function mailOff() {
+  await begin('mail_off', 'yes');
+  await stopMail(OFF());
+  await chrome.permissions.remove(ORIGINS).catch(() => {});
+  if (await mailOn()) throw new No('mail_still_on', `Your browser didn’t take back the permission for ${SITE.name}. Zephorget won’t use it, and tries again by itself. Look here again later, or remove the extension to be sure.`);
+  await finished('mail_off');
+}
+/** Whether mail may be read: the browser allows it, and nobody has said stop. */
+const allowed = async () => await mailOn() && !('mail_off' in await chrome.storage.local.get('mail_off'));
 chrome.permissions.onRemoved.addListener(({ origins = [] }) => { if (origins.includes(SITE.permission)) void stopMail(OFF()); });
 void closeTab();
 
 /** Asks the mail page, after making sure that it is one and that the person still allows it. Null while it's still on its way. */
 async function inMail(tabId: number, ask: MailAsk): Promise<MailAnswer | null> {
-  if (!await mailOn()) throw OFF();
+  if (!await allowed()) throw OFF();
   const now = await chrome.tabs.get(tabId).catch(() => { throw new No('mail_stopped', 'The tab with the user’s email was closed, so nothing was passed on.'); });
   // The browser only tells us addresses we may use, so sign-in pages have none.
   const there = !!now.url && URL.canParse(now.url) && new URL(now.url).origin === `https://${SITE.host}`;
@@ -64,18 +79,24 @@ async function inMail(tabId: number, ask: MailAsk): Promise<MailAnswer | null> {
 /** Opens the mail site in a tab of its own, lets `work` use it, and closes it whatever happens. `wanted` is asked before that and all the time, and only a clear yes counts. */
 async function visit<T>(url: string, newTab: NewTab, work: (tabId: number) => Promise<T>, wanted?: () => Promise<boolean>): Promise<T> {
   if (running) throw new No('mail_busy', 'Zephorget is already looking for an email. Try again in a moment.');
-  if (!await mailOn()) throw OFF();
   let stopped = false, fail = (_: No) => {};
   const stop = new Promise<never>((_, no) => { fail = no; });
   stop.catch(() => {});
   const mine = running = { stop: (why: No) => { stopped = true; fail(why); } }, still = async () => !wanted || await wanted().catch(() => false);
-  try {
+  // From here on nobody else gets in, and it can be stopped.
+  const all = async () => {
+    if (!await allowed()) throw OFF();
     if (!await still()) throw STOPPED();
     void (async () => { while (wanted && running === mine && !stopped) { await sleep(ASK_MS); if (running === mine && !await still()) mine.stop(STOPPED()); } })();
     await closeTab();
-    const open = newTab(url).then(async (tabId) => { await chrome.storage.session.set({ mailTab: tabId }); if (stopped) await closeTab(); return tabId; });
-    return await Promise.race([stop, open.then(work)]);
-  } finally { if (running === mine) running = null; await closeTab(); }
+    if (stopped) throw STOPPED();
+    const tabId = await newTab(url);
+    if (!stopped) await chrome.storage.session.set({ mailTab: tabId });
+    // Stopped while it was opening: by its number, because the noted one can be somebody else's by now.
+    if (stopped) { await chrome.tabs.remove(tabId).catch(() => {}); throw STOPPED(); }
+    return work(tabId);
+  };
+  try { return await Promise.race([stop, all()]); } finally { try { await closeTab(); } finally { running = null; } }
 }
 
 /** Whether a list has settled: rows when they are the same twice in a row, and no rows only when nothing at all changes for a while. */
@@ -108,7 +129,7 @@ export async function readMail(c: Extract<Command, { do: 'mail' }>, { name, doma
     if (!got?.mail) throw refuse(got?.why ?? 'unreadable', name);
     return got.mail;
   }, wanted);
-  if (!await mailOn()) throw OFF();
+  if (!await allowed()) throw OFF();
   return { mail };
 }
 
@@ -136,7 +157,7 @@ export async function checkMail(box: number, typed: string, unread: boolean, new
   };
   const plainly = (error: unknown): never => {
     const code = error instanceof No ? error.code : '';
-    throw new No('', code === 'mail_sign_in' ? `${SITE.name} didn’t open. Sign in to it in this browser first.` : code === 'mail_wrong_account' ? `${SITE.name} opened, but not account number ${box}. Check the number.` : 'The check was stopped before it was done. Try again.');
+    throw new No('', code === 'mail_sign_in' ? `${SITE.name} didn’t open. Sign in to it in this browser first.` : code === 'mail_wrong_account' ? `${SITE.name} opened, but not account number ${box}. Check the number.` : code === 'mail_busy' ? 'Zephorget is already looking for an email. Try again in a moment.' : 'The check was stopped before it was done. Try again.');
   };
   const search = SITE.results(box, [domain], 365);
   if (unread) return visit(search, newTab, async (tabId) => {

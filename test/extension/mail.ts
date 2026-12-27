@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { EXTENSION_ID } from '../../src/browser/protocol.ts';
 import { Agent } from '../../src/core/agent.ts';
 import { Owner } from '../../src/core/owner.ts';
@@ -12,6 +13,14 @@ import { HOME, ready, type Reply, type World } from './world.ts';
 
 export const SITE = 'www.peoplespotter.test', TRACKER = 'click.tracker.test', GOOGLE = 'https://mail.google.com/*';
 export const SECRETS = ['Your test results are ready', 'clinic@private.test', 'private.test', 'Aunt', 'aunt@family.test', 'Dinner on Sunday', PERSON.email];
+
+/** Waits for the state itself, because a slow computer takes longer for every step. */
+export async function until(is: () => unknown, what: string, ms = 60_000) { for (const end = Date.now() + ms; !await is();) { assert.ok(Date.now() < end, `still not: ${what}`); await sleep(100); } }
+/** Runs in the extension's worker, the newest one if the browser stopped another. */
+export const inWorker = <T>({ context }: Pick<World, 'context'>, script: string) => context.serviceWorkers().at(-1)!.evaluate(script) as Promise<T>;
+/** What the extension has saved, by name. */
+export const saved = (w: Pick<World, 'context'>) => inWorker<string[]>(w, 'chrome.storage.local.get().then((all) => Object.keys(all).sort())').catch(() => ['no worker']);
+export const mayUseGmail = (w: Pick<World, 'context'>) => inWorker<boolean>(w, `chrome.permissions.contains({ origins: ['${GOOGLE}'] })`);
 
 /** What the person does on the extension's page. A test can't press the browser's own question, so that part is allowed beforehand. */
 export async function turnOn({ context, extension }: World) {

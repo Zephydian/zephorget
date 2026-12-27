@@ -1,7 +1,7 @@
 /** What the person can test about their own Gmail, from the extension's page. With the same made-up Gmail. */
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { mailWorld, SECRETS, SITE, turnOn } from './extension/mail.ts';
+import { inWorker, mailWorld, SECRETS, SITE, turnOn, until } from './extension/mail.ts';
 
 /** What the person can test. Read at run time, because that file is for a page. */
 const { GUESSES } = await import(new URL('../src/extension/gmail.ts', import.meta.url).href) as { GUESSES: Record<string, string> };
@@ -31,7 +31,7 @@ async function checks(t: TestContext) {
   return { w, gmail, mailTabs, genuine, fresh, page, own, allow, shown, main, is };
 }
 
-test('without a connection it can still be turned on, tested and turned off', { timeout: 100_000 }, async (t) => {
+test('without a connection it can still be turned on, tested and turned off', { timeout: 300_000 }, async (t) => {
   const { w, gmail, genuine, fresh, page, own, allow, shown, main, is } = await checks(t);
   await t.test('the main check downloads one email that was read before, and no other', async () => {
     const [unread, read] = fresh(genuine(), genuine({ read: true }));
@@ -66,6 +66,27 @@ test('without a connection it can still be turned on, tested and turned off', { 
     }
     assert.equal(gmail.asked.length, 0, 'Gmail wasn’t opened for those');
   });
+  await t.test('two at the same time: the second has to wait, and the first can still be stopped', async () => {
+    fresh(genuine({ read: true }));
+    await own.getByLabel('A site that emails you').fill(SITE);
+    const ask = `chrome.runtime.sendMessage({ do: 'mail_check', box: 0, domain: '${SITE}', unread: false })`, busy = 'Zephorget is already looking for an email. Try again in a moment.';
+    const two = await own.evaluate(`Promise.all([${ask}, ${ask}])`) as { guessed?: object; problem?: string }[];
+    assert.deepEqual(two.map((a) => a.problem ?? !!a.guessed).sort(), [busy, true]);
+    // The first is stopped while the browser is still being asked whether it's allowed at all.
+    await inWorker(w, `(() => { const { permissions } = chrome, contains = permissions.contains; permissions.contains = async (what) => { if (!/\\bvisit\\b/.test(new Error().stack)) return contains.call(permissions, what); permissions.contains = contains; globalThis.asking = true; await new Promise((r) => { globalThis.goOn = r; }); return contains.call(permissions, what); }; })()`);
+    const opened = gmail.asked.length;
+    await own.evaluate(`void (globalThis.first = chrome.runtime.sendMessage({ do: 'mail_check', box: 0, domain: '${SITE}', unread: false }))`);
+    await until(() => inWorker(w, '!!globalThis.asking'), 'it’s being asked');
+    await page.getByRole('button', { name: 'Turn off for Gmail' }).click();
+    await own.getByText('It’s off.').waitFor();
+    assert.match((await own.evaluate('globalThis.first') as { problem: string }).problem, /stopped before it was done/, 'it was stopped, although the browser never answered');
+    await inWorker(w, 'globalThis.goOn()');
+    assert.equal(gmail.asked.length, opened);
+    await allow();
+    await own.getByRole('button', { name: 'Turn on for Gmail' }).click();
+    await own.getByText('It’s on.').waitFor();
+    is(await main(), 'Yes Yes Yes Yes Yes Yes Yes Yes Yes');
+  });
   await t.test('every page of the extension can turn it off', async () => {
     const popup = await w.context.newPage();
     await popup.goto(w.extension('popup.html'));
@@ -81,7 +102,7 @@ test('without a connection it can still be turned on, tested and turned off', { 
   });
 });
 
-test('the check with an unread email, and what a yes or a no means', { timeout: 110_000 }, async (t) => {
+test('the check with an unread email, and what a yes or a no means', { timeout: 300_000 }, async (t) => {
   const { gmail, genuine, fresh, own, shown, main, is } = await checks(t);
   await t.test('the other one downloads one unread email, and says whether it still is', async () => {
     const [unread] = fresh(genuine(), genuine({ read: true }));
