@@ -44,8 +44,20 @@ test('turning it off, and checks that are due', { timeout: 300_000 }, async (t) 
     gmail.onSource = () => { gmail.onSource = null; void stopWorker(w).then((b) => { back = b; gmail.broken = ''; }); };
     assert.equal(code(await get()), 'done');
     assert.ok(await back!(), 'a new worker did it');
-    await sleep(300);
-    assert.equal(mailTabs(), 0);
+    await until(() => mailTabs() === 0, 'the tab of the stopped one is closed');
+  });
+
+  await t.test('taking the permission away at the very last moment still counts', async () => {
+    fresh(genuine());
+    // The email is there already, and only its tab still has to close.
+    await inWorker(w, `(() => { const { tabs, permissions } = chrome, remove = tabs.remove; tabs.remove = async (id) => { tabs.remove = remove; globalThis.took = await permissions.remove({ origins: ['https://mail.google.com/*'] }); return remove.call(tabs, id); }; })()`);
+    const r = await get();
+    assert.deepEqual([gmail.fetched.length, await inWorker(w, 'globalThis.took')], [1, true], 'it was fetched, and then taken away');
+    assert.equal(code(r), 'mail_off', r.text);
+    await own.getByText('It’s off.').waitFor();
+    await allow();
+    await own.getByRole('button', { name: 'Turn on for Gmail' }).click();
+    await own.getByText('It’s on.').waitFor();
   });
 
   await t.test('for a check, only what came after the opt-out', async () => {

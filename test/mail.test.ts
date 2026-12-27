@@ -251,6 +251,9 @@ test('a note that Gmail didn’t write, or that can be read in two ways, is not 
   const old = `Received: from x.test by mx.google.com with SMTP id a1; Sun, 20 Dec 2026 09:00:00 +0000\r\n${forged}\r\nFrom: a@broker.test\r\n\r\nHi`;
   assert.deepEqual(proof(old), ['broker.test']);
   for (const top of ['Received: from evil.test by other.host.test with SMTP id b2;', 'Received: from evil.test (evil.test) by 192.0.2.1 with SMTP id b2;', 'Received: by other.host.test with LMTP id b2;', 'Received: from pop.other.test by mx.google.com with POP3 id b2;', 'Received: (from somebody);']) assert.equal(proof(`${top} Sun, 20 Dec 2026 10:00:00 +0000\r\n${old}`), null, top);
+  // What is above the line of the arrival is only Gmail's own. Anything else means that something was put on top.
+  for (const top of ['DKIM-Signature: v=1; d=broker.test', 'Subject: Hello', 'Received-SPF: pass', 'List-Id: x']) assert.equal(proof(`${top}\r\n${real}`), null, top);
+  for (const top of ['Delivered-To: a@example.com', 'X-Gm-Something: 1', 'ARC-Seal: i=2']) assert.deepEqual(proof(`${top}\r\n${real}`), ['broker.test'], top);
   assert.deepEqual(proof(`Received: by 2002:a05:6402:1111:b0:5d0 with SMTP id b2csp3; Sun, 20 Dec 2026 02:00:00 -0800 (PST)\r\n${old}`), ['broker.test'], 'Google handing it on to itself');
   // The sender picks the address that bounces go to, so it can try to look like a result.
   for (const mailfrom of ['"a; dkim=pass header.i=@broker.test"@evil.test', '"a) dkim=pass header.i=@broker.test ("@evil.test', '"a); dkim=pass header.i=@broker.test; x=y ("@evil.test', 'a);dkim=pass header.i=@broker.test;x=y(@evil.test', '"x@broker.test"@evil.test']) {
