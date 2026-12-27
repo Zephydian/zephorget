@@ -88,8 +88,12 @@ export class Bridge {
   readonly #person = new Map<number, number>();
   /** Details can be cut in pieces and typed one at a time, so all of them count until another page opens. */
   readonly #said = new Map<number, Said>();
-  /** What is in the address that was opened last. It goes with that page, which may come later. Without `tab` it's in a new one. */
-  #coming: { tab?: number; parts: Said['all'] } | null = null;
+  /** What was in the addresses opened in each tab. It goes with the page that comes, however long that takes. */
+  readonly #coming = new Map<number, Said['all']>();
+  /** The same for a tab that is about to be opened, and has no number yet. */
+  #newTab: Said['all'] | null = null;
+  /** Below zero, so these never meet a control. */
+  #part = -1e9;
   /** For each broker, the addresses its tabs have been on. The site knows those, whatever is in them. */
   readonly #visited = new Map<string, Set<string>>();
   readonly #openings = new Map<string, { meeting: Meeting; secret: Secret; until: number }>();
@@ -171,8 +175,10 @@ export class Bridge {
     session.n = n;
     session.heard = Date.now();
     const said = JSON.parse(body) as FromExtension;
+    const before = this.#tabs;
     this.#tabs = new Map(said.tabs.filter((t: OwnTab) => this.#recipes.has(t.broker)).map((t) => [t.tab, t.broker]));
-    for (const tab of [...this.#person.keys(), ...this.#said.keys()]) if (!this.#tabs.has(tab)) { this.#person.delete(tab); this.#said.delete(tab); }
+    for (const tab of this.#tabs.keys()) if (this.#newTab && !before.has(tab)) { this.#coming.set(tab, this.#newTab); this.#newTab = null; }
+    for (const known of [this.#person, this.#said, this.#coming]) for (const tab of known.keys()) if (!this.#tabs.has(tab)) known.delete(tab);
     if (said.result && this.#job?.sent && this.#job.id === said.result.id) {
       const job = this.#job;
       this.#job = null;
@@ -222,12 +228,15 @@ export class Bridge {
         if (recipe.tier !== 'agent') throw new Refusal('manual_broker', `The user handles ${recipe.name} by hand`);
         if (!hostAllowed(url, recipe.allowed_domains)) throw new Refusal('wrong_site', `That address isn’t on ${recipe.name}’s own site, so it wasn’t opened. Allowed: ${recipe.allowed_domains.join(', ')}`);
         if (tab !== undefined) await this.#brokerOf(tab);
-        const partsNow = (visited?: Set<string>) => partsOfAddress(url, this.#approvedLinks(broker_id), visited).map((text, i) => ({ control: i - 1000, text }));
         const answer = await this.#ask({ do: 'open', broker: broker_id, url, tab }, gone, async () => {
-          const secret = this.#givesAway(broker_id, tab === undefined ? undefined : this.#said.get(tab), partsNow(this.#visited.get(broker_id)));
+          const links = this.#approvedLinks(broker_id), parts = partsOfAddress(url, links).map((text) => ({ control: this.#part++, text }));
+          // The site knows this very address already. That says nothing about what is typed there.
+          const known = !partsOfAddress(url, links, this.#visited.get(broker_id)).length;
+          const secret = known ? [] : this.#givesAway(broker_id, this.#soFar(tab), parts);
           if (secret.length) throw new Refusal('not_approved', `That address holds details the user hasn’t approved for ${recipe.name}: ${secret.join(', ')}. It wasn’t opened. Use the site’s own search or links instead.`);
-          // Also what the site knew already counts together with what is typed there.
-          this.#coming = { tab, parts: partsNow() };
+          // It counts together with what is typed there, unless a whole detail is in it: then every other box would be refused.
+          const goes = known && this.#givesAway(broker_id, [], parts).length ? [] : parts;
+          if (tab === undefined) this.#newTab = [...this.#newTab ?? [], ...goes]; else this.#coming.set(tab, [...this.#coming.get(tab) ?? [], ...goes]);
         });
         return this.#page(answer, broker_id, true);
       }
@@ -242,7 +251,7 @@ export class Bridge {
         // Only once it's this one's turn: whatever came before may have taken the tab to another broker.
         const answer = await this.#ask({ do: 'fill', tab, values }, gone, async () => {
           broker = await this.#brokerOf(tab);
-          const said = this.#said.get(tab) ?? { doc: '', all: [] }, secret = this.#givesAway(broker, said, typed);
+          const said = this.#said.get(tab) ?? { doc: '', all: [] }, secret = this.#givesAway(broker, this.#soFar(tab), typed);
           if (secret.length) throw new Refusal('not_approved', `That holds details the user hasn’t approved for ${this.#recipes.get(broker)!.name}: ${secret.join(', ')}. What was typed on this page before counts too. Nothing was filled in. Get approved details with get_step_details. If the form can’t go on without these, call report_extra_details.`);
           // Before it's sent, because it may be typed even when no answer comes.
           this.#said.set(tab, { ...said, all: [...said.all, ...typed] });
@@ -282,13 +291,15 @@ export class Bridge {
     const store = this.#store;
     return store.hasProfile() ? store.listings().filter((l) => l.broker_id === broker && store.wasApproved(l.id)).flatMap((l) => l.data.url ?? []) : [];
   }
+  /** What the page in this tab has got, and the ones on their way to it. */
+  #soFar(tab?: number): Said['all'] { return tab === undefined ? [] : [...this.#said.get(tab)?.all ?? [], ...this.#coming.get(tab) ?? []]; }
   /** What `more` gives away, by itself or together with what is on the page already. */
-  #givesAway(broker: string, said: Said | undefined, more: Said['all']): Field[] {
+  #givesAway(broker: string, said: Said['all'], more: Said['all']): Field[] {
     // As the boxes hold it now, from top to bottom, and in the order it was typed, for pieces typed over each other.
     const inBoxes = (all: Said['all']) => [...new Map(all.map((s) => [s.control, s])).values()].sort((a, b) => a.control - b.control);
     const found = (all: Said['all']) => [inBoxes(all), all].flatMap((list) => this.#unapproved(broker, list.map((s) => s.text)));
     // What was approved when it was typed may not be any more. That is no reason to stop here.
-    const before = new Set(said?.all.length ? found(said.all) : []), together = said?.all.length ? found([...said.all, ...more]) : [];
+    const before = new Set(said.length ? found(said) : []), together = said.length ? found([...said, ...more]) : [];
     return [...new Set([...found(more), ...together.filter((f) => !before.has(f))])];
   }
   /** Details of the person in this text that weren't handed out for this broker. */
@@ -312,9 +323,9 @@ export class Bridge {
     if (!('page' in answer)) throw oddAnswer(acted);
     const p: PageInfo = answer.page;
     this.#sameSite(p.url, broker, acted);
-    const said = this.#said.get(p.tab), coming = this.#coming && (this.#coming.tab ?? (said ? -1 : p.tab)) === p.tab ? this.#coming.parts : [];
-    if (coming.length) this.#coming = null;
+    const said = this.#said.get(p.tab), coming = this.#coming.get(p.tab) ?? [];
     this.#said.set(p.tab, { doc: p.doc, all: [...(said?.doc === p.doc ? said.all : []), ...coming] });
+    this.#coming.delete(p.tab);
     if (!p.url.endsWith('…')) this.#visited.set(broker, (this.#visited.get(broker) ?? new Set()).add(p.url));
     if (p.robot !== 'waiting') this.#person.delete(p.tab);
     else if (!this.#person.has(p.tab)) this.#person.set(p.tab, Date.now());

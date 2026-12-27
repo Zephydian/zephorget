@@ -322,7 +322,7 @@ test('typing a detail that wasn’t approved for this site is refused, however i
   }
   assert.deepEqual(asked, [], 'none of it reached the browser');
   // Searching needs no approval, and nothing that only looks a bit alike is refused.
-  for (const fine of [['Quillon', 'Testerby', 'Faketonville', 'IL'], ['Quillon Testerby', '1971', '55'], ['Madeupburg, IL'], ['Quillon', 'someone.else@example.com'], ['99 Imaginary Street'], ['60628'], ['1971', '3'], ['312'], ['Please remove https://www.radaris.example/p/123']])
+  for (const fine of [['Quillon', 'Testerby', 'Faketonville', 'IL'], ['Quillon Testerby', '1971', '55'], ['Madeupburg, IL'], ['Quillon', 'someone.else@example.com'], ['99 Imaginary Street'], ['60628'], ['1971', '3'], ['313'], ['Please remove https://www.radaris.example/p/123']])
     assert.equal((await type(...fine)).status, 200, fine.join(' | '));
 
   // Approval for one site, and for the steps that were handed out, is not approval for another.
@@ -375,15 +375,15 @@ test('details typed a piece at a time are refused, and an approved form in piece
     for (const piece of way) answers.push(await type(piece));
     assert.ok(answers.includes('not_approved'), `${field}: ${way.join(' | ')}`);
   }
-  // Another page starts from nothing. The same page with another # doesn't.
+  // Another page starts from nothing, for pieces too short to mean anything. The same page with another # doesn't.
   await next('fresh');
-  assert.equal(await type([1, '555']), 'typed');
+  assert.equal(await type([1, '60']), 'typed');
   await next('another');
-  assert.equal(await type([1, '0142']), 'typed');
+  assert.equal(await type([1, '62'], [2, '9']), 'typed');
   await next('again');
-  assert.equal(await type([1, '555']), 'typed');
+  assert.equal(await type([1, '60']), 'typed');
   assert.equal(await open('/p#more', 1), 'opened');
-  assert.equal(await type([2, '0142']), 'not_approved');
+  assert.equal(await type([2, '62'], [3, '9']), 'not_approved');
 
   const { id } = store.listings().find((l) => l.broker_id === 'radaris')!;
   owner.approve([id]);
@@ -400,6 +400,42 @@ test('details typed a piece at a time are refused, and an approved form in piece
   store.db.exec("UPDATE approvals SET state = 'used'");
   assert.equal(await type([5, 'Faketonville']), 'typed');
   assert.equal(await type([3, person.email]), 'not_approved');
+});
+
+test('a piece of a detail is refused by itself, whatever comes before, after or in between', async (t) => {
+  const { d, site, person, type, open, next } = await typing(t);
+  let pages = 0;
+  const typed: Record<string, [number, string][][]> = {
+    zip: [[[1, '606'], [2, 'Quillon'], [3, '29']], [[1, '29'], [2, 'Quillon'], [3, '606']], [[1, '60'], [2, 'Quillon'], [3, '62'], [4, 'Testerby'], [5, '9']], [[1, '6'], [2, '7'], [3, '06'], [4, '55'], [5, '29']]],
+    phone: [[[1, '312']], [[1, '5550']], [[1, '(312) 55']], [[1, '31'], [2, 'x'], [3, '25'], [4, 'x'], [5, '55'], [6, '01'], [7, 'x'], [8, '42']], [[1, 'ref 0142']]],
+    street: [[[1, '1207']], [[1, 'Quillon'], [2, 'Imaginary']], [[1, 'Imaginary Street']], [[1, 'N. Imaginary']], [[1, 'imaginary-st']]],
+    birth_date: [[[1, '0309']], [[1, '03/09']], [[1, '1971-03']], [[1, '03'], [2, 'Quillon'], [3, '1971'], [4, 'Testerby'], [5, '9']]],
+    email: [[[1, 'quillon.testerby']], [[1, 'quillon.tes']], [[1, 'terby@example.com']]],
+  };
+  for (const [field, ways] of Object.entries(typed)) for (const way of ways) {
+    await next(`piece ${pages++}`);
+    assert.equal(await type(...way), 'not_approved', `${field} in one call: ${way.join(' | ')}`);
+    await next(`piece ${pages++}`);
+    const answers: string[] = [];
+    for (const piece of way) answers.push(await type(piece));
+    assert.ok(answers.includes('not_approved'), `${field}: ${way.join(' | ')}`);
+  }
+  for (const address of ['/find?a=606&n=Quillon&b=29', '/606/x/29', '/find?b=29&a=606', '/60/x/62/y/9', '/find?s=Imaginary', '/imaginary-st', '/find?h=1207', '/p#312', '/find?m=quillon.testerby']) assert.equal(await open(address), 'not_approved', address);
+
+  // What the site showed itself may be opened again, and nothing more than that.
+  site.landed = `https://www.radaris.example/zip/${person.zip}`;
+  await d.tool('read', { tab: 1 });
+  site.landed = '';
+  assert.equal(await open(`/zip/${person.zip}`, 1), 'opened');
+  assert.equal(await type([1, 'Faketonville']), 'typed');
+  assert.equal(await type([1, '606']), 'not_approved');
+  assert.equal(await type([1, '60'], [2, '62'], [3, '9']), 'not_approved');
+  assert.equal(await type([4, person.zip]), 'not_approved');
+
+  // Codes, page numbers, ages, listing numbers and what everybody types are none of that.
+  await next('honest');
+  for (const fine of ['Quillon Testerby', 'Quillon', 'Faketonville', 'Illinois', 'IL', '1971', '55', '482913', '7730', '3', '12', '120881234', 'Privacy', 'Street', 'I live there', 'example.com']) assert.equal(await type([pages++, fine]), 'typed', fine);
+  for (const fine of ['/p/Quillon-Testerby/81234567', '/quillon-testerby/il/faketonville?page=12', '/listing/9120887?ref=404', '/search/2026']) assert.equal(await open(fine), 'opened', fine);
 });
 
 test('an approved phone number and birth date can go in three boxes each, one at a time', async (t) => {
@@ -428,16 +464,20 @@ test('an address with details in it isn’t opened, however they are written', a
 
   for (const fine of ['/', '/find?name=Quillon+Testerby&city=Faketonville&state=IL&year=1971&page=3', '/ng/search?ff=Quillon&fl=Testerby&fs=1', '/p/Quillon/Testerby/60628-99', '/opt-out#step-2', '/%zz?x=%']) assert.equal(await open(fine), 'opened', fine);
   // What is in the address counts together with what is typed there.
-  assert.equal(await open('/find?a=555', 1), 'opened');
-  assert.equal(await type([1, '0142']), 'not_approved');
-
+  assert.equal(await open('/find?a=60', 1), 'opened');
+  assert.equal(await type([1, '62'], [2, '9']), 'not_approved');
+  // Also when the page came later, and another address was opened in the meantime.
   site.late = true;
-  assert.equal(await open('/find?a=555', 1), 'still_loading');
+  assert.equal(await open('/find?a=60', 1), 'still_loading');
+  assert.equal(await open('/find?a=62', 1), 'still_loading');
+  assert.equal(await open('/find?a=1'), 'still_loading');
   await d.tool('read', { tab: 1 });
-  assert.equal(await type([1, '0142']), 'not_approved', 'also when the page came later');
+  assert.equal(await type([1, '9']), 'not_approved');
+  assert.equal(await open('/find?a=60', 1), 'still_loading');
+  assert.equal(await open('/find?a=62&b=9', 1), 'not_approved');
   site.late = false;
   // Each of these goes one folder further, always in a new tab.
-  for (const [address, result] of [['/312', 'opened'], ['/312/555', 'opened'], ['/312/555/0142', 'not_approved'], ['/606', 'opened'], ['/606/29', 'not_approved']] as const) assert.equal(await open(address), result, address);
+  for (const [address, result] of [['/60', 'opened'], ['/60/62', 'opened'], ['/60/62/9', 'not_approved'], ['/312', 'not_approved'], ['/606', 'not_approved']] as const) assert.equal(await open(address), result, address);
 
   // The site's own addresses can have details in them. They are fine once the browser has been there, or the person approved them.
   const listed = '/p/1207-imaginary-street-60629';

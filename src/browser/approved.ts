@@ -32,6 +32,13 @@ const inPieces = (boxes: string[][], number: string) => boxes.some((_, i) => {
   return false;
 });
 
+/** Short pieces in this order make up the number, whatever is in between. Longer ones are refused one by one already. */
+function addsUp(boxes: string[][], number: string): boolean {
+  const reached = new Set([0]);
+  for (const b of boxes) if (b.length === 1 && /^\d{1,2}$/.test(b[0]!)) for (const n of [...reached]) if (number.startsWith(b[0]!, n)) reached.add(n + b[0]!.length);
+  return reached.has(number.length);
+}
+
 /** An address as people shorten it: the number and the name, without directions, the kind of street or the apartment. */
 function streetForms(street: string): { whole: string[]; core: string[] } {
   const whole = words(clean(street)).filter((w) => !DIRECTIONS.has(w));
@@ -51,6 +58,40 @@ function hasDate(iso: string, boxes: string[][]): boolean {
   const alone = boxes.filter((b) => b.length === 1).map((b) => b[0]!);
   if (alone.some((a, i) => a === y && alone.some((b, j) => j !== i && isMonth(b) && alone.some((c, k) => k !== i && k !== j && isDay(c))))) return true;
   return boxes.some((b) => { const run = digits(b.join('')); return b.some((w) => [y + m + d, m + d + y, d + m + y].includes(w)) || (b.length === 1 && [m + d + y.slice(2), d + m + y.slice(2), y.slice(2) + m + d].includes(run)); });
+}
+
+/** The date in digits, the ways forms ask for it. */
+const dateRuns = (iso: string) => { const [y, m, d] = iso.split('-') as [string, string, string]; return [y + m + d, m + d + y, d + m + y]; };
+
+/** Words that are in the name of a street and just as often in something else people type or a site has in its addresses. */
+const COMMON = new Set([...MONTHS, ...`main park lake church high mill hill view center centre school river spring springs union county country home house garden forest valley ridge
+  search privacy contact support removal remove about terms people person profile report results record records public other family friend health safety work business state city first last name street address phone email number
+  alabama alaska arizona arkansas california colorado connecticut delaware florida georgia hawaii idaho illinois indiana iowa kansas kentucky louisiana maine maryland massachusetts michigan minnesota mississippi missouri montana
+  nebraska nevada hampshire jersey mexico york carolina dakota ohio oklahoma oregon pennsylvania rhode island tennessee texas utah vermont virginia washington wisconsin wyoming columbia`.split(/\s+/)]);
+
+/**
+ * What a single piece says by itself: part of a number, the name of the street, or part of the email. Putting pieces together
+ * always leaves a way around, with something else in between or in another order, so these are refused without looking at the rest.
+ */
+function pieceOf(field: (typeof GUARDED)[number], value: string, text: string, person: Profile, open: string[]): boolean {
+  const own = [person.first_name, person.middle_name, person.last_name, ...person.other_names ?? [], person.city, ...person.past_cities ?? []].flatMap((x) => words(clean(x ?? '')));
+  if (field === 'email') {
+    const piece = text.trim(), [name = ''] = clean(value).split('@'), at = clean(value).indexOf(piece);
+    if (piece.length < 5 || at < 0 || at >= name.length) return false;
+    // "quillon-testerby" in an address is only the name, and so is one word of it.
+    if (/[.@\d]/.test(piece)) return true;
+    return piece === name && !COMMON.has(piece) && !words(piece).every((w) => own.includes(w));
+  }
+  if (field === 'street') {
+    const street = words(clean(value)).filter((w) => !DIRECTIONS.has(w)), piece = words(text).filter((w) => !DIRECTIONS.has(w));
+    const tells = (w: string) => w.length > 3 && /^\p{L}+$/u.test(w) && !ENDINGS.has(w) && !COMMON.has(w) && !own.includes(w);
+    if (piece.every((w) => street.includes(w)) && piece.some(tells)) return true;
+  }
+  const number = digits(value).replace(/^1(?=\d{10}$)/, '');
+  const runs = field === 'birth_date' ? dateRuns(value) : field === 'street' ? [words(clean(value)).find((w) => /^\d+$/.test(w)) ?? ''] : field === 'phone' ? [`1${number}`] : [number];
+  const says = (run: string) => runs.some((r) => r.includes(run)) && !open.some((o) => o.includes(run));
+  // In a longer text three digits can be anything.
+  return /\p{L}/u.test(text) ? words(text).some((w) => /^\d{4,}$/.test(w) && says(w)) : digits(text).length > 2 && says(digits(text));
 }
 
 /** Addresses write things as %20 or +, and sometimes twice over. A broken one stays as it is. */
@@ -93,6 +134,8 @@ export function unapproved(texts: string[], person: Profile, released: ReadonlyS
   const street = open('street') ? streetForms(open('street')!) : null;
   const boxes = texts_.map((t) => { const list = words(t); if (!street) return list; const short = list.filter((w) => !DIRECTIONS.has(w)); return indexOf(short, street.core) < 0 ? list : without(without(short, street.whole), street.core); });
   const joined = texts_.join(' '), run = digits(joined);
+  // The birth year is for searching. Numbers that were approved can have the same digits in them.
+  const numbers = [person.birth_year ?? '', ...(['phone', 'street', 'zip'] as const).flatMap((f) => (released.has(f) ? digits(person[f] ?? '') : [])), ...(released.has('birth_date') && person.birth_date ? dateRuns(person.birth_date) : [])];
 
   const found: Record<(typeof GUARDED)[number], (value: string) => boolean> = {
     email(value) {
@@ -101,11 +144,11 @@ export function unapproved(texts: string[], person: Profile, released: ReadonlyS
     },
     phone(value) {
       const number = digits(value).replace(/^1(?=\d{10}$)/, '');
-      return number.length >= 7 && (run.includes(number) || (number.length === 10 && (texts_.some((t) => digits(t) === number.slice(3)) || inPieces(boxes, number.slice(3)))));
+      return number.length >= 7 && (run.includes(number) || addsUp(boxes, number) || (number.length === 10 && (texts_.some((t) => digits(t) === number.slice(3)) || inPieces(boxes, number.slice(3)) || addsUp(boxes, number.slice(3)))));
     },
     zip(value) {
       if (boxes.flat().some((w) => w === value || (/^\d{9}$/.test(w) && w.startsWith(value))) || boxes.some((b) => b.every((w) => /^\d*$/.test(w)) && b.join('') === value)) return true;
-      return inPieces(boxes, value);
+      return inPieces(boxes, value) || addsUp(boxes, value);
     },
     street(value) {
       const { core } = streetForms(value), all = boxes.flat().filter((w) => !DIRECTIONS.has(w)), [number = '', ...name] = core;
@@ -114,5 +157,5 @@ export function unapproved(texts: string[], person: Profile, released: ReadonlyS
     },
     birth_date: (value) => hasDate(value, boxes),
   };
-  return closed.filter((f) => found[f](person[f]!));
+  return closed.filter((f) => found[f](person[f]!) || texts_.some((t) => pieceOf(f, person[f]!, t, person, numbers)));
 }
