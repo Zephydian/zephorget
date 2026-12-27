@@ -105,7 +105,7 @@ export async function formPages(): Promise<{ more: RequestListener extends (...a
       if (url.pathname === '/leave') { res.writeHead(302, { Location: 'https://elsewhere.test/landed' }).end(); return true; }
       if (url.pathname === '/react.js') { res.writeHead(200, { 'Content-Type': 'text/javascript' }).end(script); return true; }
       const ms = Number(url.searchParams.get('ms') ?? (url.pathname === '/slow' ? 4500 : 0));
-      if (url.pathname === '/slow') { setTimeout(() => html('<h1>Slow page</h1>'), ms); return true; }
+      if (url.pathname === '/slow') { setTimeout(() => { res.setHeader('Cache-Control', 'no-store'); html('<h1>Slow page</h1><a href="/terms">On</a>'); }, ms); return true; }
       if (url.pathname === '/sent') { let body = ''; req.on('data', (c) => { body += c; }).on('end', () => { note.body = body; setTimeout(() => html(`<h1>Sent</h1><p>${body.replace(/[<&]/g, ' ')}</p>`), ms); }); return true; }
       return pages[url.pathname] ? html(pages[url.pathname]!) : false;
     },

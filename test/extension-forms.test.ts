@@ -45,6 +45,9 @@ test('what a press did, or may have done', { timeout: 120_000 }, async (t) => {
     assert.match(page_text, /line 12\./, 'a page that is still adding to itself isn’t finished');
     await press(call, tab, page_text, 'On');
     assert.match((await call('browser_back', { tab })).data.page_text, /# Later.*line 12\./s);
+    const slow = await open('/slow?ms=1500');
+    assert.match((await press(call, slow.tab, slow.page_text, 'On')).data.page_text, /These are the terms/);
+    assert.match((await call('browser_back', { tab: slow.tab })).data.page_text, /# Slow page/, 'not the page it is leaving');
   });
   await t.test('a page that changes while it is read is read once more', async () => {
     const { tab } = await open('/terms');
