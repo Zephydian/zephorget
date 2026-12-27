@@ -68,7 +68,7 @@ function App() {
         {route.screen === 'profile' && <ProfileScreen {...props} open={route.detail} />}
         {route.screen === 'settings' && <SettingsScreen {...props} extension={extension} onDeleted={(forgotten) => {
           deleted.current = true;
-          setGate({ title: 'Everything is deleted', text: `${forgotten ? '' : 'One thing is left: your browser didn’t answer, so its Zephorget extension may still remember this pairing. Click its icon, open Connect and press Disconnect, or remove the extension. '}You can close this page. Run “npx zephorget@latest” to start fresh.` });
+          setGate({ title: 'Everything is deleted', text: `${forgotten ? '' : 'One thing is left: your browser didn’t answer, so its Zephorget extension may still remember this pairing, and may still be allowed to use Gmail if you turned that on. Click its icon and open Connect. Press Disconnect and “Turn off for Gmail” if you see them there, or remove the extension. '}You can close this page. Run “npx zephorget@latest” to start fresh.` });
         }} />}
       </div></main>
       {open && <ChatPanel talk={talk} view={talk.view} width={chatWidth} onWidth={resize} onClose={() => setOpen(false)} />}

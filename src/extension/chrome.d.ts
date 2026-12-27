@@ -21,7 +21,13 @@ declare namespace chrome {
     function create(name: string, info: { periodInMinutes: number }): Promise<void>;
     function clear(name: string): Promise<boolean>;
   }
-  namespace permissions { function contains(wanted: { origins: string[] }): Promise<boolean> }
+  namespace permissions {
+    interface Some { origins: string[] }
+    const onRemoved: Event<(what: Some) => void>;
+    function contains(wanted: Some): Promise<boolean>;
+    function request(wanted: Some): Promise<boolean>;
+    function remove(what: Some): Promise<boolean>;
+  }
   namespace tabs {
     interface Tab { id?: number; url?: string; pendingUrl?: string; title?: string; status?: string; active?: boolean; windowId?: number; discarded?: boolean }
     const onRemoved: Event<(tabId: number) => void>;

@@ -61,8 +61,6 @@ export const SETTINGS = {
 } as const;
 /** Smallest and largest allowed value. */
 export const NUMBER_SETTINGS = { recheck_days: [7, 365], chat_width: [320, 1200] } as const;
-/** Where Claude opens the person's inbox. Only these webmail sites, so it can't be pointed anywhere else. */
-export const WEBMAIL = ['mail.google.com', 'outlook.live.com', 'outlook.office.com', 'mail.yahoo.com', 'app.fastmail.com', 'mail.proton.me', 'www.icloud.com', 'mail.aol.com'] as const;
 export type Settings = { [K in keyof typeof SETTINGS]: (typeof SETTINGS)[K][number] } & { [K in keyof typeof NUMBER_SETTINGS]: number } & { inbox_url: string };
 
 export function defaultDir(): string {

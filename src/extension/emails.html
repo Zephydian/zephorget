@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Confirmation emails</title><link rel="stylesheet" href="pages.css"><script type="module" src="emails.js"></script></head>
+<body class="wide">
+<main id="emails" hidden>
+  <h1>Let your agent get confirmation emails from Gmail?</h1>
+  <p>Many sites email you a link before they remove you, or write back when they won’t. Your agent can get that one email for you. This is off until you turn it on here.</p>
+  <h2>What your browser allows</h2>
+  <p>Your whole Gmail. The browser’s permission is for everything on mail.google.com, in every account you’re signed in to there. It has no smaller one.</p>
+  <h2>What Zephorget limits itself to</h2>
+  <p>It opens your Gmail in a tab of its own, searches it for emails from the site your agent is working on, and closes the tab again. To find the right one, it looks at the newest message in each conversation with that site, which can be one you wrote. It passes on only the newest one that came after your request, and only while that site’s email is expected or a check is due. Gmail’s own notes on the email have to show that it really comes from the site’s address. Nothing else from your inbox goes from this extension to your agent, and the extension never sends, deletes or moves an email. It isn’t certain yet that Gmail leaves the email unread.</p>
+  <p class="small">This is only about this extension. If your agent can use your browser in another way too, that has its own rules.</p>
+  <h2>Where the email goes</h2>
+  <p>The text of that email goes to Zephorget on this computer, and from there to the AI company behind your agent<span id="company"></span>. Zephorget doesn’t save it.</p>
+  <h2>When it works</h2>
+  <p>Only with the email address in your profile, and only while “Confirmation emails” in Zephorget’s Settings says that your agent opens them. You can turn it off here or there at any time.</p>
+  <p id="state" role="status"></p>
+  <div class="acts"><button id="on" hidden>Turn on for Gmail</button><button id="off" class="calm" hidden>Turn off</button></div>
+  <p id="problem" role="alert"></p>
+  <details id="test" hidden><summary>Check that Zephorget understands your Gmail</summary>
+    <p>This works without being connected to Zephorget. The results say only Yes, NO or Not tested. A NO can come with a few fixed words on why. They never say what is in an email.</p>
+    <form>
+      <label for="domain">A site that emails you, such as example.com</label><p class="small" id="hint">You can also paste an address it writes from, or its web address.</p><input id="domain" aria-describedby="hint" autocomplete="off" spellcheck="false" required>
+      <label for="box">Gmail account number</label><input id="box" type="number" min="0" max="99" value="0" required>
+      <p class="small">0 is the first account you signed in to, and 1 is the second. It’s the number after /u/ in your Gmail’s address. This check can’t tell you whose account it is. To see that, open mail.google.com/mail/u/<span id="which">0</span>/ yourself.</p>
+      <h2>The main check</h2>
+      <p>It searches that account for emails from the site, and then for a site that doesn’t exist. It downloads one email from the site that you have already read. It doesn’t open it, and it leaves unread emails alone.</p>
+      <button id="main">Check</button>
+      <p id="main_problem" class="problem" role="alert"></p>
+      <p id="main_says" role="status"></p>
+      <ul id="main_results"></ul>
+      <h2>Does an unread email stay unread?</h2>
+      <p>You can skip this one. It downloads one unread email from the site, and then looks whether Gmail still shows it as unread. It may show as read afterwards.</p>
+      <button id="unread" class="calm">Check with an unread email</button>
+      <p id="unread_problem" class="problem" role="alert"></p>
+      <p id="unread_says" role="status"></p>
+      <ul id="unread_results"></ul>
+    </form>
+  </details>
+</main>
+</body>
+</html>

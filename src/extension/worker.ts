@@ -7,7 +7,11 @@ import {
   type After, type Answer, type Command, type Entry, type Envelope, type Filled, type FromDashboard, type FromExtension, type Meeting, type PageInfo, type SiteInfo, type TabInfo,
 } from '../browser/protocol.ts';
 import { hostAllowed } from '../core/hosts.ts';
+import { checkMail, mailOff, mailOn, readMail, stopMail } from './mail.ts';
+import { No } from './no.ts';
 import type { Ask, Locked, PageAnswer, Request } from './page.ts';
+import type { NotEmpty } from './gmail.ts';
+import type { Guessed } from './mailbox.ts';
 import { cut, plain } from './text.ts';
 
 type Secret = Uint8Array<ArrayBuffer>;
@@ -26,12 +30,10 @@ interface Own {
 }
 interface State { port: number | null; tabs: Record<string, Own>; nextTab: number; /** The last command that arrived. */ last: number; /** The site the agent used last. */ broker: string | null; /** The window the agent's tabs are in. */ window?: number }
 /** What the extension's own pages show. */
-export interface Status { agreed: boolean; paired: boolean; connected: boolean; company: string; broker: string | null; /** Which Zephorget, when more than one is open. */ port: number | null }
-export type FromPage = { do: 'status' } | { do: 'agree' } | { do: 'pair'; code: string } | { do: 'disconnect' } | { do: 'give' };
-export type ToPage = { status: Status; problem?: string };
+export interface Status { agreed: boolean; paired: boolean; connected: boolean; company: string; broker: string | null; /** Which Zephorget, when more than one is open. */ port: number | null; /** It may use the person's mail, whether or not it's connected. */ mail: boolean }
+export type FromPage = { do: 'status' } | { do: 'agree' } | { do: 'pair'; code: string } | { do: 'disconnect' } | { do: 'give' } | { do: 'mail_off' } | { do: 'mail_check'; box: number; domain: string; unread: boolean };
+export type ToPage = { status: Status; problem?: string; /** What the person's own test of the mail site found. */ guessed?: Guessed; /** Why its search for nothing didn't look like that. */ odd?: NotEmpty };
 
-/** `maybe`: it had already started, so nobody can be sure that it didn't happen. */
-class No extends Error { readonly code: string; readonly maybe: boolean; constructor(code: string, message: string, maybe = false) { super(message); this.code = code; this.maybe = maybe; } }
 const STILL_LOADING = () => new No('still_loading', 'The page you opened hasn’t come yet, so there is nothing to read. Use browser_wait, and don’t open it again.');
 const MAX_TABS = 20;
 /** How long things may take, in milliseconds. */
@@ -93,7 +95,7 @@ async function attempt(port: number): Promise<boolean> {
     const met = await meet(port, 'connect', async () => { const saved = connected || !await kept('agreed') ? null : await kept<string>('secret'); return saved ? fromText(saved) : null; });
     if (!connected) begin(port, met);
   } catch (error) {
-    if (error instanceof No && error.code === 'not_paired' && port === state.port) await disconnect();
+    if (error instanceof No && error.code === 'not_paired' && port === state.port) { await disconnect(); await mailOff(); }
   }
   return connected;
 }
@@ -123,6 +125,7 @@ function begin(port: number, session: { id: string; secret: Secret }) {
 /** Zephorget was closed. Its tabs go too, except one where the person is in the middle of a robot check: that is left to them. */
 async function gone() {
   state.port = null;
+  await stopMail();
   await closeTabs((_, t) => !t.waiting);
   await Promise.all([save(), chrome.alarms.clear('connect')]);
 }
@@ -141,11 +144,16 @@ async function converse(port: number, session: { id: string; secret: Secret }, c
     if (name !== company) { company = name; await chrome.storage.local.set({ company }); }
     said = {};
     if (command) { state.last = command.id; await save(); }
-    if (command) said.result = await perform(command.command).then((answer) => ({ id: command.id, answer }), (error: unknown) => ({ id: command.id, ...(error instanceof No ? { code: error.code, message: error.message, maybe: error.maybe } : { code: 'browser_error', message: 'The browser couldn’t finish that.', maybe: true }) }));
+    if (command) said.result = await perform(command.command, () => wanted(port, session, command.id)).then((answer) => ({ id: command.id, answer }), (error: unknown) => ({ id: command.id, ...(error instanceof No ? { code: error.code, message: error.message, maybe: error.maybe } : { code: 'browser_error', message: 'The browser couldn’t finish that.', maybe: true }) }));
     await save(); // Also tells the browser that the worker is still busy.
     // Forget first and then say so, so that it's true.
     if (command?.command.do === 'forget') { await disconnect(); await post(port, 'turn', await sign(session, n + 1, said)).catch(() => {}); return; }
   }
+}
+/** While an email is looked for, nothing else gets through to us. So we ask whether it's still wanted. Both sides sign, like everywhere else. */
+async function wanted(port: number, { id, secret }: { id: string; secret: Secret }, job: number): Promise<boolean> {
+  const nonce = toText(random()), { mac } = await post(port, 'wanted', { session: id, job, nonce, mac: toText(await mix(secret, ['wanted', job, nonce])) });
+  return fits(secret, ['still wanted', job, nonce], String(mac));
 }
 async function sign({ id, secret }: { id: string; secret: Secret }, n: number, said: Partial<FromExtension>) {
   const body = JSON.stringify({ ...said, tabs: [] } satisfies FromExtension);
@@ -162,6 +170,7 @@ async function closeTabs(which: (number: number, tab: Own) => boolean = () => tr
 /** Forgets the pairing, and closes the agent's tabs with it. */
 async function disconnect() {
   talk = null; connected = false; company = '';
+  await stopMail();
   await chrome.storage.local.remove(['secret', 'company']);
   await closeTabs();
   state = { ...state, port: null, tabs: {}, broker: null };
@@ -326,7 +335,7 @@ const keepAwake = (id: number) => chrome.tabs.update(id, { autoDiscardable: fals
 /** For everything that goes wrong once something has started. */
 const begun = (error: unknown): never => { throw error instanceof No ? new No(error.code, error.message, true) : new No('browser_error', 'The browser couldn’t finish that.', true); };
 
-async function perform(c: Command): Promise<Answer> {
+async function perform(c: Command, still: () => Promise<boolean>): Promise<Answer> {
   if (c.do === 'open') {
     const { domains, name } = site(c.broker);
     if (!hostAllowed(c.url, domains)) throw new No('wrong_site', `The browser extension doesn’t know that address as ${name}’s own site, so it wasn’t opened.`);
@@ -360,6 +369,9 @@ async function perform(c: Command): Promise<Answer> {
     }));
     return { tabs: tabs.filter((t) => t !== null) };
   }
+  // The site counts as the one being worked on, so the person can hand over the page that its link opens.
+  if (c.do === 'mail') { const from = site(c.broker); state.broker = c.broker; await save(); return readMail(c, from, newTab, still); }
+  if (c.do === 'forget') await mailOff();
   if (c.do === 'close' || c.do === 'forget') {
     await closeTabs((number) => c.do === 'forget' || c.tab === undefined || c.tab === number);
     await save();
@@ -473,7 +485,7 @@ async function pair(code: string) {
   begin(read.port, met);
 }
 
-const status = async (): Promise<Status> => ({ agreed: !!await kept('agreed'), paired: !!await kept('secret'), connected, company: company || (await kept<string>('company') ?? ''), broker: state.broker && SITES[state.broker] ? SITES[state.broker]!.name : null, port: connected ? state.port : null });
+const status = async (): Promise<Status> => ({ agreed: !!await kept('agreed'), paired: !!await kept('secret'), connected, company: company || (await kept<string>('company') ?? ''), broker: state.broker && SITES[state.broker] ? SITES[state.broker]!.name : null, port: connected ? state.port : null, mail: await mailOn() });
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   // Only our own pages. Scripts inside websites come with the website's address instead.
@@ -484,7 +496,9 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     try {
       if (m.do === 'agree') await chrome.storage.local.set({ agreed: new Date().toISOString() });
       if (m.do === 'pair') await pair(m.code);
-      if (m.do === 'disconnect') { await disconnect(); await chrome.storage.local.remove('agreed'); }
+      if (m.do === 'mail_off') await mailOff();
+      if (m.do === 'mail_check') return { ...await checkMail(m.box, m.domain, m.unread, newTab), status: await status() };
+      if (m.do === 'disconnect') { await disconnect(); await mailOff(); await chrome.storage.local.remove('agreed'); }
       if (m.do === 'give') await give();
       return { status: await status() };
     } catch (error) { return { status: await status(), problem: error instanceof No ? error.message : 'Something went wrong. Try again.' }; }

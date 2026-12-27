@@ -43,5 +43,5 @@ export interface Driver { readonly info: AgentInfo; /** For an agent that can be
 /** One plain line for each of Zephorget's own tools, the same for every agent. */
 export const didWithZephorget = (tool: string): string | null => ({
   get_pending_actions: 'Checked what needs doing', record_search: 'Saved what it found', get_step_details: 'Got the details you approved',
-  report_extra_details: 'Stopped to ask you about something new', record_submission: 'Saved the progress', record_check: 'Saved the check',
+  report_extra_details: 'Stopped to ask you about something new', record_submission: 'Saved the progress', record_check: 'Saved the check', get_confirmation_email: 'Looked for the site’s email',
 } as Record<string, string>)[tool] ?? null;

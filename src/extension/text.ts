@@ -4,3 +4,9 @@ export const tidy = (text: string) => text.normalize('NFKC').replace(/[\p{Cf}\u0
 /** Only what Zephorget adds itself is in [square brackets], so nothing a site writes can pass for it, however it's put together. */
 export const plain = (text: string) => tidy(text).replace(/[“”„‟″‶❝❞〝〞〟«»]/g, '"').replace(/[^\P{Ps}({‚]|[⎡⎢⎣]/gu, '(').replace(/[^\P{Pe})}]|[⎤⎥⎦]/gu, ')');
 export const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text);
+/** The domain in what a person typed: a site, a web address, or an email address, also one with a name in front of it. */
+export function siteOf(typed: string): string | null {
+  const text = typed.trim().toLowerCase(), address = !text.includes('/') && text.includes('@') ? /^(?:[^<>]*<)?[^\s@<>]+@([^\s@<>]+)>?$/.exec(text)?.[1] ?? '' : text;
+  const url = /^https?:\/\//.test(address) ? address : `https://${address}`, host = URL.canParse(url) ? new URL(url).hostname.replace(/\.$/, '').replace(/^www\./, '') : '';
+  return /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z][a-z0-9-]*$/.test(host) ? host : null;
+}

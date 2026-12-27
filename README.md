@@ -83,7 +83,7 @@ It's made for people in the United States.
 
 - **Claude sees what it works with.** That includes the details it uses, the pages it opens and any email it reads for you. These go to Anthropic through your own Claude account, under the terms of that account.
 - **Searching shares the basics.** To find you, Claude types things like your name, city and state into the sites. This happens when you ask for a search, before any approval.
-- **Reading email is optional.** Some sites send a link to confirm. Claude is told to open only that site's message, but that is an instruction, not a lock. You can choose to open those emails yourself in Settings.
+- **Reading email is optional.** Some sites send a link to confirm. Claude is told to open only that site's message, but that is an instruction, not a lock. You can choose to open those emails yourself in Settings. If you use Zephorget's own browser extension, it can't read any email until you turn that on in the extension. When Claude gets an email through it, the extension passes on only that site's message.
 - **Some saved information isn't encrypted.** Site names, dates, progress and settings are readable to anyone who can open your files.
 - **It can't protect a computer that is already infected.** Harmful software running under your account could reach your details.
 - **Sites can list you again,** and opt-outs don't remove the public records they copy from. Zephorget shows you when it's time to check again, and on a Mac it can remind you.
