@@ -26,9 +26,10 @@ export type Command =
 export interface OwnTab { tab: number; broker: string }
 /** `url` is missing when the tab went somewhere the extension may not look. */
 export interface TabInfo extends OwnTab { url?: string; title?: string; from_user: boolean }
-/** What isn't in the text: long pieces that were shortened, the end of a huge page, or what only loads further down. */
-export type LeftOut = 'long_text' | 'rest' | 'further_down';
-export type After = 'new' | 'changed' | 'same';
+/** What isn't in the text: long pieces that were shortened, the end of a huge page, what only loads further down, or what the page is still working on. */
+export type LeftOut = 'long_text' | 'rest' | 'further_down' | 'unfinished';
+/** `still`: looked at again later, and it's the same as before the press. */
+export type After = 'new' | 'changed' | 'same' | 'still';
 export interface PageInfo { tab: number; url: string; title: string; text: string; part: number; parts: number; /** A robot check, still waiting or already done by the person. */ robot: 'waiting' | 'done' | null; /** The tab is behind others, so what only shows in front may be missing. */ hidden: boolean; /** Some of it is there, but doesn't show yet. */ faded: boolean; left_out: LeftOut[]; /** After a press or going back: whether this is another page, and if not, whether anything changed. */ after?: After; /** The next page hasn't come yet, so this is still the one from before. */ loading?: boolean; /** What was pressed opens a new window, and browsers block that. */ popup?: boolean; /** For `wait`: whether the text showed up. */ found?: boolean; /** What the page says is wrong with the form. */ problems?: string[] }
 export interface Filled { control: number; label: string; holds: string | boolean; ok: boolean; problem?: string }
 export type Answer = { page: PageInfo } | { filled: Filled[]; url: string; /** A list of suggestions opened under the last box. */ list?: boolean } | { tabs: TabInfo[] } | { done: true };

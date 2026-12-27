@@ -534,6 +534,13 @@ test('once something has reached the browser, every problem says that it may hav
     assert.equal(data.code, code);
     assert.match(data.message, MAYBE, code);
   }
+  // An extension of another version may leave things out, or say something that breaks us.
+  for (const [page, status] of [[{ ...SEARCHING.page, left_out: undefined }, 200], [{ ...SEARCHING.page, text: undefined }, 500]] as const) {
+    const d = await demo(t), { turn } = await byHand(d);
+    const pressing = throughDoor(d.dir)('press', { tab: 1, control: 1 }).then(() => '', (e: Error) => e.message), { id } = (await turn())!;
+    void turn({ result: { id, answer: { page } as unknown as Answer } }).catch(() => {});
+    if (status === 200) assert.equal(await pressing, ''); else assert.match(await pressing, MAYBE);
+  }
   // Closed in the middle of it. Before it got to the browser, nothing can have happened.
   const { store, book } = await world(t), bridge = new Bridge({ store, recipes: book, port: () => 4000, company: () => '' }), idle = new AbortController().signal;
   const asExtension = (what: string, body: unknown) => bridge.extension(what, body, idle).then((data) => ({ status: 200, text: '', data: data as any }));

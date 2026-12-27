@@ -45,10 +45,12 @@ const FADED = 'Some of it doesn’t show yet. It is marked “not showing yet”
 const LEFT_OUT = {
   long_text: 'Some long texts were shortened. They end with “…”.', rest: 'The page is too big, so its end was left out.',
   further_down: 'The page keeps going when it is scrolled. Read it again to get further.',
+  unfinished: 'The page shows that it’s still working on something. Use browser_wait once. If it stays like this, tell the user you aren’t sure.',
 };
 const AFTER = {
   loading: 'The next page hasn’t come yet. This is still the page from before. Don’t press again and don’t record anything from it: use browser_wait.',
   same: 'Nothing has changed on the page yet, but the press may have worked. Don’t press again. Use browser_wait, then look again.',
+  still: 'It still looks the same as before you pressed. It may have worked all the same, and pressing again could send it twice. Ask the user first.',
   changed: 'This is still the same page, with something changed on it. If it doesn’t clearly show the result, use browser_wait. Don’t press again.',
 };
 const POPUP = 'This opens a new window, and browsers block that when an agent presses. Ask the user to press it themselves, and to give you the page with the Zephorget button in their browser.';
@@ -279,9 +281,9 @@ export class Bridge {
     else if (!this.#person.has(p.tab)) this.#person.set(p.tab, Date.now());
     const missing = [
       ...(p.parts > 1 ? [`This is part ${p.part} of ${p.parts}. Read the others too, with browser_read.`] : []), ...(p.hidden ? [HIDDEN] : []), ...(p.faded ? [FADED] : []),
-      ...p.left_out.flatMap((x) => (Object.hasOwn(LEFT_OUT, x) ? [LEFT_OUT[x]] : [])),
+      ...(p.left_out ?? []).flatMap((x) => (Object.hasOwn(LEFT_OUT, x) ? [LEFT_OUT[x]] : [])),
     ];
-    const news = p.loading ? AFTER.loading : p.after && p.after !== 'new' ? AFTER[p.after] : null;
+    const news = p.loading ? AFTER.loading : p.after && Object.hasOwn(AFTER, p.after) ? AFTER[p.after as keyof typeof AFTER] : null;
     return {
       tab: p.tab, broker_id: broker, url: p.url, title: p.title,
       ...(news && { not_sure: p.popup ? `${news} ${POPUP}` : news }),

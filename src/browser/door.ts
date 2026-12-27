@@ -51,7 +51,7 @@ export function throughDoor(dir: string, file?: string): BrowserCall {
     if (status === 409 && typeof data.code === 'string') throw new Refusal(data.code, String(data.message));
     if (status === 400) throw new Refusal('bad_input', 'Those details don’t fit this tool');
     if (status === 401 || status === 403) throw closed();
-    throw new Refusal('error', 'Something went wrong inside Zephorget’s browser');
+    throw new Refusal('error', `Something went wrong inside Zephorget. ${UNSURE}`);
   };
 }
 const age = (path: string) => { try { return statSync(path).mtimeMs; } catch { return 0; } };

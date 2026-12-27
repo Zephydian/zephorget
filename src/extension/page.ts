@@ -12,8 +12,8 @@ export type Ask =
   | { do: 'press'; control: number } | { do: 'back' } | { do: 'has'; text: string } | { do: 'scroll'; to?: number };
 export type Request = Ask & { domains: string[] };
 export type PageAnswer = { url: string } & Partial<{
-  code: string; message: string; stamp: string; ready: DocumentReadyState; /** Shows that it's working on something. */ busy: boolean; next: number; /** The whole text, made short. */ sum: string;
-  title: string; text: string; part: number; parts: number; robot: 'waiting' | 'done' | null; hidden: boolean; faded: boolean; left_out: LeftOut[];
+  code: string; message: string; stamp: string; ready: DocumentReadyState; /** It shows that it's working on something. */ spins: boolean; /** The same, or what was pressed went off. */ busy: boolean; /** There is more to scroll to. */ further: boolean; /** A list of suggestions may be open. */ typing: boolean; hidden: boolean; next: number; /** The whole text, made short. */ sum: string;
+  title: string; text: string; part: number; parts: number; robot: 'waiting' | 'done' | null; faded: boolean; left_out: LeftOut[];
   filled: Filled[]; /** How long a list of suggestions may take. */ wait: number; list: boolean; problems: string[]; popup: boolean; has: boolean; more: boolean; at: number;
 }>;
 type Kind = 'box' | 'dropdown' | 'checkbox' | 'choice' | 'button' | 'link';
@@ -199,8 +199,8 @@ function sumOf(lines: string[]): string {
   return `${text.length}:${a}`;
 }
 const lookNow = (domains: string[]) => readPage(null, domains);
-/** Busy with something: it says so, or the button that was pressed went off. */
-const busy = () => !!pressed?.isConnected && ((pressed as HTMLButtonElement).disabled || attr(pressed, 'aria-disabled') === 'true') || all(document, '[aria-busy="true"], [role="progressbar"], .spinner, .loader, .loading').some((el) => seen(el) && sized(el));
+const wentOff = () => !!pressed?.isConnected && ((pressed as HTMLButtonElement).disabled || attr(pressed, 'aria-disabled') === 'true');
+const spins = () => all(document, '[aria-busy="true"], [role="progressbar"], .spinner, .loader, .loading').some((el) => seen(el) && sized(el));
 
 /** The whole page as lines of text. */
 const MOST_NODES = 60_000;
@@ -426,8 +426,9 @@ function press(n: number, domains: string[]): { problems: string[]; popup: boole
   guard(el, domains);
   el.scrollIntoView({ block: 'center', behavior: 'instant' });
   const at = el.getBoundingClientRect(), spot = { ...opts, view: el.ownerDocument.defaultView, clientX: at.x + at.width / 2, clientY: at.y + at.height / 2, button: 0, detail: 1 };
-  tell(el, new PointerEvent('pointerdown', { ...spot, buttons: 1, isPrimary: true })); tell(el, new MouseEvent('mousedown', { ...spot, buttons: 1 }));
-  el.focus({ preventScroll: true });
+  tell(el, new PointerEvent('pointerdown', { ...spot, buttons: 1, isPrimary: true })); 
+  // A page that cancels this keeps the focus where it is, such as in a box with its suggestions open.
+  if (tell(el, new MouseEvent('mousedown', { ...spot, buttons: 1 }))) el.focus({ preventScroll: true });
   tell(el, new PointerEvent('pointerup', { ...spot, isPrimary: true })); tell(el, new MouseEvent('mouseup', spot));
   // Some menus are done by now, and gone. Otherwise look again, because the page has had a chance to change things.
   if (el.isConnected && usable(el, kind)) {
@@ -447,7 +448,7 @@ function answer(q: Request): PageAnswer {
   if (!domainsOK(url, q.domains)) return { url: '', code: 'left_site', message: 'This tab is no longer on this broker’s own site, so nothing was read or done. Open the right page again with browser_open.' };
   try {
     switch (q.do) {
-      case 'changes': return { url, stamp: String(changes), ready: document.readyState, busy: busy(), ...(q.text && { sum: sumOf(lookNow(q.domains).lines) }) };
+      case 'changes': return { url, stamp: String(changes), ready: document.readyState, spins: spins(), busy: spins() || wentOff(), further: !atEnd(), typing: !!typing, hidden: document.hidden, ...(q.text && { sum: sumOf(lookNow(q.domains).lines) }) };
       case 'has': {
         // The text as the agent gets it, so frames and shadow roots are in it, and also as the page itself puts it together.
         const mine = lookNow(q.domains).lines.join(' ').replace(/\[(?:\d+ )?\w+ "([^"]*)"[^[\]]*\]/g, '$1');

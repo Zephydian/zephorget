@@ -16,7 +16,7 @@ interface Own {
   id: number; broker: string; next: number; from_user: boolean;
   /** The page that was there when an address was opened. It's never shown as if it were the new one. */ old?: string;
   /** What the agent saw last, in short. */ sum?: string;
-  /** Pressed without a clear result yet, so it isn't pressed again before the agent has looked. */ pressed?: { doc: string; control: number; changed?: boolean };
+  /** Pressed without a clear result yet, so it isn't pressed again before the agent has looked. */ pressed?: { doc: string; control: number; /** What the page looked like then. */ sum?: string; changed?: boolean };
   /** The person is asked to do a robot check here. */ waiting?: boolean;
   /** Pages already scrolled through once. */ scrolled?: string;
 }
@@ -200,10 +200,12 @@ async function settle(tab: Own, ms = 12_000) {
     const now = await chrome.tabs.get(tab.id).catch(() => { throw new No('unknown_tab', 'That tab was closed.'); });
     const complete = now.status === 'complete' && !now.pendingUrl;
     if (complete && (!now.url || !hostAllowed(now.url, site(tab.broker).domains))) throw new No('left_site', LEFT);
-    const { stamp = '', ready = 'loading', doc = '' } = await inPage(tab, { do: 'changes' }).catch((): Partial<PageAnswer & { doc: string }> => ({}));
-    if (complete) loaded ||= Date.now();
+    const { stamp = '', ready = 'loading', doc = '', spins = false } = await inPage(tab, { do: 'changes' }).catch((): Partial<PageAnswer & { doc: string }> => ({}));
+    if (complete || (spins && ready !== 'loading')) loaded ||= Date.now();
     quiet = stamp && doc + stamp === last ? quiet + 1 : 0;
     last = doc + stamp;
+    // A page that shows it's still working gets more time, but some do that forever.
+    if (spins && Date.now() - loaded < 8000) { await sleep(200); continue; }
     // Some pages never stop loading ads, and some never stop moving.
     if (quiet >= (complete && ready !== 'loading' ? 2 : ready === 'interactive' ? 12 : Infinity)) return;
     if (loaded && Date.now() - loaded > 4000) return;
@@ -247,11 +249,9 @@ async function page(number: number, extra: { part?: number; found?: boolean; pro
   await show(tab);
   const read = () => inPage(tab, { do: 'read', next: tab.next, part: extra.part ?? 1 });
   const full = async () => {
-    const p = await read();
-    tab.next = p.next!;
-    if (p.hidden || !p.left_out!.includes('further_down') || (extra.part ?? 1) > 1) return p;
-    await scrollThrough(tab);
-    await settle(tab, 2500);
+    // Not while a list of suggestions is open, because scrolling can close it.
+    const now = await inPage(tab, { do: 'changes' });
+    if (now.further && !now.hidden && !now.typing && (extra.part ?? 1) === 1) { await scrollThrough(tab); await settle(tab, 2500); }
     return read();
   };
   const p = await full().catch(async (error: unknown) => {
@@ -260,15 +260,17 @@ async function page(number: number, extra: { part?: number; found?: boolean; pro
     await settle(tab, 5000);
     return full().catch((e: unknown) => { throw e instanceof No ? e : new No('page_failed', 'The page didn’t load. The site may be down, or it may be blocking the browser.'); });
   });
-  const now = await chrome.tabs.get(tab.id).catch(() => null), ready = (await look(tab))?.ready;
-  const { found, problems, after, popup } = extra;
+  const now = await chrome.tabs.get(tab.id).catch(() => null), seen = await look(tab);
+  const { found, problems, popup } = extra, here = tab.pressed?.doc === p.doc;
+  // Only waiting isn't enough to be sure. As long as it looks the way it did before the press, say so.
+  const after = extra.after ?? (here && tab.pressed!.sum === p.sum ? 'still' : undefined), left_out = [...p.left_out!, ...(seen?.spins || seen?.ready === 'loading' ? ['unfinished' as const] : [])];
   // Only a page something was pressed on can be on its way out. Others may be loading ads.
-  const loading = !!tab.pressed && tab.pressed.doc === p.doc && !!now && leaving(now, ready);
+  const loading = here && !!now && leaving(now, seen?.ready);
   Object.assign(tab, { next: p.next!, sum: p.sum, waiting: p.robot === 'waiting' });
   delete tab.old;
   await save();
   return { page: {
-    tab: number, url: p.url, title: p.title!, text: p.text!, part: p.part!, parts: p.parts!, robot: p.robot!, hidden: !!p.hidden, faded: !!p.faded, left_out: p.left_out!,
+    tab: number, url: p.url, title: p.title!, text: p.text!, part: p.part!, parts: p.parts!, robot: p.robot!, hidden: !!p.hidden, faded: !!p.faded, left_out,
     ...(found !== undefined && { found }), ...(problems?.length && { problems }), ...(after && { after }), ...(loading && { loading }), ...(popup && { popup }),
   } satisfies PageInfo };
 }
@@ -341,7 +343,7 @@ async function perform(c: Command): Promise<Answer> {
   switch (c.do) {
     case 'read': {
       const answer = await page(c.tab, { part: c.part });
-      if (!('page' in answer) || !answer.page.loading) await looked(tab);
+      if ('page' in answer && !answer.page.loading && answer.page.after !== 'still') await looked(tab);
       return answer;
     }
     case 'fill': return fill(tab, c.values);
@@ -351,6 +353,7 @@ async function perform(c: Command): Promise<Answer> {
       const doc = (await look(tab))?.doc;
       if (doc) { tab.pressed = { doc, control: c.control }; await save(); }
       const was = await inPage(tab, { do: 'press', control: c.control }).catch((error: unknown) => { if (error instanceof No && !error.maybe) delete tab.pressed; throw error; });
+      if (tab.pressed) { tab.pressed.sum = was.sum; await save(); }
       return outcome(tab, was).then(async (after) => {
         // The browser itself keeps a form with mistakes in it from being sent.
         const kept = after === 'same' && !!was.problems?.length;
@@ -377,7 +380,7 @@ async function perform(c: Command): Promise<Answer> {
       }
       if (found) await settle(tab, 4000);
       const answer = await page(c.tab, c.text ? { found } : {});
-      if (!('page' in answer) || !answer.page.loading) await looked(tab);
+      if ('page' in answer && !answer.page.loading) await looked(tab);
       return answer;
     }
   }
@@ -388,12 +391,14 @@ const looked = (tab: Own) => { delete tab.pressed; return save(); };
 async function fill(tab: Own, values: Entry[]): Promise<Answer> {
   await show(tab);
   const { filled = [], url, wait = 200 } = await inPage(tab, { do: 'fill', values });
-  if (tab.pressed?.changed) await looked(tab); // On to the next step of the same page.
   await sleep(wait);
   const { list } = await inPage(tab, { do: 'leave' }).catch(begun);
   await sleep(150);
   const wrong = new Map(filled.filter((f) => !f.ok).map((f) => [f.control, f]));
   const after = await inPage(tab, { do: 'holds', values: values.filter((v) => !wrong.has(v.control)) }).catch(begun);
+  // On to the next step of the same page. Or nothing had changed yet, and then only what was typed now is new.
+  if (tab.pressed?.changed) await looked(tab);
+  else if (tab.pressed) { tab.pressed.sum = (await look(tab, true))?.sum; await save(); }
   const now = new Map<number, Filled>(after.filled!.map((f) => [f.control, f]));
   return { url, filled: filled.map((f) => wrong.get(f.control) ?? now.get(f.control)!), ...(list && { list }) };
 }

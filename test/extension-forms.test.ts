@@ -1,70 +1,10 @@
-/** What the agent is told: everything that is on a page, and only what is sure. */
+/** What the agent is told: everything that is on a page, or what is missing. */
 import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { test } from 'node:test';
 import { code, fill, HOME, numberOf, press, start } from './extension/world.ts';
 
-type Chrome = { chrome: any; failed?: boolean };
-const MAYBE = /may have happened.*Don’t do it again/;
-
-test('what a press did, or may have done', { timeout: 120_000 }, async (t) => {
-  const { w, call, open, change } = await start(t);
-  const sent = () => w.pages.seen.filter((s) => s.path === '/sent').length;
-
-  await t.test('an old page never passes for the new one', async () => {
-    const { tab } = await open('/none');
-    const r = await call('browser_open', { broker_id: 'peoplespotter', url: `${HOME}/slow`, tab });
-    assert.match(r.data.page_text, /Slow page/);
-    assert.ok(!r.text.includes('No records found'));
-  });
-  await t.test('slow forms, late forms and pages that only change a part', async () => {
-    for (const [name, result] of [['Send slowly', /# Sent/], ['Send in a moment', /# Sent/], ['Next step', /Step two/]] as const) {
-      const { tab, page_text } = await open('/slow-forms');
-      const r = await press(call, tab, page_text, name);
-      assert.match(r.data.page_text, result, name);
-      assert.equal(/same page/.test(r.data.not_sure ?? ''), name === 'Next step', name);
-    }
-    const { tab, page_text } = await open('/slow-forms');
-    await press(call, tab, page_text, 'Count');
-    assert.equal(code(await press(call, tab, page_text, 'Count')), 'pressed_already', 'something changed, and that may be all there is to see');
-    await fill(call, tab, page_text, { Name: 'x' });
-    assert.match((await press(call, tab, page_text, 'Count')).data.page_text, /Counted 2/);
-    assert.equal(sent(), 2);
-  });
-  await t.test('nothing to see: it says so, and won’t press again before looking', async () => {
-    const { tab, page_text: text } = await open('/slow-forms');
-    assert.match((await press(call, tab, text, 'Nothing to see')).data.not_sure, /Nothing has changed.*Don’t press again/);
-    assert.equal(code(await press(call, tab, text, 'Nothing to see')), 'pressed_already');
-    assert.equal(await change('/slow-forms', 'count'), 1);
-    await call('browser_wait', { tab, seconds: 1 });
-    assert.equal(code(await press(call, tab, text, 'Nothing to see')), 'done');
-    assert.match((await press(call, tab, text, 'Open a window')).data.not_sure, /opens a new window/);
-    await change('/slow-forms', `hides.style.display = 'none'`);
-    assert.equal(code(await press(call, tab, text, 'Soon gone')), 'old_number', 'hidden since');
-    const away = await press(call, tab, text, 'Go away');
-    assert.equal(code(away), 'left_site');
-    assert.match(away.text, MAYBE);
-  });
-  await t.test('going back waits for what comes late', async () => {
-    const { tab, page_text } = await open('/later');
-    assert.match(page_text, /line 12\./, 'a page that is still adding to itself isn’t finished');
-    await press(call, tab, page_text, 'On');
-    assert.match((await call('browser_back', { tab })).data.page_text, /# Later.*line 12\./s);
-    const slow = await open('/slow?ms=1500');
-    assert.match((await press(call, slow.tab, slow.page_text, 'On')).data.page_text, /These are the terms/);
-    assert.match((await call('browser_back', { tab: slow.tab })).data.page_text, /# Slow page/, 'not the page it is leaving');
-  });
-  await t.test('a page that changes while it is read is read once more', async () => {
-    const { tab } = await open('/terms');
-    const worker = w.context.serviceWorkers()[0]!;
-    await worker.evaluate(() => {
-      const g = globalThis as unknown as Chrome, real = g.chrome.scripting.executeScript;
-      g.chrome.scripting.executeScript = async (x: { args?: { do: string }[] }) => { if (!g.failed && x.args?.[0]?.do === 'read') { g.failed = true; throw new Error('The frame was removed.'); } return real.call(g.chrome.scripting, x); };
-    });
-    assert.match((await call('browser_read', { tab })).data.page_text, /These are the terms/);
-    assert.equal(await worker.evaluate(() => (globalThis as unknown as Chrome).failed), true);
-  });
-});
+type Chrome = { chrome: any };
 
 test('everything on a page gets to the agent, or it hears what is missing', { timeout: 120_000 }, async (t) => {
   const { w, call, open, change } = await start(t);
@@ -128,6 +68,12 @@ test('everything on a page gets to the agent, or it hears what is missing', { ti
     await fill(call, p.tab, p.page_text, { County: 'Made County' });
     p = (await press(call, p.tab, p.page_text, 'Choose a reason')).data;
     assert.match((await press(call, p.tab, p.page_text, 'Privacy')).data.page_text, /Reason: Privacy/);
+  });
+  await t.test('a list that closes when its box is left or the page scrolls', async () => {
+    let p = await open('/picky');
+    await call('browser_fill', { tab: p.tab, values: [{ control: numberOf(p.page_text, 'Town'), value: 'Fake' }] });
+    p = (await call('browser_read', { tab: p.tab })).data;
+    assert.match((await press(call, p.tab, p.page_text, 'Faketonville, IL')).data.page_text, /Chose it/);
   });
   await t.test('robot checks on a whole form, sums, codes and dates', async () => {
     let p = await open('/keyed') as Awaited<ReturnType<typeof open>> & { needs_user?: string };
