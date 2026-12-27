@@ -4,7 +4,7 @@ import type { Locked } from '../page.ts';
 import { cut, plain, tidy } from '../text.ts';
 import { memory, No } from './state.ts';
 import { all, around, attr, fields, holds, kindOf, LIST, looksLike, nameOf, same, seen, sized, tag, usable, type Kind } from './dom.ts';
-import { buys, checkWay, ELSEWHERE, hasPrice, offLimits, robot } from './rules.ts';
+import { buys, checkWay, chosenAhead, ELSEWHERE, hasPrice, offLimits, robot } from './rules.ts';
 import { FORMATS, sumOf } from './reading.ts';
 
 const turnedOff = (el: Element) => (el as HTMLButtonElement).disabled || attr(el, 'aria-disabled') === 'true';
@@ -14,6 +14,8 @@ export const wentOff = () => !!memory.pressed?.isConnected && turnedOff(memory.p
 const REFUSED = {
   robot: 'That is part of a robot check. Only the user can do it, in this tab. Ask them, then read the page again.',
   buys: 'That looks like paying or signing up for something. Only the user can do that. No opt-out needs it, so look for another way.',
+  chosen: 'Something with a price is chosen in the same form, maybe by the site itself, so this button could buy it. Undo that first: untick it with browser_fill, or choose one without a price. '
+    + 'Then read the page again and press the button. If it can’t be undone, only the user can go on.',
   off_limits: 'That box is for a password, a payment, an ID number or a file. Only the user can fill it in. '
     + 'Use report_extra_details if the site won’t go on without it.',
 };
@@ -25,7 +27,7 @@ function find(n: number): { el: HTMLElement; kind: Kind } {
   const el = memory.controls.get(n)?.deref(), kind = el?.isConnected ? kindOf(el) : null;
   if (!el || !kind || !usable(el, kind)) throw new No('old_number', gone(n));
   if (robot(el, kind)) throw new No('robot_check', REFUSED.robot);
-  if (buys(el, kind)) throw new No('not_for_agents', REFUSED.buys);
+  if (buys(el, kind)) throw new No('not_for_agents', chosenAhead(el, kind).length ? REFUSED.chosen : REFUSED.buys);
   if (offLimits(el, kind)) throw new No('not_for_agents', REFUSED.off_limits);
   if (memory.seenAs.get(n) !== looksLike(el, kind)) throw new No('changed', changed(n));
   if (turnedOff(el)) throw new No('turned_off', `Control ${n} is turned off. Something else on the page may be needed first.`);

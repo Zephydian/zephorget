@@ -77,11 +77,13 @@ const EXPIRES = /\bexpir(y|ation|es)\b|\bexp ?(date|month|year|mm|yy)\b/i;
 /** "Card", or an example such as "1234 5678 9012 3456". Tested on what the person sees only, because names in the code can hold long numbers. */
 const CARD_BOX = /^(card|payment)\W*$|(?<![\dx•*#])(?:[\dx•*#]{4} ?){3}[\dx•*#]{1,4}(?![\dx•*#])/i;
 const CARD_DATE = /\bmm ?[/.|-]? ?yy(yy)?\b/i;
-/** "Check out our policy" only asks to look at it. */
-const CHECK_OUT = 'check ?out(?! (?:our|the|this|these|those|your|my|how|what|why|more|some|other|all|an?)\\b)';
+/** "Check out our policy" only asks to look at it, and so does "Check out how it works". With an order or a cart it's paying again. */
+const TO_READ = '(?:how|what|why|more|(?:our|the|this|these|those|your|my|some|other|all|an?) (?:(?!(?:now|and|or|to|with|here|orders?|carts?|baskets?|bags?|purchases?)\\b)[\\w’\'-]+ ){0,2}(?:'
+  + 'polic(?:y|ies)|terms|rights|notices?|guides?|faqs?|help|tips|articles?|blog|news|pages?|sites?|websites?|videos?|reviews?|answers|instructions|steps|details|info(?:rmation)?|profiles?|listings?|results|records))\\b';
+const CHECK_OUT = `check ?out(?! ${TO_READ}(?!.*\\b(?:orders?(?! of)|carts?|baskets?|bags?|purchases?|items?)\\b))`;
 /** "Pay now", "Confirm and pay", "Apple Pay", "Pay". But not "Mary Pay", "Mary B. Pay" or "Pay, Mary", who are people. */
 const PAY = [
-  '\\bpay (?:to|now|with|by|for|online|here|securely|via|using)\\b', '^pay\\b(?!,)', '(?<!\\b\\w)[.!:;–—|&-] ?pay\\b(?!,)',
+  '\\bpay (?:to|now|with|by|for|online|here|securely|via|using)\\b', '^pay\\b(?!,)', '(?<!\\b\\w)[.,!:;–—|&-] ?pay\\b(?!,)',
   `\\b(?:${[
     'and', 'or', 'to', 'then', 'please', 'now', 'just', 'click', 'tap', 'press', 'let.?s', 'i.?ll',
     'apple', 'google', 'g', 'shop', 'amazon', 'samsung', 'quick', 'easy', 'secure(?:ly)?', 'express', 'auto', 'one.click',
@@ -127,25 +129,32 @@ export const hasPrice = (text: string) => PRICE.test(tidy(text));
 const costs = (text: string) => hasPrice(text) || (tidy(text).length <= SHORT_LABEL && BUYS.test(tidy(text).replace(REFUSES, ' ')));
 const pricedChoice = (el: Element, kind: Kind) =>
   (kind === 'checkbox' || kind === 'choice') && [nameOf(el, kind), alsoShows(el, kind), besides(el)].some((x) => x.length < 120 && hasPrice(x));
-/** A form that is ready to pay: a card is filled in, or something with a price is chosen. Sites like to choose that beforehand. */
-const readyToPay = (form: Element) => fields(form).some((f) => {
+/** What makes a form ready to pay: a card that is filled in, or something chosen with a price. Sites like to choose that beforehand. */
+const readyToPay = (form: Element) => fields(form).filter((f) => {
   const kind = kindOf(f)!, value = holds(f, kind);
   if (kind === 'box') return !!value && cardBox(f, kind);
   return kind === 'dropdown' ? hasPrice(String(value)) : !!value && pricedChoice(f, kind);
 });
-/** Paying, or signing up for something that costs money. Looks at all it says, so a hidden name can't cover up what is on it. */
+/** Looks at all it says, so a hidden name can't cover up what is on it. */
+function saysBuying(el: Element, kind: Kind): boolean {
+  const value = tag(el) === 'input' ? (el as HTMLInputElement).value : '';
+  const says = [nameOf(el, kind), (el as HTMLElement).innerText ?? '', value, attr(el, 'aria-label'), attr(el, 'title')].map((x) => tidy(x));
+  // Search results are often one long link, with a whole person in it.
+  return says.some((x) => (kind === 'button' || x.length < 120) && costs(x));
+}
+/** Any button of a form that is ready to pay may be the one that does it. */
+const makesItPay = (el: Element, kind: Kind) => { const form = kind === 'button' ? around(el, 'form') : null; return form ? readyToPay(form) : []; };
+/** Paying, or signing up for something that costs money. */
 export function buys(el: Element, kind: Kind): boolean {
   // Unticking one that the site ticked beforehand costs nothing.
   if (kind === 'checkbox' && (el as HTMLInputElement).checked) return false;
   if (kind === 'checkbox' || kind === 'choice') return pricedChoice(el, kind);
-  if (kind !== 'button' && kind !== 'link') return false;
-  const value = tag(el) === 'input' ? (el as HTMLInputElement).value : '';
-  const says = [nameOf(el, kind), (el as HTMLElement).innerText ?? '', value, attr(el, 'aria-label'), attr(el, 'title')].map((x) => tidy(x));
-  // Search results are often one long link, with a whole person in it.
-  if (says.some((x) => (kind === 'button' || x.length < 120) && costs(x))) return true;
-  // Any button of a form that is ready to pay may be the one that does it.
-  const form = kind === 'button' ? around(el, 'form') : null;
-  return !!form && readyToPay(form);
+  return (kind === 'button' || kind === 'link') && (saysBuying(el, kind) || makesItPay(el, kind).length > 0);
+}
+/** What was chosen with a price, when that is all that keeps this button from being pressed. The agent can undo that. */
+export function chosenAhead(el: Element, kind: Kind): HTMLElement[] {
+  const all = kind === 'button' && !robot(el, kind) && !saysBuying(el, kind) ? makesItPay(el, kind) : [];
+  return all.some((f) => kindOf(f) === 'box') ? [] : all as HTMLElement[];
 }
 /** A password, unless it's a code the site just sent. */
 function asksPassword(el: Element, kind: Kind): boolean {

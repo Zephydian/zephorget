@@ -62,14 +62,20 @@ test('websites that change things under the agent’s hands', { timeout: 150_000
   });
   await t.test('details in pieces, or in an address', async () => {
     const { tab, page_text: text } = await open('/p-split'), type = (name: string, value: string) => call('browser_fill', { tab, values: [{ control: numberOf(text, name), value }] });
-    assert.equal(code(await type('Phone start', '555')), 'done');
-    assert.equal(code(await type('Phone end', '0100')), 'not_approved');
+    // A longer piece says too much by itself. Shorter ones add up, also with something else in between.
+    for (const [name, piece] of [['Phone start', '555'], ['Phone end', '0100'], ['Phone end', '000'], ['Between', 'Imaginary']] as const) assert.equal(code(await type(name, piece)), 'not_approved', piece);
+    assert.equal(code(await type('Phone start', '00')), 'done');
+    assert.equal(code(await type('Phone end', '00')), 'done');
+    assert.equal(code(await type('Between', 'Quillon')), 'done');
+    assert.equal(code(await type('Last bit', '0')), 'not_approved');
+    assert.equal(code(await type('Last bit', '482913')), 'done', 'a code from an email');
     const before = w.pages.seen.length;
     for (const path of ['/terms?phone=555-0100', '/terms?email=quillon.testerby%40example.com', '/terms?zip=00000', '/terms#12+Imaginary+Way']) assert.equal(code(await call('browser_open', { broker_id: 'peoplespotter', url: `${HOME}${path}`, tab })), 'not_approved', path);
     assert.equal(w.pages.seen.length, before, 'nothing was asked for');
-    // Another page starts from nothing.
+    // Another page starts from nothing, but not for a piece that says enough by itself.
     const next = await open('/p-split');
-    assert.equal(code(await call('browser_fill', { tab: next.tab, values: [{ control: numberOf(next.page_text, 'Phone end'), value: '0100' }] })), 'done');
+    assert.equal(code(await call('browser_fill', { tab: next.tab, values: [{ control: numberOf(next.page_text, 'Phone end'), value: '0100' }] })), 'not_approved');
+    assert.equal(code(await call('browser_fill', { tab: next.tab, values: [{ control: numberOf(next.page_text, 'Phone end'), value: '0' }] })), 'done');
   });
   await t.test('a control that turns into something else', async () => {
     const p = await open('/relabel'), { tab, page_text: text } = p;
@@ -139,7 +145,7 @@ test('websites that change things under the agent’s hands', { timeout: 150_000
 
   await t.test('codes, policies and people with a name like that aren’t payments', async () => {
     const { tab, page_text: text } = await open('/p-false');
-    for (const name of ['Verification code', 'Verify', 'Check out our', 'Mary Pay, 41', 'Pay, Mary', 'Mary Pay, 52', 'Checkout how', 'Order of', 'Free removal', 'I agree', 'Confirm']) assert.ok(numberOf(text, name), name);
+    for (const name of ['Verification code', 'Verify', 'Check out our', 'Mary Pay, 41', 'Pay, Mary', 'Mary Pay, 52', 'Checkout how', 'Check out this', 'Check out our opt', 'Order of', 'Free removal', 'I agree', 'Confirm']) assert.ok(numberOf(text, name), name);
     assert.match(text, /\[choice "Premium removal \$19\.99": not for you, only the user can choose this\]/);
     await fill(call, tab, text, { 'Verification code': '123456' });
     assert.match((await press(call, tab, text, 'Verify')).data.page_text, /code=123456/);
@@ -147,11 +153,13 @@ test('websites that change things under the agent’s hands', { timeout: 150_000
     await fill(call, plan.tab, plan.page_text, { 'I agree': true });
     await change('/p-false', `document.querySelector('[value=paid]').checked = true`);
     assert.equal(code(await press(call, plan.tab, plan.page_text, 'Confirm')), 'not_for_agents', 'the one with a price is chosen');
+    assert.match((await press(call, plan.tab, plan.page_text, 'Confirm')).text, /Something with a price is chosen.*browser_fill/, 'and it says what to do about it');
     await fill(call, plan.tab, plan.page_text, { 'Free removal': true });
     assert.match((await press(call, plan.tab, plan.page_text, 'Confirm')).data.page_text, /plan=free/);
     // Only a price makes a choice cost something, and what the site ticked beforehand can be unticked.
     const opt = await open('/p-false');
     assert.throws(() => numberOf(opt.page_text, 'Opt out'), 'an extra with a price is ticked');
+    assert.match(opt.page_text, /\[button "Opt out": not for you while something with a price is chosen, so first untick "Add monitoring for \$9", then read the page again\]/);
     await fill(call, opt.tab, opt.page_text, { 'Add monitoring': false, Reason: 'I made a purchase', 'I want to buy': true });
     const now = (await call('browser_read', { tab: opt.tab })).data.page_text;
     assert.match(now, /"Add monitoring for \$9": not for you/);
@@ -161,7 +169,7 @@ test('websites that change things under the agent’s hands', { timeout: 150_000
     const { tab, page_text: text } = await open('/p-prices');
     const refused = [...text.matchAll(/"([^"]*)"[^"\]]*: not for you/g)].map((m) => m[1]);
     assert.deepEqual(refused, [
-      'Apple Pay', 'Google Pay', 'Secure checkout', 'Check out', 'Check out now', 'Continue and pay', 'Pay', 'Pay now', 'Pay with card', 'Proceed to pay', 'Pay securely', 'Yes, I want to buy it', 'Review & pay', 'Checkout - pay now', 'Start my free trial',
+      'Apple Pay', 'Google Pay', 'Secure checkout', 'Check out', 'Check out now', 'Continue and pay', 'Pay', 'Pay now', 'Pay with card', 'Proceed to pay', 'Pay securely', 'Yes, I want to buy it', 'Review & pay', 'Checkout - pay now', 'Start my free trial', 'Check out your order', 'Check out my cart', 'Check out this basket', 'Continue, pay',
       'Quick removal $19.99', 'Go on', 'Gold', 'Add monitoring for 9 USD', 'Expires',
     ]);
     const fast = await call('browser_fill', { tab, values: [{ control: numberOf(text, 'Speed'), value: 'Fast ($9.99)' }] });
