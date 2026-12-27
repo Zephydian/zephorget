@@ -6,7 +6,7 @@ import { code, fill, HOME, press, start } from './extension/world.ts';
 type Chrome = { chrome: any; failed?: boolean };
 const MAYBE = /may have happened.*Don’t do it again/;
 
-test('what a press did, or may have done', { timeout: 120_000 }, async (t) => {
+test('what a press did, or may have done', { timeout: 240_000 }, async (t) => {
   const { w, call, open, change } = await start(t);
   const sent = () => w.pages.seen.filter((s) => s.path === '/sent').length;
 
@@ -81,5 +81,30 @@ test('what a press did, or may have done', { timeout: 120_000 }, async (t) => {
     });
     assert.match((await call('browser_read', { tab })).data.page_text, /These are the terms/);
     assert.equal(await worker.evaluate(() => (globalThis as unknown as Chrome).failed), true);
+  });
+  await t.test('a page that goes away while the extension looks at it says nothing about the press', async () => {
+    const worker = w.context.serviceWorkers()[0]!;
+    /** Once, the browser loses the page during this question, or is slow with it. */
+    const once = (kind: 'lost' | 'slow') => worker.evaluate((how) => {
+      const g = globalThis as unknown as Chrome, real = g.chrome.scripting.executeScript;
+      let done = false;
+      g.chrome.scripting.executeScript = async (x: { args?: { do: string; text?: boolean; control?: number; further?: boolean }[] }) => {
+        const q = x.args?.[0];
+        if (!done && q?.do === 'changes' && (how === 'lost' ? q.text && q.control === undefined : q.further)) {
+          done = true;
+          if (how === 'lost') throw new Error('The frame was removed.');
+          await new Promise((r) => setTimeout(r, 4000));
+        }
+        return real.call(g.chrome.scripting, x);
+      };
+    }, kind);
+    const quiet = await open('/slow-forms');
+    await once('lost');
+    assert.match((await press(call, quiet.tab, quiet.page_text, 'Nothing to see')).data.not_sure, /Nothing has changed/, 'no answer isn’t a change');
+    const first = await open('/says-first');
+    await once('slow');
+    const r = await press(call, first.tab, first.page_text, 'Send it');
+    assert.match(r.data.page_text, /# Sent/);
+    assert.equal(r.data.not_sure, undefined, 'this is the next page, not the same one');
   });
 });

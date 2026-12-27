@@ -244,8 +244,12 @@ async function outcome(tab: Own, was: { doc: string; sum?: string }): Promise<Af
       quiet = seen.stamp === last ? quiet + 1 : 0;
       last = seen.stamp!;
       if (quiet >= STILL.loaded || past(TIME.moving)) {
-        after = (await look(tab, true))?.sum === was.sum ? 'same' : 'changed';
-        if (after === 'changed' ? !seen.busy || past(TIME.working) : past(seen.busy ? TIME.working : TIME.nothing)) return after;
+        const text = await look(tab, true);
+        // No answer, or one from another page, says only that this one is being replaced. The next look shows by what.
+        if (text?.doc === was.doc) {
+          after = text.sum === was.sum ? 'same' : 'changed';
+          if (after === 'changed' ? !seen.busy || past(TIME.working) : past(seen.busy ? TIME.working : TIME.nothing)) return after;
+        }
       }
     }
     await sleep(TIME.poll);
@@ -263,7 +267,7 @@ async function scrollThrough(tab: Own) {
   await inPage(tab, { do: 'scroll', back: true });
 }
 
-async function page(number: number, extra: { part?: number; found?: boolean; problems?: string[]; after?: After; popup?: boolean } = {}): Promise<Answer> {
+async function page(number: number, extra: { part?: number; found?: boolean; problems?: string[]; after?: After; /** The page that `after`, `problems` and `popup` are about. */ about?: string; popup?: boolean } = {}): Promise<Answer> {
   const tab = own(number);
   await show(tab);
   const read = () => inPage(tab, { do: 'read', next: tab.next, part: extra.part ?? 1 });
@@ -282,9 +286,10 @@ async function page(number: number, extra: { part?: number; found?: boolean; pro
   });
   const now = await chrome.tabs.get(tab.id).catch(() => null), seen = await look(tab);
   if (tab.pressed && tab.pressed.doc !== p.doc) delete tab.pressed;
-  const { found, problems, popup } = extra, here = !!tab.pressed;
+  // The next page can still come after we decided that there was none. Then nothing about the old one is true for it.
+  const { found, problems, after: did, popup } = extra.about && extra.about !== p.doc ? { ...extra, problems: undefined, after: 'new' as const, popup: false } : extra, here = !!tab.pressed;
   // Only waiting isn't enough to be sure. As long as it looks the way it did before the press, say so.
-  const after = extra.after ?? (tab.pressed?.all.at(-1)?.sum === p.sum ? 'still' : undefined), left_out = [...p.left_out!, ...(seen?.spins || seen?.ready === 'loading' ? ['unfinished' as const] : [])];
+  const after = did ?? (tab.pressed?.all.at(-1)?.sum === p.sum ? 'still' : undefined), left_out = [...p.left_out!, ...(seen?.spins || seen?.ready === 'loading' ? ['unfinished' as const] : [])];
   // Only a page something was pressed on can be on its way out. Others may be loading ads.
   const loading = here && !!now && leaving(now, seen?.ready);
   Object.assign(tab, { next: p.next!, sum: p.sum, waiting: p.robot === 'waiting' });
@@ -369,7 +374,7 @@ async function perform(c: Command): Promise<Answer> {
     case 'back': {
       const was = await inPage(tab, { do: 'back' });
       dropFree(tab);
-      return outcome(tab, was).then((after) => page(c.tab, { after })).catch(begun);
+      return outcome(tab, was).then((after) => page(c.tab, { after, about: was.doc })).catch(begun);
     }
     case 'wait': {
       const until = Date.now() + Math.min(c.seconds * 1000, PAGE_MS - 10_000), first = tab.sum;
@@ -416,7 +421,7 @@ async function press(tab: Own, c: Command & { do: 'press' }): Promise<Answer> {
   });
   return outcome(tab, was).then(async (after) => {
     if (was.held && after !== 'new') after = 'held';
-    const answer = await page(c.tab, { problems: was.problems, after, popup: was.popup && after === 'same' });
+    const answer = await page(c.tab, { problems: was.problems, after, about: was.doc, popup: was.popup && after === 'same' });
     // The page may only look different because of this one, so that says nothing about the others.
     for (const p of others) if (p.sum === sum) p.sum = tab.sum!;
     mine.changed = after === 'changed';
