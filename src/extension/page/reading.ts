@@ -32,18 +32,20 @@ function saysSo(el: HTMLElement): boolean {
   const text = [el.innerText ?? '', attr(el, 'aria-label'), attr(el, 'aria-valuetext'), attr(el, 'title')].join(' ');
   return text.length < 200 && WORKING.test(text);
 }
-/** What is written next to a bar, or around it. */
+/** What is written next to a bar, or around it, line by line. */
 function beside(el: HTMLElement): string[] {
   const near: string[] = [attr(el, 'aria-label'), attr(el, 'aria-valuetext'), attr(el, 'title')];
-  for (let at: Element | null = el, i = 0; at && at !== document.body && i < 3; at = at.parentElement, i++) for (const x of [at, at.previousElementSibling, at.nextElementSibling]) near.push(tidy((x as HTMLElement | null)?.innerText ?? ''));
-  return near.filter((x) => x && x.length < 200);
+  for (let at: Element | null = el, i = 0; at && at !== document.body && i < 3; at = at.parentElement, i++) for (const x of [at, at.previousElementSibling, at.nextElementSibling]) { const text = (x as HTMLElement | null)?.innerText ?? ''; if (text.length < 200) near.push(...text.split('\n')); }
+  return near.map((x) => tidy(x)).filter(Boolean);
 }
 /** "Step 2 of 3" and "Privacy score" are bars too, and stay where they are. */
 const STAYS = /\bstep \d|\b(page|part|question) \d+ (of|\/) \d|\b(score|rating|strength|risk)\b/i;
+/** "Searching records" or "Step 2: searching…". But not "Try searching with another name". */
+const AT_IT = new RegExp(`^\\W*(?:(?:we.?re|we are|still|now|currently) )*(?:${WORKING.source})(?!.*\\?$)|(?:${WORKING.source}).*(?:…|\\.\\.\\.)$`, 'i');
 /** A bar that stands still can be stuck, so it only counts as done when it's full or is about something else. */
 function barWorks(el: HTMLElement, value: string): boolean {
   const near = beside(el), most = Number(attr(el, 'aria-valuemax') || 100);
-  return near.some((x) => WORKING.test(x)) || !(Number(value) >= most || near.some((x) => STAYS.test(x)));
+  return near.some((x) => AT_IT.test(x)) || !(Number(value) >= most || near.some((x) => STAYS.test(x)));
 }
 function works(el: HTMLElement): boolean {
   if (!seen(el) || !sized(el)) { memory.spinners.delete(el); return false; }

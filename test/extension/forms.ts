@@ -131,6 +131,9 @@ export async function formPages(): Promise<{ more: RequestListener extends (...a
     // These are done, whatever the bar looks like.
     '/p-full': `<h1>Results</h1><div role="progressbar" aria-valuenow="100" style="width:120px;height:8px;background:#ccc"></div><p>No records found.</p>`,
     '/p-score': `<h1>Results</h1><div><p>Privacy score</p><div role="progressbar" aria-valuenow="40" style="width:120px;height:8px;background:#ccc"></div></div><p>No records found.</p>`,
+    '/p-step-tip': `<h1>Results</h1><div><div role="progressbar" aria-valuenow="2" aria-valuemax="3" style="width:120px;height:8px;background:#ccc"></div><p>Step 2 of 3</p><p>No records found. Try searching with another name.</p><p>Looking for someone else?</p></div>`,
+    '/p-full-tip': `<h1>Results</h1><div><div role="progressbar" aria-valuenow="100" aria-valuemax="100" style="width:120px;height:8px;background:#ccc"></div><p>No records found. Try searching with another name.</p></div>`,
+    '/p-step-busy': `<h1>Results</h1><div><div role="progressbar" aria-valuenow="2" aria-valuemax="3" style="width:120px;height:8px;background:#ccc"></div><p>Step 2 of 3: Searching public records…</p></div>`,
     '/p-lazyimg': `<h1>Results</h1><img class="loading" style="width:40px;height:40px" alt=""><p>No records found.</p>`,
     // And in these there really is, for ten seconds. Only the style moves, only the words say so, or only the bar does.
     ...Object.fromEntries(Object.entries({

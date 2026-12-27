@@ -72,6 +72,10 @@ test('websites that change things under the agent’s hands', { timeout: 150_000
     const before = w.pages.seen.length;
     for (const path of ['/terms?phone=555-0100', '/terms?email=quillon.testerby%40example.com', '/terms?zip=00000', '/terms#12+Imaginary+Way']) assert.equal(code(await call('browser_open', { broker_id: 'peoplespotter', url: `${HOME}${path}`, tab })), 'not_approved', path);
     assert.equal(w.pages.seen.length, before, 'nothing was asked for');
+    // Also what was in the address of a tab that wasn't there yet.
+    const fresh = (await call('browser_open', { broker_id: 'peoplespotter', url: `${HOME}/p-split?a=00&b=00` })).data;
+    assert.equal(code(await call('browser_fill', { tab: fresh.tab, values: [{ control: numberOf(fresh.page_text, 'Last bit'), value: '0' }] })), 'not_approved');
+    await call('browser_close', { tab: fresh.tab });
     // Another page starts from nothing, but not for a piece that says enough by itself.
     const next = await open('/p-split');
     assert.equal(code(await call('browser_fill', { tab: next.tab, values: [{ control: numberOf(next.page_text, 'Phone end'), value: '0100' }] })), 'not_approved');
@@ -182,6 +186,11 @@ test('websites that change things under the agent’s hands', { timeout: 150_000
     await open('/terms');
     const all = await Promise.all(Array.from({ length: 21 }, () => call('browser_open', { broker_id: 'peoplespotter', url: `${HOME}/terms` })));
     assert.equal(all.filter((r) => code(r) === 'too_many_tabs').length, 2, 'one was open already');
+    // What was in an address that never opened isn't on the page that opens next.
+    assert.equal(code(await call('browser_open', { broker_id: 'peoplespotter', url: `${HOME}/p-split?a=00&b=00` })), 'too_many_tabs');
+    await call('browser_close', { tab: all.find((r) => code(r) === 'done')!.data.tab });
+    const { tab, page_text: text } = (await call('browser_open', { broker_id: 'peoplespotter', url: `${HOME}/p-split` })).data;
+    assert.equal(code(await call('browser_fill', { tab, values: [{ control: numberOf(text, 'Last bit'), value: '0' }] })), 'done');
   });
 });
 async function lastPart(call: Awaited<ReturnType<typeof start>>['call'], tab: number): Promise<string> {
