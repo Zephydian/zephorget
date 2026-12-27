@@ -5,10 +5,14 @@ export const memory = {
   /** What each control said, and where it led, when the agent last saw it. */
   seenAs: new Map<number, string>(),
   highest: 0,
-  /** Goes up with everything that changes on the page. */
-  changes: 0,
+  /** Goes up with everything that changes on the page, and when that was last. */
+  changes: 0, changedAt: -Infinity,
+  /** What says that the page is working, since when it shows, and when its value last moved. */
+  spinners: new WeakMap<Element, { since: number; value: string; moved: number }>(),
   /** Something was kept from going to another website, and the agent doesn't know yet. */
   stopped: false,
+  /** When the agent last filled in or pressed something here. */
+  acted: -Infinity,
   /** How far down the page was scrolled, for what only loads then. */
   reached: 0,
   /** What was pressed last. */
@@ -20,7 +24,7 @@ export const memory = {
 /** Counts everything that changes, from now on. */
 export function watch() {
   const attributeFilter = ['class', 'hidden', 'disabled', 'open'];
-  new MutationObserver((all) => { memory.changes += all.length; })
+  new MutationObserver((all) => { memory.changes += all.length; memory.changedAt = performance.now(); })
     .observe(document, { subtree: true, childList: true, characterData: true, attributeFilter });
 }
 

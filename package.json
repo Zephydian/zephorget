@@ -37,7 +37,7 @@
     "links": "node scripts/check-links.mjs",
     "demo": "npm run build --silent && node test/helpers/demo.ts",
     "test:ui": "node --disable-warning=ExperimentalWarning --test test/ui.test.ts",
-    "test:extension": "node --disable-warning=ExperimentalWarning --test test/extension.test.ts test/extension-alone.test.ts test/extension-attacks.test.ts test/extension-forms.test.ts test/extension-press.test.ts test/extension-slow.test.ts",
+    "test:extension": "node --disable-warning=ExperimentalWarning --test test/extension.test.ts test/extension-alone.test.ts test/extension-attacks.test.ts test/extension-forms.test.ts test/extension-press.test.ts test/extension-slow.test.ts test/extension-working.test.ts",
     "test:live": "node --disable-warning=ExperimentalWarning test/live/run.ts",
     "prepack": "npm run build",
     "prepublishOnly": "npm run check"

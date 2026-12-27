@@ -4,7 +4,7 @@ import type { Locked } from '../page.ts';
 import { cut, plain, tidy } from '../text.ts';
 import { memory, No } from './state.ts';
 import { all, around, attr, fields, holds, kindOf, LIST, looksLike, nameOf, same, seen, sized, tag, usable, type Kind } from './dom.ts';
-import { buys, checkWay, ELSEWHERE, guard, offLimits, robot } from './rules.ts';
+import { buys, checkWay, ELSEWHERE, offLimits, robot } from './rules.ts';
 import { FORMATS, sumOf } from './reading.ts';
 
 const turnedOff = (el: Element) => (el as HTMLButtonElement).disabled || attr(el, 'aria-disabled') === 'true';
@@ -115,6 +115,7 @@ function fillOne(control: number, value: string | boolean, el: HTMLElement, kind
 export function fill(values: Entry[]): Filled[] {
   // Look at all of them first, so a refusal leaves the form as it was.
   const found = values.map((v) => ({ ...v, ...find(v.control) }));
+  memory.acted = performance.now();
   if (memory.typing) leave(memory.typing.el);
   memory.typing = null;
   return found.map(({ control, value, el, kind }, i) => {
@@ -176,7 +177,8 @@ export function press(n: number, locked: Locked[], domains: string[]): { problem
   const problems = sent?.button && !sent.form.hasAttribute('novalidate') ? problemsOf(sent.form) : [];
   memory.stopped = false;
   memory.pressed = el;
-  guard(el, domains);
+  memory.spinners = new WeakMap();
+  memory.acted = performance.now();
   el.scrollIntoView({ block: 'center', behavior: 'instant' });
   const at = el.getBoundingClientRect(), view = el.ownerDocument.defaultView!;
   const spot = { ...opts, view, clientX: at.x + at.width / 2, clientY: at.y + at.height / 2, button: 0, detail: 1 };

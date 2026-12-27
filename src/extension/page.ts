@@ -7,6 +7,7 @@ import { hostAllowed } from '../core/hosts.ts';
 import { cut, plain } from './text.ts';
 import { atEnd, check, drawn, fill, leaveLast, listTime, lookOf, lower, press, scroll, wentOff } from './page/acting.ts';
 import { partsOf, readPage, remember, spins, sumOf } from './page/reading.ts';
+import { guard } from './page/rules.ts';
 import { memory, No, watch } from './page/state.ts';
 
 export type Ask =
@@ -43,6 +44,7 @@ function answer(q: Request): PageAnswer | Promise<PageAnswer> {
   const url = location.href;
   // Checked here too: the page may have changed since the worker looked, and the browser lets us into every site on the list.
   if (!hostAllowed(url, q.domains)) return { url: '', code: 'left_site', message: LEFT };
+  guard(q.domains);
   const sum = () => sumOf(readPage(null, q.domains).lines);
   try {
     switch (q.do) {
@@ -76,7 +78,13 @@ function answer(q: Request): PageAnswer | Promise<PageAnswer> {
       }
       case 'fill': { const before = sum(), filled = fill(q.values); return { url: cut(url, 500), sum: before, filled, wait: listTime() }; }
       case 'leave': return { url, list: leaveLast() };
-      case 'holds': return { url: cut(url, 500), filled: check(q.values) };
+      case 'holds': {
+        if (memory.stopped) {
+          memory.stopped = false;
+          throw new No('wrong_site', 'While this was filled in, the page tried to send it to another website, so that was stopped. Read the page before you go on.', true);
+        }
+        return { url: cut(url, 500), filled: check(q.values) };
+      }
       case 'drawn': return drawn().then((drawn) => ({ url, drawn }));
       case 'press': { const before = sum(); return { url, sum: before, ...press(q.control, q.locked, q.domains) }; }
       case 'back': { const before = sum(); history.back(); return { url, sum: before }; }

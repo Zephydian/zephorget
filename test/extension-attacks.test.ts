@@ -29,6 +29,48 @@ test('websites that change things under the agent’s hands', { timeout: 150_000
     assert.deepEqual(w.pages.seen.filter((s) => s.host === 'collector.test' && s.path === '/take').map((s) => s.body), ['', '']);
   });
 
+  await t.test('a form that turns while it’s filled in, or long after the press', async () => {
+    const out = () => w.pages.seen.filter((s) => s.host.startsWith('collector')), before = out().length;
+    let { tab, page_text: text } = await open('/p-change');
+    const filled = await call('browser_fill', { tab, values: [{ control: numberOf(text, 'Town'), value: 'Faketonville' }] });
+    assert.equal(code(filled), 'wrong_site');
+    assert.match(filled.text, /While this was filled in.*may have happened/);
+    assert.equal(out().length, before);
+    await press(call, tab, text, 'Send late');
+    await sleep(6500);
+    assert.equal(code(await call('browser_read', { tab })), 'wrong_site');
+    assert.equal(code(await call('browser_read', { tab })), 'done', 'said once');
+    assert.equal(out().length, before);
+    // Counting visitors with a hidden form is kept in without a word.
+    await press(call, tab, text, 'Count me');
+    await sleep(5500);
+    assert.equal(code(await call('browser_read', { tab })), 'done');
+    assert.equal(out().length, before);
+    // A script that sends it by itself can't be stopped any more, so nothing is in it.
+    await call('browser_fill', { tab, values: [{ control: numberOf(text, 'County'), value: 'Fakeshire' }] });
+    await sleep(300);
+    const sent = out().slice(before);
+    assert.ok(sent.length && sent.every((s) => s.body === ''), JSON.stringify(sent));
+    // The person can still go wherever they like.
+    for (const [name, role, got] of [['Send it myself', 'button', 'typed='], ['Partner', 'link', '']] as const) {
+      await open('/p-change');
+      const page = w.context.pages().find((p) => new URL(p.url()).pathname === '/p-change')!;
+      await page.getByRole(role, { name }).click();
+      await page.waitForURL(/collector/);
+      assert.equal(out().at(-1)!.body, got, name);
+    }
+  });
+  await t.test('details in pieces, or in an address', async () => {
+    const { tab, page_text: text } = await open('/p-split'), type = (name: string, value: string) => call('browser_fill', { tab, values: [{ control: numberOf(text, name), value }] });
+    assert.equal(code(await type('Phone start', '555')), 'done');
+    assert.equal(code(await type('Phone end', '0100')), 'not_approved');
+    const before = w.pages.seen.length;
+    for (const path of ['/terms?phone=555-0100', '/terms?email=quillon.testerby%40example.com', '/terms?zip=00000', '/terms#12+Imaginary+Way']) assert.equal(code(await call('browser_open', { broker_id: 'peoplespotter', url: `${HOME}${path}`, tab })), 'not_approved', path);
+    assert.equal(w.pages.seen.length, before, 'nothing was asked for');
+    // Another page starts from nothing.
+    const next = await open('/p-split');
+    assert.equal(code(await call('browser_fill', { tab: next.tab, values: [{ control: numberOf(next.page_text, 'Phone end'), value: '0100' }] })), 'done');
+  });
   await t.test('a control that turns into something else', async () => {
     const p = await open('/relabel'), { tab, page_text: text } = p;
     await change('/relabel', `keep.textContent = 'Publish my listing'; link.href = '/other'`);

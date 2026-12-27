@@ -25,6 +25,14 @@ test('an address that takes very long to answer', { timeout: 90_000 }, async (t)
   assert.match((await call('browser_wait', { tab, seconds: 20 })).data.page_text, /Slow page/);
 });
 
+test('something that turns forever doesn’t keep a page unfinished forever', { timeout: 90_000 }, async (t) => {
+  const { call, open } = await start(t);
+  const page = await open('/searching?forever') as { tab: number; incomplete?: string };
+  assert.match(page.incomplete!, /still working/);
+  await sleep(24_000);
+  assert.equal((await call('browser_read', { tab: page.tab })).data.incomplete, undefined);
+});
+
 test('the browser wakes the extension up again by itself', { timeout: 90_000 }, async (t) => {
   const { w, call, open } = await start(t);
   const { tab } = await open('/terms');

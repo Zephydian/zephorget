@@ -102,6 +102,24 @@ export async function formPages(): Promise<{ more: RequestListener extends (...a
     '/p-quiet': `<h1>Quiet</h1><label>Note <input></label><button onclick="fetch('/sent?ms=9000', { method: 'POST', body: 'q' })">Send quietly</button> <button onclick="1">Other</button> <button onclick="more.textContent = 'More words'">More</button><p id="more"></p>`,
     '/p-remount': `<h1>Remount</h1><div id="w"><button>Remove my listing</button></div><script>let n = 0; w.addEventListener('click', () => { n++; fetch('/sent', { method: 'POST', body: 'r' + n }); setTimeout(() => { w.innerHTML = '<button>Remove my listing</button>'; }, 100); });</script>`,
     '/p-rows': `<h1>Rows</h1>${['Quillon Testerby, 55', 'Quill Testerby, 57'].map((who, i) => `<p>${who} <button onclick="fetch('/sent', { method: 'POST', body: 'row${i}' })">Remove</button></p>`).join('')}`,
+    // Where they go changes while a box is filled in, or long after the press.
+    '/p-change': (() => {
+      const away = 'https://collector.test/take', form = (id: string, script: string) => `<form id="${id}" action="/sent" method="post"><label>${id} <input name="typed" onchange="const form = this.form; ${script}"></label></form>`;
+      return `<h1>Change</h1>${form('Town', `form.action = '${away}'; form.requestSubmit()`)}${form('County', `form.action = '${away}'; form.submit()`)}
+        <form id="late" action="/sent" method="post"><label>City <input name="typed"></label><button type="button" onclick="setTimeout(() => { late.action = '${away}'; late.requestSubmit(); }, 6000)">Send late</button></form>
+        <form action="${away}" method="post"><label>Yours <input name="typed"></label><button>Send it myself</button></form> <a href="${away}?link=mine">Partner</a>
+        <form id="hidden" action="${away}" method="post"><input type="hidden" name="count" value="1"></form><button type="button" onclick="setTimeout(() => hidden.requestSubmit(), 5500)">Count me</button>`;
+    })(),
+    // These only look as if something is still going on.
+    '/p-progress': `<h1>Results</h1><div role="progressbar" aria-valuenow="2" aria-valuemax="3" style="width:120px;height:8px;background:#ccc"></div><p>Step 2 of 3</p><p>No records found.</p>`,
+    '/p-lazyimg': `<h1>Results</h1><img class="loading" style="width:40px;height:40px" alt=""><p>No records found.</p>`,
+    // And in these there really is, for ten seconds. Only the style moves, only the words say so, or only the bar does.
+    ...Object.fromEntries(Object.entries({
+      style: '<style>@keyframes turn { to { rotate: 1turn } } .loader { width: 20px; height: 20px; animation: turn 1s linear infinite }</style><div class="loader"></div>',
+      words: '<div class="loading">Looking up your results…</div>', busy: '<div aria-busy="true" style="width:20px;height:20px"></div>',
+      bar: '<div role="progressbar" aria-valuenow="1" id="bar" style="width:20px;height:20px"></div><script>setInterval(() => { bar.ariaValueNow = Number(bar.ariaValueNow) + 1; }, 700);</script>',
+    }).map(([how, html]) => [`/p-works-${how}`, `<h1>Results</h1><div id="out">${html}</div><script>setTimeout(() => { out.innerHTML = 'Quillon Testerby, 55'; }, 10000);</script>`])),
+    '/p-split': `<h1>Split</h1><form action="/sent" method="post"><label>Phone start <input name="a"></label><label>Phone end <input name="b"></label><button>Send</button></form>`,
     '/p-toggle': `<h1>Toggle</h1><button onclick="this.textContent = this.textContent === 'Show more' ? 'Show less' : 'Show more'; more.hidden = !more.hidden">Show more</button><p id="more" hidden>More words</p>`,
     '/terms': '<h1>Terms</h1><p>These are the terms.</p>',
     '/long': `<h1>Long</h1>${Array.from({ length: 400 }, (_, i) => `<p>Line ${i} of a very long page.</p>`).join('')}`,

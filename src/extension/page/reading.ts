@@ -13,8 +13,37 @@ export function sumOf(lines: string[]): string {
   for (let i = 0; i < text.length; i++) a = (a * 33 ^ text.charCodeAt(i)) >>> 0;
   return `${text.length}:${a}`;
 }
-/** The page shows that it's working on something. */
-export const spins = () => all(document, '[aria-busy="true"], [role="progressbar"], .spinner, .loader, .loading').some((el) => seen(el) && sized(el));
+
+// ── Still working on something? ──
+
+/** What only looks like it's working counts for a few still seconds. What really moves or says so counts for longer, but not forever. */
+const FEW_MS = 3000, LONG_MS = 30_000;
+/** "Searching…" or "Please wait". Only in something short, because longer texts are about something else. */
+const WORKING = /\b(load|search|process|fetch|check|gather|prepar|scann?|look)ing\b|\bplease wait\b|\b(one|just a) moment\b/i;
+/** It turns, or moves in some other way. That changes nothing in the page itself. */
+function moves(el: Element): boolean {
+  if (el.getAnimations({ subtree: true }).some((a) => a.playState === 'running' && a.effect?.getTiming().iterations === Infinity)) return true;
+  return el.matches('img[src*=".gif" i]') || !!el.querySelector('animate, animateTransform, img[src*=".gif" i]');
+}
+function saysSo(el: HTMLElement): boolean {
+  const text = [el.innerText ?? '', attr(el, 'aria-label'), attr(el, 'aria-valuetext'), attr(el, 'title')].join(' ');
+  return text.length < 200 && WORKING.test(text);
+}
+function works(el: HTMLElement): boolean {
+  if (!seen(el) || !sized(el)) { memory.spinners.delete(el); return false; }
+  if (attr(el, 'aria-busy') === 'true') return true;
+  const now = performance.now(), value = attr(el, 'aria-valuenow'), known = memory.spinners.get(el) ?? { since: now, value, moved: -Infinity };
+  if (known.value !== value) Object.assign(known, { value, moved: now });
+  memory.spinners.set(el, known);
+  const shows = now - known.since;
+  if (shows < LONG_MS && (el.matches('.spinner') || saysSo(el))) return true;
+  // "Step 2 of 3" is a progress bar too.
+  if (value) return now - known.moved < FEW_MS;
+  return shows < FEW_MS || (shows < LONG_MS && (now - memory.changedAt < FEW_MS || moves(el)));
+}
+/** The page shows that it's working on something. Looks at all of them, because each has its own time. */
+export const spins = () =>
+  all(document, '[aria-busy="true"], [role="progressbar"], .spinner, .loader, .loading').map(works).includes(true);
 
 /** More than this, and the rest is left out. */
 const MOST_NODES = 60_000;

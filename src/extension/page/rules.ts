@@ -143,31 +143,51 @@ export function checkWay(el: HTMLElement, kind: Kind, domains: string[]) {
   }
   return { form, button };
 }
-const GUARD_MS = 5000;
-/** For a few seconds after a press, nothing the page does to a form can send it to another website. */
-export function guard(el: HTMLElement, domains: string[]) {
-  const off = new AbortController(), { signal } = off, views = new Set<Window>([window, el.ownerDocument.defaultView!]);
-  let last: SubmitEvent | null = null;
-  const stop = (e: Event) => { memory.stopped = true; e.preventDefault(); e.stopImmediatePropagation(); };
+/** This long after the agent did something, or the person pressed something, what the page does counts as theirs. */
+const THEIRS_MS = 5000;
+const guarded = new WeakSet<Document>();
+/**
+ * From the first time we look at a page until it's gone, nothing the page does to a form can send it to another website.
+ * Only the person can, by pressing the button of that form themselves. Frames come and go, so this is asked every time.
+ */
+export function guard(domains: string[], doc: Document = document) {
+  for (const frame of all<HTMLIFrameElement>(doc, 'iframe')) if (frame.contentDocument) guard(domains, frame.contentDocument);
+  const view = doc.defaultView;
+  if (!view || guarded.has(doc)) return;
+  guarded.add(doc);
+  let last: SubmitEvent | null = null, person: { form: Element | null; at: number } | null = null;
+  const away = (form: Element, button: Element | null) => {
+    if (person?.form === form && performance.now() - person.at < THEIRS_MS) return false;
+    return !hostAllowed(actionOf(form, button), domains);
+  };
+  const agents = () => performance.now() - memory.acted < THEIRS_MS;
+  /** Pages also send small hidden forms for counting visitors. Those are kept in too, but aren't worth telling. */
+  const note = (form: Element) => { if (agents() || boxesIn(form).length) memory.stopped = true; };
+  const stop = (e: Event) => { e.preventDefault(); e.stopImmediatePropagation(); };
+
+  for (const type of ['click', 'keydown']) view.addEventListener(type, (e) => {
+    const el = e.target as Element;
+    if (e.isTrusted && el?.nodeType === 1) person = { form: around(el, 'form'), at: performance.now() };
+  }, { capture: true });
   const sending = (e: Event) => {
     last = e as SubmitEvent;
-    if (!e.defaultPrevented && !hostAllowed(actionOf(e.target as Element, last.submitter), domains)) stop(e);
+    if (!e.defaultPrevented && away(e.target as Element, last.submitter)) { note(e.target as Element); stop(e); }
   };
-  for (const view of views) {
-    for (const capture of [true, false]) view.addEventListener('submit', sending, { capture, signal });
-    // Comes last, and also when a script sends the form by itself. It's too late to stop the form here, so it goes empty.
-    view.addEventListener('formdata', (e) => {
-      const by = last && !last.defaultPrevented ? last.submitter : null, { formData } = e as FormDataEvent;
-      if (!hostAllowed(actionOf(e.target as Element, by), domains)) {
-        memory.stopped = true;
-        for (const key of [...formData.keys()]) formData.delete(key);
-      }
-      last = null;
-    }, { capture: true, signal });
-    view.addEventListener('click', (e) => {
-      const link = e.target && (e.target as Node).nodeType === 1 ? linkOf(e.target as Element) : null, to = link && hrefOf(link);
-      if (link && !e.defaultPrevented && to?.protocol !== 'javascript:' && !(to && hostAllowed(to.href, domains))) stop(e);
-    }, { signal });
-  }
-  setTimeout(() => off.abort(), GUARD_MS);
+  for (const capture of [true, false]) view.addEventListener('submit', sending, { capture });
+  // Comes last, and also when a script sends the form by itself. It's too late to stop the form here, so it goes empty.
+  view.addEventListener('formdata', (e) => {
+    const by = last && !last.defaultPrevented ? last.submitter : null, { formData } = e as FormDataEvent;
+    if (away(e.target as Element, by)) {
+      note(e.target as Element);
+      for (const key of [...formData.keys()]) formData.delete(key);
+    }
+    last = null;
+  }, { capture: true });
+  // Links the person follows are their own business.
+  view.addEventListener('click', (e) => {
+    const el = e.target as Element, link = !e.isTrusted && agents() && el?.nodeType === 1 ? linkOf(el) : null, to = link && hrefOf(link);
+    if (!link || e.defaultPrevented || to?.protocol === 'javascript:' || (to && hostAllowed(to.href, domains))) return;
+    memory.stopped = true;
+    stop(e);
+  });
 }
