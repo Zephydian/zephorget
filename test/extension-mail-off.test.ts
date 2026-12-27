@@ -60,7 +60,9 @@ test('turning it off, and checks that are due', { timeout: 120_000 }, async (t) 
     assert.equal(code(await get()), 'not_waiting', 'the check isn’t due yet');
     w.store.db.prepare('UPDATE listings SET due_at = ? WHERE id = ?').run(w.store.now(), id);
     fresh(genuine({ at: sent - 2000 }));
-    assert.equal(code(await get()), 'mail_nothing');
+    const none = await get();
+    assert.equal(code(none), 'mail_nothing');
+    for (const says of [/No new email from .* was seen since the request/, /isn’t certain/, /few minutes/, /themselves, also in spam/, /don’t record it as refused or finished/]) assert.match(none.text, says);
     fresh(genuine({ at: sent + 5000, html: undefined, text: `We can't process this for your state. See ${HOME}/terms?a=1.` }));
     const { data } = await get();
     assert.equal(data.message_text, 'We can\'t process this for your state. See [link 1] .');

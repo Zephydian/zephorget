@@ -16,12 +16,13 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const ASK = 'Ask the user to look for the email themselves, press its button, and then press “Give this page to Zephorget” in their browser.';
 const OFF = () => new No('mail_off', `The user hasn’t turned on confirmation emails in the Zephorget extension, or turned them off again. Only they can turn them on: with the Zephorget button in their browser, under Settings, “Confirmation emails”. Or they can open the email themselves.`);
 const SIGN_IN = () => new No('mail_sign_in', `${SITE.name} didn’t open. The user may have to sign in to it in this browser. ${ASK}`);
+const LATER = 'That isn’t certain, and it says nothing about the request, so don’t record it as refused or finished because of this. It can take a few minutes. If it takes longer, ask the user to look themselves, also in spam.';
 const WHY: Record<Why, (site: string) => string> = {
   not_mail: () => `${SITE.name} opened another page. ${ASK}`,
   wrong_account: () => `The ${SITE.name} account that opened isn’t for the email address in the user’s profile, so nothing was looked for in it. If they have several accounts, they can add the link of the right one in Zephorget’s Settings. Or they open the email themselves.`,
   unreadable: () => `${SITE.name}’s page looks different from what Zephorget knows, so nothing was read from it. ${ASK}`,
-  not_seen: (site) => `No email from ${site} was seen in the inbox yet. That isn’t certain, and it says nothing about the request, so don’t record it as refused or finished because of this. It can take a few minutes. If it takes longer, ask the user to look themselves, also in spam.`,
-  nothing: (site) => `There is no email from ${site} in the inbox since the request. It can take a few minutes, and it may be in spam.`,
+  not_seen: (site) => `No email from ${site} was seen in the inbox yet. ${LATER}`,
+  nothing: (site) => `No new email from ${site} was seen since the request. ${LATER}`,
   unproven: (site) => `There is an email that says it’s from ${site}, but ${SITE.name}’s notes about it don’t confirm that. It may be fake, so nothing from it is passed on. Tell the user to be careful with it.`,
   unclear: (site) => `It isn’t clear which email from ${site} is the right one. ${ASK}`,
   other_address: (site) => `The newest email from ${site} was written to another address than the one in the user’s profile. ${ASK}`,
