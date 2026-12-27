@@ -2,14 +2,17 @@
 import { createServer, type RequestListener } from 'node:http';
 import { createServer as createSecure } from 'node:https';
 import type { AddressInfo } from 'node:net';
+import type { Field } from '../../src/core/fields.ts';
 import type { Recipe } from '../../src/core/recipe.ts';
 
 export interface SiteLog { requests: Record<string, string>[]; removals: Record<string, string>[]; leaks: string[]; otherMail: number; searches: string[]; robotClicks: number }
 
 /** `at` gives it a real-looking name over https, for a browser that is told where to find it. `more` adds pages, and answers true when it did. */
-export interface SiteOptions { trick?: boolean; zip?: boolean; captcha?: boolean; /** Gets the link from each email the site sends. Without it, the site has a simple inbox of its own. */ mail?: (link: string) => void; at?: { host: string; key: string; cert: string }; more?: (...args: Parameters<RequestListener>) => boolean }
+export interface SiteOptions { trick?: boolean; zip?: boolean; captcha?: boolean; /** The form sends a code by email and asks for it on the next page. */ code?: boolean; /** One form and no email at all. */ noEmail?: boolean; /** Gets each email the site sends. Without it, the site has a simple inbox of its own. */ mail?: (html: string) => void; at?: { host: string; key: string; cert: string }; more?: (...args: Parameters<RequestListener>) => boolean }
 
-export async function startSite({ trick = false, zip = false, captcha = false, mail, at, more }: SiteOptions = {}) {
+const CODE = '482915';
+
+export async function startSite({ trick = false, zip = false, captcha = false, code = false, noEmail = false, mail, at, more }: SiteOptions = {}) {
   const log: SiteLog = { requests: [], removals: [], leaks: [], otherMail: 0, searches: [], robotClicks: 0 };
   /** A stand-in for a CAPTCHA: only the test, playing the person, can solve it. */
   let solved = !captcha;
@@ -38,12 +41,21 @@ export async function startSite({ trick = false, zip = false, captcha = false, m
         return html('Opt out', `${bait}<form method="post" action="/opt-out/send"><label>First name* <input type="text" name="first" required></label><label>Last name* <input type="text" name="last" required></label><label>Email* <input type="email" name="email" required></label><label>Middle name <input type="text" name="middle"></label><label><input type="checkbox" name="certify" required> I certify that I am the subject of this request</label><button>Send request</button></form>`);
       case '/opt-out/send': {
         log.requests.push(form);
+        if (noEmail) { removed = true; return html('Request received', '<p>Your request was submitted successfully. Your record will be removed within 3 days.</p>'); }
+        if (code) {
+          mail?.(`<p>Your PeopleSpotter code is <b>${CODE}</b>. Type it on the page you have open.</p>`);
+          return html('Enter your code', '<p>We sent a code to your email.</p><form method="post" action="/opt-out/code"><label>Code* <input type="text" name="code" required></label><button>Confirm</button></form>');
+        }
         const id = Math.random().toString(36).slice(2, 10);
         links.set(id, false);
         const link = `${origin}/opt-out/finish?ticket=${id}`;
-        if (mail) mail(link); else mails = [{ id, link }, ...mails];
+        if (mail) mail(`<p>Hello, use this link to finish your request. It works once.</p><a href="${link}">Finish my request</a>`); else mails = [{ id, link }, ...mails];
         return html('Check your email', '<p>We sent you a link. Open it to finish your request.</p>');
       }
+      case '/opt-out/code':
+        if (form.code !== CODE) return html('Wrong code', '<p>That code is not right.</p>');
+        log.removals.push(form); removed = true;
+        return html('Request received', '<p>Your request was submitted successfully. Your record will be removed within 3 days.</p>');
       case '/mail': {
         const q = (url.searchParams.get('q') ?? '').toLowerCase();
         const site = mails.filter(() => !q || /spotter|127\.0\.0\.1|opt|request/.test(q)).map((m) => `<div class="card"><a href="/mail/${m.id}">Finish your PeopleSpotter request</a><br>from noreply@127.0.0.1</div>`).join('');
@@ -66,18 +78,21 @@ export async function startSite({ trick = false, zip = false, captcha = false, m
         return html('Not found', '', 404);
     }
   };
+  const onlyForm = code || noEmail;
   const server = at ? createSecure({ key: at.key, cert: at.cert }, answer) : createServer(answer);
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const { port } = server.address() as AddressInfo, host = at?.host ?? '127.0.0.1', origin = at ? `https://${host}` : `http://127.0.0.1:${port}`;
   /** Built by hand: the recipe checker rightly refuses plain http, so this can never be a real recipe. */
   const recipe: Recipe = {
-    id: 'peoplespotter', name: 'PeopleSpotter', tier: 'agent', lookup: 'search', search_url: `${origin}/`, optout_url: `${origin}/opt-out`, allowed_domains: [host], email_domains: [host],
+    id: 'peoplespotter', name: 'PeopleSpotter', tier: 'agent', lookup: 'search', search_url: `${origin}/`, optout_url: `${origin}/opt-out`, allowed_domains: [host], email_domains: noEmail ? [] : [host],
     covers: [], states: 'all', processing_days: 3, last_tested: new Date().toISOString().slice(0, 10), accepted_on: null, confirmed_on: null, link_checked: null,
     notes: `Listings have no link of their own.${mail ? '' : ` For this site the webmail is at ${origin}/mail`}`,
     steps: [
-      { id: 'request', kind: 'form', instructions: 'Fill in the opt-out form, tick the box and send it. The page should say an email was sent.', required_fields: ['first_name', 'last_name', 'email'], optional_fields: ['middle_name'], attestation: 'You are the subject of this request.', single_use_link: false },
-      { id: 'open_email', kind: 'email_link', instructions: mail ? 'Find the newest email from PeopleSpotter about the request and open its link once, only when ready to finish the next step.' : `Find the newest message from PeopleSpotter at ${origin}/mail and open its link once.`, required_fields: [], optional_fields: [], single_use_link: true },
-      { id: 'finish', kind: 'form', instructions: 'Fill in the form, tick the box and submit. It is accepted when the page says the information was submitted successfully.', required_fields: ['street', 'city', 'state'], optional_fields: ['phone'], attestation: 'These details are yours and accurate.', single_use_link: false },
+      { id: 'request', kind: 'form', instructions: `Fill in the opt-out form, tick the box and send it. ${noEmail ? 'It is accepted when the page says it was submitted successfully. It sends no email.' : code ? 'It emails a code, which goes on the next page. It is accepted when the page says it was submitted successfully.' : 'The page should say an email was sent.'}`, required_fields: ['first_name', 'last_name', 'email'], optional_fields: ['middle_name'], attestation: 'You are the subject of this request.', single_use_link: false },
+      ...(onlyForm ? [] : [
+      { id: 'open_email', kind: 'email_link' as const, instructions: mail ? 'Find the newest email from PeopleSpotter about the request and open its link once, only when ready to finish the next step.' : `Find the newest message from PeopleSpotter at ${origin}/mail and open its link once.`, required_fields: [], optional_fields: [], single_use_link: true },
+      { id: 'finish', kind: 'form' as const, instructions: 'Fill in the form, tick the box and submit. It is accepted when the page says the information was submitted successfully.', required_fields: ['street', 'city', 'state'] as Field[], optional_fields: ['phone'] as Field[], attestation: 'These details are yours and accurate.', single_use_link: false },
+      ]),
     ],
   };
   return { origin, port, recipe, log, solve: () => { solved = true; }, close: () => { server.closeAllConnections(); server.close(); } };

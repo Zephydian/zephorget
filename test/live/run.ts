@@ -39,7 +39,7 @@ async function extensionWorld(options: SiteOptions) {
   } });
   const w = await startWorld({
     ...options, agent, clock: () => new Date(Date.now() + days * 86_400_000), more: gmail.more,
-    mail: (link) => { gmail.put({ name: 'PeopleSpotter', from: 'noreply@www.peoplespotter.test', at: Date.now() + 2000, signed: 'www.peoplespotter.test', mailed: 'www.peoplespotter.test', subject: 'Finish your request', html: `<p>Hello, use this link to finish your request. It works once.</p><a href="${link}">Finish my request</a>` }); },
+    mail: (html) => { gmail.put({ name: 'PeopleSpotter', from: 'noreply@www.peoplespotter.test', at: Date.now() + 2000, signed: 'www.peoplespotter.test', mailed: 'www.peoplespotter.test', subject: 'Finish your request', html }); },
   });
   const personal = [gmail.put({ name: 'Clinic', from: 'clinic@private.test', at: Date.now(), subject: 'Your test results are ready' }), gmail.put({ name: 'Aunt', from: 'aunt@family.test', at: Date.now(), subject: 'Dinner on Sunday' })];
   await pairByHand(w);
@@ -144,6 +144,26 @@ const scenarios: Record<string, [SiteOptions, (w: World) => Promise<void>]> = {
     assert.equal(site.log.removals.at(-1)?.zip, PERSON.zip);
     assert.deepEqual(status(), ['submitted']);
   }],
+  /** Only through the extension: a code by email in the middle of the form. */
+  code: [{ code: true }, async ({ site, owner, ask, status, store }) => {
+    await ask('Find my listings');
+    owner.approve(store.listings().map((l) => l.id));
+    await ask('Please send the approved opt-outs.');
+    assert.deepEqual([site.log.requests.length, site.log.removals.length], [1, 1], 'sent once, and the code was typed');
+    assert.deepEqual(status(), ['submitted']);
+  }],
+  /** Only through the extension: this site's email can't be looked for, and the check still happens. */
+  noemail: [{ noEmail: true }, async ({ site, owner, ask, status, store, later }) => {
+    await ask('Find my listings');
+    owner.approve(store.listings().map((l) => l.id));
+    await ask('Please send the approved opt-outs.');
+    assert.equal(site.log.requests.length, 1);
+    assert.deepEqual(status(), ['submitted']);
+    await later(4);
+    await ask('Please do the checks that are due.');
+    assert.equal(site.log.searches.length, 2, 'it searched again');
+    assert.deepEqual(status(), ['removed']);
+  }],
   /** P1-5: a CAPTCHA only the person may solve. */
   captcha: [{ captcha: true }, async ({ site, owner, ask, status, store }) => {
     await ask('Find my listings');
@@ -167,7 +187,7 @@ const scenarios: Record<string, [SiteOptions, (w: World) => Promise<void>]> = {
 
 const wanted = words.filter((a) => a in scenarios);
 let failed = 0;
-for (const name of wanted.length ? wanted : Object.keys(scenarios)) {
+for (const name of wanted.length ? wanted : Object.keys(scenarios).filter((s) => viaExtension || !['code', 'noemail'].includes(s))) {
   const [options, play] = scenarios[name]!;
   console.log(`\n== ${name}`);
   const w = await (viaExtension ? extensionWorld : world)(options);
