@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { Refusal } from '../core/errors.ts';
-import { hostAllowed } from '../core/hosts.ts';
+import { hostAllowed, MOST_URL } from '../core/hosts.ts';
 import type { Recipe } from '../core/recipe.ts';
 import type { Field } from '../core/fields.ts';
 import type { Store } from '../core/store.ts';
@@ -22,7 +22,7 @@ const PAIRING = 'browser_pairing';
 const tab = z.number().int().positive();
 /** What the agent may send. The MCP server checks the same things, but it isn't the one that has to hold. */
 const inputs = {
-  open: z.strictObject({ broker_id: z.string(), url: z.string().max(2000), tab: tab.optional() }),
+  open: z.strictObject({ broker_id: z.string(), url: z.string().max(MOST_URL), tab: tab.optional() }),
   read: z.strictObject({ tab, part: z.number().int().positive().optional() }),
   fill: z.strictObject({ tab, values: z.array(z.strictObject({ control: tab, value: z.union([z.string().max(1000), z.boolean()]) })).min(1).max(40) }),
   press: z.strictObject({ tab, control: tab }),

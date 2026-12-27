@@ -1,6 +1,6 @@
 /** Turns one email into text for the agent, with a number for each link to the site itself. */
 import type { MailInfo } from '../browser/protocol.ts';
-import { hostAllowed } from '../core/hosts.ts';
+import { hostAllowed, MOST_URL, written } from '../core/hosts.ts';
 import { pick } from './message.ts';
 import { cut, plain } from './text.ts';
 
@@ -29,9 +29,9 @@ export function textOf(source: string, domains: string[]): Pick<MailInfo, 'text'
   let elsewhere = false;
   const link = (url: string, label: string) => {
     if (/^(mailto|tel|sms):|^#/i.test(url)) return label;
-    const known = links.find((l) => l.url === url);
-    if (!known && (!hostAllowed(url, domains) || url.length > 2000 || links.length >= MOST_LINKS)) { elsewhere = true; return `${label} [a link to another place, left out]`; }
-    if (!known) links.push({ link: links.length + 1, label: cut(label || 'no words on it', 150), url });
+    const full = hostAllowed(url, domains) ? written(url) : '', known = links.find((l) => l.url === full);
+    if (!known && (!full || full.length > MOST_URL || links.length >= MOST_LINKS)) { elsewhere = true; return `${label} [a link to another place, left out]`; }
+    if (!known) links.push({ link: links.length + 1, label: cut(label || 'no words on it', 150), url: full });
     return `${label} [link ${known?.link ?? links.length}]`;
   };
   /** Nothing the sender wrote may look like Zephorget's own words, and no address stays in the text. */
