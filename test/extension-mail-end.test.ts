@@ -20,9 +20,9 @@ async function stopThere(t: TestContext, at: keyof typeof STUCK, over: (m: Await
   await until(() => inWorker(w, '!!globalThis.stuck').catch(() => false), at);
   const back = await stopWorker(w);
   await until(back, 'the browser started it again');
+  await until(() => mayUseGmail(w).then((may) => !may, () => false), 'the permission is taken back');
   // What it has saved, not what a page shows on the way.
   await until(async () => (await saved(w)).join() === left.join(), `only ${left.join() || 'nothing'} is saved`);
-  assert.equal(await mayUseGmail(w), false);
   await own.getByText('It’s off.').waitFor();
 }
 const press = ({ w }: Awaited<ReturnType<typeof mailWorld>>) => w.own.getByRole('button', { name: 'Disconnect' }).click();
@@ -30,7 +30,7 @@ const press = ({ w }: Awaited<ReturnType<typeof mailWorld>>) => w.own.getByRole(
 const lose = async ({ w, call }: Awaited<ReturnType<typeof mailWorld>>) => {
   const last = () => inWorker<number>(w, 'chrome.storage.session.get("state").then((s) => s.state.last)');
   const { tab } = (await call('browser_open', { broker_id: 'peoplespotter', url: `${HOME}/terms` })).data, before = await last();
-  void call('browser_wait', { tab, text: 'never there', seconds: 8 }).catch(() => {});
+  void call('browser_wait', { tab, text: 'never there', seconds: 15 }).catch(() => {});
   await until(async () => await last() > before, 'the browser is busy');
   assert.deepEqual(await w.page.evaluate(DELETE), { extension_forgotten: false });
 };

@@ -257,6 +257,7 @@ export class Bridge {
           if (secret.length) throw new Refusal('not_approved', `That address holds details the user hasn’t approved for ${recipe.name}: ${secret.join(', ')}. It wasn’t opened. Use the site’s own search or links instead.`);
           undo = this.#mail.opening(url, recipe);
           // It counts together with what is typed there, except for a whole detail: with that in it, the same one typed in pieces would be nothing new.
+          // When only several parts together make one, nobody can say which, so then none of them count.
           const rest = parts.filter((p) => !this.#unapproved(broker_id, [p.text], true).length);
           goes = this.#unapproved(broker_id, rest.map((p) => p.text), true).length ? [] : rest;
           if (tab === undefined) this.#newTab = [...this.#newTab ?? [], ...goes]; else this.#coming.set(tab, [...this.#coming.get(tab) ?? [], ...goes]);

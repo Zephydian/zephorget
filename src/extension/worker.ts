@@ -92,11 +92,12 @@ async function meet(port: number, how: Meeting['how'], secretFor: () => Promise<
  * Only the place we were last connected to can say that the pairing is over.
  */
 async function attempt(port: number): Promise<boolean> {
+  const was = talk;
   try {
     const met = await meet(port, 'connect', async () => { const saved = connected || !await kept('agreed') ? null : await kept<string>('secret'); return saved ? fromText(saved) : null; });
     if (!connected) begin(port, met);
   } catch (error) {
-    if (error instanceof No && error.code === 'not_paired' && port === state.port) await inTurn(async () => { if (port === state.port) await endNow('pairing'); }).catch(() => {}); // Not one that was made in the meantime.
+    if (error instanceof No && error.code === 'not_paired' && port === state.port) await inTurn(async () => { if (port === state.port && talk === was) await endNow('pairing'); }).catch(() => {}); // Not one that was made in the meantime.
   }
   return connected;
 }
