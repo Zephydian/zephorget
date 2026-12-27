@@ -292,7 +292,9 @@ test('the extension asks for the sites agents work on, this computer, and nothin
   const allowed = [...recipes.values()].filter((r) => r.tier === 'agent' && !LEFT_OUT.includes(r.id)).flatMap((r) => r.allowed_domains);
   assert.deepEqual(new Set(m.host_permissions), new Set([...allowed.map((d) => `https://*.${d}/*`), 'http://127.0.0.1/*']));
   assert.deepEqual(m.permissions, ['scripting', 'storage', 'alarms']);
-  assert.ok(!('optional_host_permissions' in m) && !('content_scripts' in m) && !('web_accessible_resources' in m));
+  assert.deepEqual(m.optional_host_permissions, ['https://mail.google.com/*'], 'one mail site, and only once the person turns it on');
+  assert.ok(!m.host_permissions.some((h) => h.includes('google')));
+  assert.ok(!('content_scripts' in m) && !('web_accessible_resources' in m));
   assert.deepEqual(m.externally_connectable, { matches: ['http://127.0.0.1/*'] });
   const id = [...createHash('sha256').update(fromText(EXTENSION_KEY.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''))!).digest('hex').slice(0, 32)].map((h) => String.fromCharCode(97 + parseInt(h, 16))).join('');
   assert.equal(id, EXTENSION_ID, 'the id the dashboard trusts is this extension’s');
@@ -545,6 +547,15 @@ test('deleting everything says so when the browser didn’t answer, and the brow
   // One request later it's listening.
   await new Promise((r) => setTimeout(r, 100));
   assert.equal((await remove(answers)).data.extension_forgotten, true);
+});
+
+test('whether an email is still wanted is only answered to the paired browser, and only for what it’s doing', async (t) => {
+  const d = await demo(t), s = await meet(d, 'pair', (await d.newCode()).secret), nonce = toText(random());
+  const ask = async (secret: Secret, parts: (string | number)[], more = {}) => (await d.asExtension('wanted', { session: s.id, job: 1, nonce, mac: toText(await mix(secret, parts)), ...more })).data.code;
+  assert.equal(await ask(random(), ['wanted', 1, nonce]), 'not_proven');
+  assert.equal(await ask(s.secret!, ['wanted', 2, nonce]), 'not_proven', 'signed for another one');
+  assert.equal(await ask(s.secret!, ['wanted', 1, nonce], { session: crypto.randomUUID() }), 'not_proven');
+  assert.equal(await ask(s.secret!, ['wanted', 1, nonce]), 'not_wanted', 'no email is being looked for');
 });
 
 test('a flood of attempts to connect doesn’t push out the person’s own pairing', async (t) => {

@@ -32,12 +32,12 @@
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json && node scripts/build-ui.mjs && node scripts/build-extension.ts",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.ui.json && tsc -p tsconfig.extension.json",
-    "test": "node --disable-warning=ExperimentalWarning --test test/approvals.test.ts test/status.test.ts test/recipes.test.ts test/storage.test.ts test/mcp.test.ts test/cli.test.ts test/web.test.ts test/remind.test.ts test/badges.test.ts test/states.test.ts test/unsearched.test.ts test/style.test.ts test/websites.test.ts test/codex.test.ts test/browser.test.ts",
+    "test": "node --disable-warning=ExperimentalWarning --test test/approvals.test.ts test/status.test.ts test/recipes.test.ts test/storage.test.ts test/mcp.test.ts test/cli.test.ts test/web.test.ts test/remind.test.ts test/badges.test.ts test/states.test.ts test/unsearched.test.ts test/style.test.ts test/websites.test.ts test/codex.test.ts test/browser.test.ts test/mail.test.ts",
     "check": "npm run typecheck && npm run build && npm test && npm run test:ui && npm run test:extension",
     "links": "node scripts/check-links.mjs",
     "demo": "npm run build --silent && node test/helpers/demo.ts",
     "test:ui": "node --disable-warning=ExperimentalWarning --test test/ui.test.ts",
-    "test:extension": "node --disable-warning=ExperimentalWarning --test test/extension.test.ts test/extension-alone.test.ts test/extension-attacks.test.ts test/extension-forms.test.ts test/extension-lock.test.ts test/extension-press.test.ts test/extension-slow.test.ts test/extension-working.test.ts",
+    "test:extension": "node --disable-warning=ExperimentalWarning --test test/extension.test.ts test/extension-alone.test.ts test/extension-attacks.test.ts test/extension-forms.test.ts test/extension-lock.test.ts test/extension-press.test.ts test/extension-slow.test.ts test/extension-working.test.ts test/extension-mail.test.ts test/extension-mail-off.test.ts test/extension-mail-check.test.ts test/extension-mail-odd.test.ts",
     "test:live": "node --disable-warning=ExperimentalWarning test/live/run.ts",
     "prepack": "npm run build",
     "prepublishOnly": "npm run check"
