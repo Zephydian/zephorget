@@ -24,7 +24,9 @@ test('a site that takes very long', { timeout: 120_000 }, async (t) => {
 test('the browser wakes the extension up again by itself', { timeout: 90_000 }, async (t) => {
   const { w, call, open } = await start(t);
   const { tab } = await open('/terms');
-  await w.page.goto('about:blank'); // Zephorget's own page can't call it.
+  // Nothing else that could wake it: not Zephorget's own page, and not the extension's.
+  await w.own.close();
+  await w.page.goto('about:blank');
   await stopWorker(w);
   await sleep(31_000);
   assert.match((await call('browser_read', { tab })).data.page_text ?? (await call('browser_read', { tab })).data.page_text, /These are the terms/);
