@@ -111,6 +111,7 @@ test('websites that change things under the agent’s hands', { timeout: 150_000
   });
 
   await t.test('no more than twenty tabs', async () => {
+    await open('/terms');
     const all = await Promise.all(Array.from({ length: 21 }, () => call('browser_open', { broker_id: 'peoplespotter', url: `${HOME}/terms` })));
     assert.equal(all.filter((r) => code(r) === 'too_many_tabs').length, 2, 'one was open already');
   });
