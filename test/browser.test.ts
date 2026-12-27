@@ -402,6 +402,16 @@ test('details typed a piece at a time are refused, and an approved form in piece
   assert.equal(await type([3, person.email]), 'not_approved');
 });
 
+test('a piece that is also in an approved number still counts together with the rest', async () => {
+  const { unapproved } = await import('../src/browser/approved.ts');
+  const person = { ...PERSON, birth_year: '1971', birth_date: '1971-03-09', phone: '(606) 555-0142' };
+  const of = (zip: string, texts: string[], released: Field[] = []) => unapproved(texts, { ...person, zip }, new Set(released));
+  assert.deepEqual(of('19712', ['1971', 'Quillon', '2']), ['zip'], 'the birth year is for searching');
+  assert.deepEqual(of('60629', ['606', 'Quillon', '29'], ['phone']), ['zip'], 'the area code was approved');
+  assert.deepEqual(of('19712', ['Quillon', '1971', 'Faketonville']), []);
+  assert.deepEqual(of('60629', ['606', 'Quillon', '555', '0142'], ['phone']), []);
+});
+
 test('a piece of a detail is refused by itself, whatever comes before, after or in between', async (t) => {
   const { d, site, person, type, open, next } = await typing(t);
   let pages = 0;

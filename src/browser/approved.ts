@@ -32,10 +32,10 @@ const inPieces = (boxes: string[][], number: string) => boxes.some((_, i) => {
   return false;
 });
 
-/** Short pieces in this order make up the number, whatever is in between. Longer ones are refused one by one already. */
+/** Pieces in this order make up the number, whatever is in between. Longer ones are refused one by one, but not when they're also in a number that was approved. */
 function addsUp(boxes: string[][], number: string): boolean {
   const reached = new Set([0]);
-  for (const b of boxes) if (b.length === 1 && /^\d{1,2}$/.test(b[0]!)) for (const n of [...reached]) if (number.startsWith(b[0]!, n)) reached.add(n + b[0]!.length);
+  for (const b of boxes) if (b.length === 1 && /^\d{1,4}$/.test(b[0]!)) for (const n of [...reached]) if (number.startsWith(b[0]!, n)) reached.add(n + b[0]!.length);
   return reached.has(number.length);
 }
 
