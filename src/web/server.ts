@@ -5,6 +5,9 @@ import type { AddressInfo } from 'node:net';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ZodError, z } from 'zod';
+import { Bridge } from '../browser/bridge.ts';
+import { makeDoor } from '../browser/door.ts';
+import { EXTENSION_ID } from '../browser/protocol.ts';
 import { claudeCode } from '../chat/claude.ts';
 import { Chat, type ChatOptions } from '../chat/session.ts';
 import { Refusal } from '../core/errors.ts';
@@ -35,14 +38,16 @@ const bodies = {
 export interface DashboardOptions {
   dir: string; keychain: Keychain; recipes: ReadonlyMap<string, Recipe>; clock?: Clock; port?: number;
   /** Stops when no page has asked for anything for this long. */
-  idleMs?: number; chat?: Partial<ChatOptions>; reminders?: Reminders; onClose?: () => void;
+  idleMs?: number; chat?: Partial<ChatOptions>; /** Gives the chat's agent Zephorget's own browser. Not offered to anyone yet. */ ownBrowser?: boolean; reminders?: Reminders; onClose?: () => void;
 }
 
 export async function startDashboard(options: DashboardOptions) {
   const { dir, keychain, recipes, idleMs = 3 * 60_000 } = options;
   const store = await openStore(dir, keychain, options.clock);
   const owner = new Owner(store, recipes);
-  const chat = new Chat({ dir, driver: claudeCode(), ...options.chat });
+  const door = makeDoor(dir);
+  const chat = new Chat({ dir, driver: claudeCode(), ...(options.ownBrowser && { browser: () => door.file }), ...options.chat });
+  const bridge = new Bridge({ store, recipes, port: () => (server.address() as AddressInfo).port, company: () => chat.agent.company });
   const reminders = options.reminders ?? new Reminders(dir);
   // Keeps the schedule working after an update moved Node or Zephorget.
   if (store.settings().reminders === 'on') await reminders.turnOn(recipes).catch(() => owner.saveSettings({ reminders: 'off' }));
@@ -55,7 +60,7 @@ export async function startDashboard(options: DashboardOptions) {
     'GET /api/view': () => {
       // Sites with no public search are offered on the Review screen once there are details to send.
       if (store.hasProfile()) owner.offerUnsearched();
-      return { ...buildView(store, owner, recipes), logos, can_remind: reminders.supported };
+      return { ...buildView(store, owner, recipes), logos, can_remind: reminders.supported, extension: bridge.state };
     },
     'GET /api/chat': () => ({ state: chat.state, messages: chat.messages, agent: chat.agent }),
     'POST /api/chat': (b) => { chat.send(bodies.chat.parse(b).text); return {}; },
@@ -76,9 +81,12 @@ export async function startDashboard(options: DashboardOptions) {
       const { broker_id, outcome, url } = bodies.search.parse(b);
       return owner.recordSearch(broker_id, outcome, outcome === 'listed' ? [{ url, shown: 'Added by hand', reason: 'You said this is you', match: 'strong' }] : []);
     },
+    'POST /api/extension/code': () => ({ code: bridge.newCode() }),
     'POST /api/delete-everything': async (b) => {
       z.strictObject({ confirm: z.literal('delete everything') }).parse(b);
       chat.stop();
+      door.close();
+      await bridge.forget();
       await reminders.turnOff();
       store.close();
       await deleteEverything(dir, keychain);
@@ -90,22 +98,41 @@ export async function startDashboard(options: DashboardOptions) {
   const server = createServer(async (req, res) => {
     const address = server.address() as AddressInfo | null;
     const send = (status: number, body: string | Buffer, type = 'application/json') => { res.writeHead(status, { ...HEADERS, 'Content-Type': type }).end(body); };
+    const answer = async (work: () => unknown) => {
+      try {
+        send(200, JSON.stringify(await work() ?? {}));
+      } catch (error) {
+        if (error instanceof Refusal) send(409, JSON.stringify({ code: error.code, message: error.message }));
+        else if (error instanceof ZodError) send(400, JSON.stringify({ code: 'invalid', message: 'Some details need fixing', fields: Object.fromEntries(error.issues.map((i) => [String(i.path[0] ?? ''), i.message])) }));
+        else send(500, '{"message":"Something went wrong inside Zephorget"}');
+      }
+    };
     // A web page elsewhere can point its own name at this computer. Only the real address is accepted.
     const self = `127.0.0.1:${address?.port}`;
-    if (req.headers.host !== self || (req.headers.origin && req.headers.origin !== `http://${self}`)) return send(403, '{"message":"Not allowed"}');
+    const { origin } = req.headers;
+    // The one exception: our own extension, and only for its own requests. Saying it's the extension isn't enough; each one is signed too.
+    const extension = origin === `chrome-extension://${EXTENSION_ID}` && !!req.url?.startsWith('/extension/');
+    if (req.headers.host !== self || (origin && origin !== `http://${self}` && !extension)) return send(403, '{"message":"Not allowed"}');
     const path = new URL(req.url ?? '/', `http://${self}`).pathname;
+    if (path.startsWith('/extension/')) {
+      if (!extension || req.method !== 'POST') return send(403, '{"message":"Not allowed"}');
+      const gone = new AbortController();
+      res.on('close', () => gone.abort());
+      return answer(async () => bridge.extension(path.slice(11), await readJson(req), gone.signal));
+    }
+    if (path.startsWith('/browser/')) {
+      // For the agent's MCP server. No page has any business here, not even ours.
+      if (origin || req.method !== 'POST') return send(403, '{"message":"Not allowed"}');
+      if (!tokenMatches(req, door.secret)) return send(401, '{"message":"Not allowed"}');
+      lastSeen = Date.now();
+      return answer(async () => bridge.tool(path.slice(9), await readJson(req)));
+    }
     if (!path.startsWith('/api/')) return sendFile(path, recipes, send);
     if (!tokenMatches(req, token)) return send(401, '{"message":"This link has expired. Open Zephorget again."}');
     const action = actions[`${req.method} ${path}`];
     if (!action) return send(404, '{"message":"Not found"}');
     lastSeen = Date.now();
-    try {
-      send(200, JSON.stringify(await action(req.method === 'POST' ? await readJson(req) : undefined) ?? {}));
-    } catch (error) {
-      if (error instanceof Refusal) send(409, JSON.stringify({ code: error.code, message: error.message }));
-      else if (error instanceof ZodError) send(400, JSON.stringify({ code: 'invalid', message: 'Some details need fixing', fields: Object.fromEntries(error.issues.map((i) => [String(i.path[0] ?? ''), i.message])) }));
-      else send(500, '{"message":"Something went wrong inside Zephorget"}');
-    }
+    return answer(async () => action(req.method === 'POST' ? await readJson(req) : undefined));
   });
 
   const timer = setInterval(() => { if (Date.now() - lastSeen > idleMs && chat.state !== 'working') void close(); }, Math.min(idleMs, 5000));
@@ -115,6 +142,8 @@ export async function startDashboard(options: DashboardOptions) {
       clearInterval(timer);
       // The page is gone, so the session is over: the agent closes its tabs first.
       await chat.end();
+      await bridge.close();
+      door.close();
       await new Promise<void>((done) => {
         server.close(() => done());
         server.closeAllConnections();
@@ -126,6 +155,7 @@ export async function startDashboard(options: DashboardOptions) {
 
   await new Promise<void>((ready, fail) => server.once('error', fail).listen(options.port ?? 0, '127.0.0.1', ready));
   const { port } = server.address() as AddressInfo;
+  door.open(port);
   // After the #, so the token is never sent in a request line or saved in a log.
   return { url: `http://127.0.0.1:${port}/#${token}`, port, token, close };
 }

@@ -20,6 +20,24 @@ function Inbox({ saved, refresh }: { saved: string; refresh: () => void }) {
   );
 }
 
+/** Only there once the browser has our extension. Pairing itself happens on the extension's own page. */
+function Extension({ state, refresh }: { state: 'none' | 'paired' | 'connected'; refresh: () => void }) {
+  const [code, setCode] = useState('');
+  const [copied, setCopied] = useState(false);
+  const { busy, error, run } = useAction(refresh);
+  const get = () => void run(async () => { setCode((await api<{ code: string }>('extension/code', {})).code); setCopied(false); });
+  if (state === 'connected' && code) setCode('');
+  if (state === 'connected') return <Row title="Browser extension" hint="Connected." />;
+  if (!code) return <Row title="Browser extension" hint={error || (state === 'paired' ? 'Not connected right now. If it stays like this, connect it again.' : 'Installed, but not connected yet.')}><button className="btn calm" type="button" disabled={busy} onClick={get}>Get a code</button></Row>;
+  return (
+    <div className="editor">
+      <label className="field"><span>Code for the browser extension</span><input readOnly value={code} onFocus={(e) => e.target.select()} />
+        <small>Click the Zephorget icon in your browser’s toolbar, press Connect and paste this there. It works once, for 10 minutes.</small></label>
+      <div className="acts"><button className="btn" type="button" onClick={() => void navigator.clipboard.writeText(code).then(() => setCopied(true), () => {})}>{copied ? 'Copied' : 'Copy code'}</button><button className="btn calm" type="button" onClick={() => setCode('')}>Cancel</button></div>
+    </div>
+  );
+}
+
 function DeleteAll({ onDeleted }: { onDeleted: () => void }) {
   const [typed, setTyped] = useState<string | null>(null);
   const { busy, error, run } = useAction(onDeleted);
@@ -35,7 +53,7 @@ function DeleteAll({ onDeleted }: { onDeleted: () => void }) {
   );
 }
 
-export function SettingsScreen({ view, refresh, onDeleted }: ScreenProps & { onDeleted: () => void }) {
+export function SettingsScreen({ view, refresh, extension, onDeleted }: ScreenProps & { extension: boolean; onDeleted: () => void }) {
   const { error, run } = useAction(refresh);
   const agent = useAgent().name;
   const [saved, setSaved] = useState('');
@@ -53,6 +71,7 @@ export function SettingsScreen({ view, refresh, onDeleted }: ScreenProps & { onD
         <Row title="Confirmation emails" saved={saved === 'email_method'} hint={s.email_method === 'webmail' ? `${agent} searches your webmail only for that site’s message, and opens links only to that site.` : `${agent} stops and tells you which email to look for.`}>
           <Pick name="email_method" label="Confirmation emails" value={s.email_method} options={[['webmail', `${agent} opens them`], ['self', 'I open them']]} onPick={(v) => set({ email_method: v })} /></Row>
         {s.email_method === 'webmail' && <Inbox saved={view.settings.inbox_url} refresh={refresh} />}
+        {(extension || view.extension !== 'none') && <Extension state={view.extension} refresh={refresh} />}
       </Section>
       <Section title="Staying gone" text="Sites can list you again later, so Zephorget keeps checking.">
         <Row title="Check again every" saved={saved === 'recheck_days'} hint="How long to wait after a site lets you go.">

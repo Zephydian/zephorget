@@ -8,7 +8,11 @@ export const PLACES = ['review', 'brokers', 'profile', 'settings', 'browser'] as
 /** Something only the person can do. `browser` means a page that is open in their browser. */
 export interface ChatTask { where: (typeof PLACES)[number]; text: string }
 export interface ChatMessage { id: number; from: 'you' | 'agent' | 'did'; text: string; tasks?: ChatTask[] }
-export interface ChatOptions { dir: string; driver: Driver; mcp?: McpCommand }
+export interface ChatOptions {
+  dir: string; driver: Driver; mcp?: McpCommand;
+  /** Gives the agent Zephorget's own browser tools. Answers with the file that says how to reach them, never the secret itself: commands can be seen by others on this computer. */
+  browser?: () => string | null;
+}
 
 /** The same guide the plugin uses, without its header. */
 const GUIDE = readFileSync(new URL('../../skills/zephorget/SKILL.md', import.meta.url), 'utf8').replace(/^---[\s\S]*?---\s*/, '');
@@ -86,7 +90,8 @@ export class Chat {
     const cwd = join(dir, 'chat'); // An empty folder, so no project files or instructions come along.
     mkdirSync(cwd, { recursive: true, mode: 0o700 });
     const cli = fileURLToPath(new URL(`../cli.${import.meta.url.endsWith('.ts') ? 'ts' : 'js'}`, import.meta.url));
-    const mcp = this.#options.mcp ?? { command: process.execPath, args: [cli, 'mcp'], env: { ZEPHORGET_HOME: dir } };
+    const door = this.#options.browser?.();
+    const mcp = this.#options.mcp ?? { command: process.execPath, args: [cli, 'mcp', ...(door ? ['--browser'] : [])], env: { ZEPHORGET_HOME: dir, ...(door && { ZEPHORGET_BROWSER: door }) } };
     // Anything a stopped session still reports is ignored.
     const run = this.#run = {};
     const current = () => this.#run === run;
