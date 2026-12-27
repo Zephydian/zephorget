@@ -228,7 +228,7 @@ test('another page on this computer learns nothing about a pairing, and can’t 
   assert.ok('secret' in kept, 'only the Zephorget it belongs to can end a pairing');
 });
 
-test('deleting everything while the browser is busy tells the person, and the browser forgets a moment later', { timeout: 90_000 }, async (t) => {
+test('deleting everything while the browser is busy tells the person, and the browser forgets a moment later', { timeout: 120_000 }, async (t) => {
   const { w, call, open } = await start(t);
   const { tab } = await open('/terms');
   const busy = call('browser_wait', { tab, text: 'never there', seconds: 12 });
@@ -241,8 +241,11 @@ test('deleting everything while the browser is busy tells the person, and the br
   await w.page.getByText(/press Disconnect, or remove the extension/).waitFor();
   assert.ok((await busy).error);
   await w.own.getByRole('heading', { name: 'Connect to Zephorget' }).waitFor({ timeout: 25_000 });
-  const saved = await w.context.serviceWorkers()[0]!.evaluate(() => (globalThis as unknown as { chrome: { storage: { local: { get(): Promise<object> } } } }).chrome.storage.local.get());
-  assert.deepEqual(Object.keys(saved), ['agreed']);
-  assert.ok(!w.context.pages().some((p) => p.url().includes('peoplespotter')), 'its tabs are closed too');
+  // That shows as soon as the connection is gone. The pairing goes when the browser asks again and hears that it's over.
+  const saved = () => w.context.serviceWorkers()[0]!.evaluate(() => (globalThis as unknown as { chrome: { storage: { local: { get(): Promise<object> } } } }).chrome.storage.local.get()).then(Object.keys);
+  const left = () => w.context.pages().filter((p) => p.url().includes('peoplespotter')).length;
+  for (const until = Date.now() + 25_000; ((await saved()).length > 1 || left()) && Date.now() < until;) await sleep(200);
+  assert.deepEqual(await saved(), ['agreed']);
+  assert.equal(left(), 0, 'its tabs are closed too');
   await w.page.getByRole('heading', { name: 'Everything is deleted' }).waitFor();
 });
