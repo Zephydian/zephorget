@@ -104,8 +104,9 @@ export function readPage(next: number | null, domains: string[]) {
     const text = alsoShows(el, kind), shows = text ? `, shows ${quote(text, MOST.name)}` : '';
     if (robot(el, kind)) return kind === 'button' ? add(`[button ${quote(name, MOST.shortName)}: part of the robot check]`) : robotLine(el, kind);
     if (offLimits(el, kind)) {
-      const what = presses ? kind : (el as HTMLInputElement).type === 'file' ? 'file upload' : 'box';
-      const only = `not for you, only the user can ${presses ? 'press this' : 'fill this in'}`;
+      const chooses = kind === 'checkbox' || kind === 'choice';
+      const what = presses || chooses ? kind : (el as HTMLInputElement).type === 'file' ? 'file upload' : 'box';
+      const only = `not for you, only the user can ${presses ? 'press this' : chooses ? 'choose this' : 'fill this in'}`;
       return add(`[${what} ${quote(name, MOST.name)}${shows}${required ? ', required' : ''}: ${only}]`);
     }
     let n = memory.numbers.get(el) ?? 0;

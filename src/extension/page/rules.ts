@@ -2,7 +2,7 @@
 import { hostAllowed } from '../../core/hosts.ts';
 import { cut, tidy } from '../text.ts';
 import { No, memory } from './state.ts';
-import { actionOf, all, around, attr, boxesIn, fields, formOf, hints, hrefOf, kindOf, linkOf, nameOf, tag, type Kind } from './dom.ts';
+import { actionOf, all, alsoShows, around, attr, boxesIn, fields, formOf, hints, holds, hrefOf, kindOf, linkOf, nameOf, tag, type Kind } from './dom.ts';
 
 // ── Robot checks ──
 
@@ -66,44 +66,83 @@ const PASSWORD = /passw(or)?d|pass ?code|\bpin\b|security code/i;
 const SENT = /one.?time|verif|e-?mail|\bsent\b|\botp\b/i;
 const SENT_NEAR = /\b(sent|e-?mailed)\b.{0,80}\b(code|passcode|password|pin)\b|\b(code|passcode|password|pin)\b.{0,80}\b(sent|e-?mailed)\b/i;
 const NOT_FOR_AGENTS = /\bssn\b|social security|(routing|account|iban) ?(no|num(ber)?)\b|passport|driver.{0,3} licen[cs]e/i;
-/** "Card number", "Name on card", "CVV", "Expiry date", and what the code calls them, such as "cc-exp". */
+/** "Card number", "Name on card", "CVV", and what the code calls them, such as "cc-exp". */
 const PAYMENT = new RegExp([
   '\\b(credit|debit|gift|bank|payment) ?card', '\\bcard ?(no|num(ber)?|name|type|code|details|info(rmation)?|exp\\w*)\\b',
   '\\bcard ?holder', '\\bon (the |your |my )?card\\b', '\\bcvv2?\\b|\\bcvc2?\\b|\\bcsc\\b',
   '\\bcc ?(num(ber)?|no|csc|cvv|cvc|exp\\w*|name|type|given|family|additional|month|year|mm|yy)\\b',
-  '\\bexpir(y|ation|es)\\b', '\\bexp ?(date|month|year|mm|yy)\\b',
 ].join('|'), 'i');
+/** "Expiry date" is about a card when there is one nearby. "Code (expires in 10 minutes)" never is. */
+const EXPIRES = /\bexpir(y|ation|es)\b|\bexp ?(date|month|year|mm|yy)\b/i;
 /** "Card", or an example such as "1234 5678 9012 3456". Tested on what the person sees only, because names in the code can hold long numbers. */
 const CARD_BOX = /^(card|payment)\W*$|(?<![\dx•*#])(?:[\dx•*#]{4} ?){3}[\dx•*#]{1,4}(?![\dx•*#])/i;
 const CARD_DATE = /\bmm ?[/.|-]? ?yy(yy)?\b/i;
+/** "Check out our policy" only asks to look at it. */
+const CHECK_OUT = 'check ?out(?! (?:our|the|this|these|those|your|my|how|what|why|more|some|other|all|an?)\\b)';
+/** "Pay now", "Confirm and pay", "Apple Pay", "Pay". But not "Mary Pay", "Mary B. Pay" or "Pay, Mary", who are people. */
+const PAY = [
+  '\\bpay (?:to|now|with|by|for|online|here|securely|via|using)\\b', '^pay\\b(?!,)', '(?<!\\b\\w)[.!:;–—|&-] ?pay\\b(?!,)',
+  `\\b(?:${[
+    'and', 'or', 'to', 'then', 'please', 'now', 'just', 'click', 'tap', 'press', 'let.?s', 'i.?ll',
+    'apple', 'google', 'g', 'shop', 'amazon', 'samsung', 'quick', 'easy', 'secure(?:ly)?', 'express', 'auto', 'one.click',
+  ].join('|')}) pay\\b(?!,)`,
+].join('|');
 const BUYING = [
-  'pay', 'buy', 'purchase', 'check ?out', 'subscribe', 'donate', 'add to (?:cart|basket)', 'order now', 'place (?:my |your |the )?order',
+  'buy', 'purchase', CHECK_OUT, 'subscribe', 'donate', 'add to (?:cart|basket)', 'order now', 'place (?:my |your |the )?order',
   'start (?:my |your |a )?(?:free )?trial', '(?:continue|proceed|go) to (?:payment|billing)',
 ].join('|');
-const BUYS = new RegExp(`\\b(?:${BUYING})\\b`, 'i');
+const BUYS = new RegExp(`\\b(?:${BUYING})\\b|${PAY}`, 'i');
 /** "Do not buy or sell my details" is the opposite. */
-const REFUSES = new RegExp(`\\b(?:do not|don.?t|never|not|without)(?:,? (?:sell|share|rent|trade|or|and|to|have|need|want))*,? (?:${BUYING})\\b`, 'gi');
+const REFUSES = new RegExp(`\\b(?:do not|don.?t|never|not|without)(?:,? (?:sell|share|rent|trade|or|and|to|have|need|want))*,? (?:pay|${BUYING})\\b`, 'gi');
 /** "$19.99", "€5" or "5 USD". But not "$0.00", and not what a house is worth, such as "$350,000" or "$1.2M". */
 const PRICE = new RegExp([
   '(?:[$€£]|\\b(?:usd|eur|gbp)) ?(?!0+(?:[.,]0+)?(?![\\d.,]*\\d))(?:\\d,\\d{3}|\\d{1,4})(?:[.,]\\d{2})?(?![\\d.,]*\\d| ?[km]\\b)',
   '(?<![\\d.,])(?!0+(?:[.,]0+)? )\\d{1,4}(?:[.,]\\d{2})? ?(?:[€£]|(?:usd|eur|gbp|dollars)\\b)',
 ].join('|'), 'i');
 
-function cardBox(el: Element, kind: Kind): boolean {
-  if (kind !== 'box' && kind !== 'dropdown') return false;
+/** Longer than this, and it's a text or a search result, not what a button does. */
+const SHORT_LABEL = 80;
+
+/** By what it says itself. */
+function cardWords(el: Element, kind: Kind): boolean {
   const all = hints(el, kind), shows = [nameOf(el, kind), attr(el, 'placeholder')].map((x) => tidy(x));
   return PAYMENT.test(all) || (shows.some((x) => CARD_BOX.test(x) || CARD_DATE.test(x)) && !/birth|\bdob\b/i.test(all));
 }
+function cardBox(el: Element, kind: Kind): boolean {
+  if (kind !== 'box' && kind !== 'dropdown') return false;
+  if (cardWords(el, kind)) return true;
+  if (!EXPIRES.test(hints(el, kind)) || /\b(code|link|session)\b/i.test(hints(el, kind))) return false;
+  const form = around(el, 'form');
+  // The number itself is often in a frame of the bank's, so words nearby count too.
+  return PAYMENT.test(tidy(form?.innerText ?? '').slice(0, 2000)) || fields(form ?? document.body).some((f) => cardWords(f, kindOf(f)!));
+}
+/** What is written around a checkbox or choice, as long as nothing else to fill in is there. A price is often next to the label. */
+function besides(el: Element): string {
+  let at = el;
+  while (at.parentElement && tag(at.parentElement) !== 'form' && all(at.parentElement, 'input, select, textarea').length === 1) at = at.parentElement;
+  return tidy((at as HTMLElement).innerText ?? '');
+}
+/** Whether choosing this costs money. */
+export const costs = (text: string) => PRICE.test(tidy(text)) || (tidy(text).length <= SHORT_LABEL && BUYS.test(tidy(text).replace(REFUSES, ' ')));
+const pricedChoice = (el: Element, kind: Kind) =>
+  (kind === 'checkbox' || kind === 'choice') && [nameOf(el, kind), alsoShows(el, kind), besides(el)].some((x) => x.length < 120 && costs(x));
+/** A form that is ready to pay: a card is filled in, or something with a price is chosen. Sites like to choose that beforehand. */
+const readyToPay = (form: Element) => fields(form).some((f) => {
+  const kind = kindOf(f)!, value = holds(f, kind);
+  if (kind === 'box') return !!value && cardBox(f, kind);
+  return kind === 'dropdown' ? costs(String(value)) : !!value && pricedChoice(f, kind);
+});
 /** Paying, or signing up for something that costs money. Looks at all it says, so a hidden name can't cover up what is on it. */
 export function buys(el: Element, kind: Kind): boolean {
+  if (kind === 'checkbox' || kind === 'choice') return pricedChoice(el, kind);
   if (kind !== 'button' && kind !== 'link') return false;
   const value = tag(el) === 'input' ? (el as HTMLInputElement).value : '';
   const says = [nameOf(el, kind), (el as HTMLElement).innerText ?? '', value, attr(el, 'aria-label'), attr(el, 'title')].map((x) => tidy(x));
   // Search results are often one long link, with a whole person in it.
-  if (says.some((x) => (kind === 'button' || x.length < 120) && (BUYS.test(x.replace(REFUSES, ' ')) || PRICE.test(x)))) return true;
+  if (says.some((x) => (kind === 'button' || x.length < 120) && costs(x))) return true;
+  // Any button of a form that is ready to pay may be the one that does it.
   const form = kind === 'button' ? around(el, 'form') : null;
-  // With a card filled in, any button of the form may be the one that pays.
-  return !!form && fields(form).some((f) => kindOf(f) === 'box' && !!(f as HTMLInputElement).value && cardBox(f, 'box'));
+  return !!form && readyToPay(form);
 }
 /** A password, unless it's a code the site just sent. */
 function asksPassword(el: Element, kind: Kind): boolean {

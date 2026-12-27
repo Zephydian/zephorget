@@ -111,6 +111,13 @@ export async function formPages(): Promise<{ more: RequestListener extends (...a
         <form id="hidden" action="${away}" method="post"><input type="hidden" name="count" value="1"></form><button type="button" onclick="setTimeout(() => hidden.requestSubmit(), 5500)">Count me</button>`;
     })(),
     // These only look as if something is still going on.
+    '/p-false': `<h1>False</h1><form action="/sent" method="post"><label>Verification code (expires in 10 minutes) <input name="code"></label><button>Verify</button></form>
+      <a href="/terms">Check out our privacy policy</a> <a href="/terms">Mary Pay, 41, Faketonville</a> <a href="/terms">Order of protection info</a> <a href="/terms">Pay, Mary, 41</a> <a href="/terms">Mary Pay</a> <button role="button">Mary Pay, 52, Someplace</button> <button>Checkout how it works</button>
+      <form action="/sent" method="post"><label><input type="radio" name="plan" value="free" checked> Free removal</label><label><input type="radio" name="plan" value="paid"> Premium removal $19.99</label><label><input type="checkbox" name="sure"> I agree to the terms. Lying about this can cost up to $10,000.</label><button>Confirm</button></form>`,
+    '/p-prices': `<h1>Prices</h1>${['Apple Pay', 'Google Pay', 'Secure checkout', 'Check out', 'Check out now', 'Continue and pay', 'Pay', 'Pay now', 'Pay with card', 'Proceed to pay', 'Pay securely', 'Yes, I want to buy it', 'Review &amp; pay', 'Checkout - pay now', 'Start my free trial'].map((x) => `<button onclick="fetch('/paid')">${x}</button> `).join('')}
+      <form action="/paid" id="chosen"><label><input type="radio" name="a" checked> Quick removal $19.99</label><label><input type="radio" name="a"> Free of charge</label><button>Go on</button></form>
+      <form action="/paid"><table><tr><td><input type="radio" name="b" aria-label="Gold"></td><td>Gold</td><td>$5.00 a month</td></tr></table><label><input type="checkbox"> Add monitoring for 9 USD</label><label>Speed <select><option>Normal</option><option>Fast ($9.99)</option></select></label><button>Next step</button></form>
+      <form action="/paid"><p>Card details</p><label>Expires <input name="when"></label><button>Done</button></form>`,
     '/p-progress': `<h1>Results</h1><div role="progressbar" aria-valuenow="2" aria-valuemax="3" style="width:120px;height:8px;background:#ccc"></div><p>Step 2 of 3</p><p>No records found.</p>`,
     '/p-lazyimg': `<h1>Results</h1><img class="loading" style="width:40px;height:40px" alt=""><p>No records found.</p>`,
     // And in these there really is, for ten seconds. Only the style moves, only the words say so, or only the bar does.

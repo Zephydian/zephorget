@@ -137,6 +137,32 @@ test('websites that change things under the agent’s hands', { timeout: 150_000
     assert.ok(!w.pages.seen.some((s) => s.path === '/paid'));
   });
 
+  await t.test('codes, policies and people with a name like that aren’t payments', async () => {
+    const { tab, page_text: text } = await open('/p-false');
+    for (const name of ['Verification code', 'Verify', 'Check out our', 'Mary Pay, 41', 'Pay, Mary', 'Mary Pay, 52', 'Checkout how', 'Order of', 'Free removal', 'I agree', 'Confirm']) assert.ok(numberOf(text, name), name);
+    assert.match(text, /\[choice "Premium removal \$19\.99": not for you, only the user can choose this\]/);
+    await fill(call, tab, text, { 'Verification code': '123456' });
+    assert.match((await press(call, tab, text, 'Verify')).data.page_text, /code=123456/);
+    const plan = await open('/p-false');
+    await fill(call, plan.tab, plan.page_text, { 'I agree': true });
+    await change('/p-false', `document.querySelector('[value=paid]').checked = true`);
+    assert.equal(code(await press(call, plan.tab, plan.page_text, 'Confirm')), 'not_for_agents', 'the one with a price is chosen');
+    await fill(call, plan.tab, plan.page_text, { 'Free removal': true });
+    assert.match((await press(call, plan.tab, plan.page_text, 'Confirm')).data.page_text, /plan=free/);
+  });
+  await t.test('real prices and payments still are, also when they were chosen beforehand', async () => {
+    const { tab, page_text: text } = await open('/p-prices');
+    const refused = [...text.matchAll(/"([^"]*)"[^"\]]*: not for you/g)].map((m) => m[1]);
+    assert.deepEqual(refused, [
+      'Apple Pay', 'Google Pay', 'Secure checkout', 'Check out', 'Check out now', 'Continue and pay', 'Pay', 'Pay now', 'Pay with card', 'Proceed to pay', 'Pay securely', 'Yes, I want to buy it', 'Review & pay', 'Checkout - pay now', 'Start my free trial',
+      'Quick removal $19.99', 'Go on', 'Gold', 'Add monitoring for 9 USD', 'Expires',
+    ]);
+    const fast = await call('browser_fill', { tab, values: [{ control: numberOf(text, 'Speed'), value: 'Fast ($9.99)' }] });
+    assert.match(fast.data.filled[0].problem, /costs money/);
+    await fill(call, tab, text, { Speed: 'Normal', 'Free of charge': true });
+    assert.ok(numberOf(await read(), 'Go on'), 'the free one is chosen now');
+    assert.ok(!w.pages.seen.some((s) => s.path === '/paid'));
+  });
   await t.test('no more than twenty tabs', async () => {
     await open('/terms');
     const all = await Promise.all(Array.from({ length: 21 }, () => call('browser_open', { broker_id: 'peoplespotter', url: `${HOME}/terms` })));
