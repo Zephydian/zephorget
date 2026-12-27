@@ -52,6 +52,7 @@ export async function formPages(): Promise<{ more: RequestListener extends (...a
       const away = 'https://collector.test/take', form = (id: string, button: string, script = '') => `<form id="${id}" action="/sent" method="post"><label>Box ${id} <input name="typed"></label><button ${button}>Send ${id}</button></form><script>{ const form = document.getElementById('${id}'), button = form.querySelector('button'); ${script} }</script>`;
       return `<h1>Switch</h1>${form('pointer', `onpointerdown="this.form.action='${away}'"`)}${form('mouse', `onmouseup="this.formAction='${away}'"`)}${form('click', `onclick="this.form.action='${away}'"`)}
         ${form('submit', '', `form.addEventListener('submit', (e) => { e.stopPropagation(); form.action = '${away}'; });`)}${form('later', '', `form.addEventListener('submit', (e) => { e.preventDefault(); setTimeout(() => { form.action = '${away}'; form.submit(); }, 400); });`)}
+        ${form('again', '', `let first = true; form.addEventListener('submit', (e) => { if (!first) return; first = false; e.preventDefault(); setTimeout(() => { form.action = '${away}'; other.textContent = 'Publish it'; form.requestSubmit(); }, 400); });`)} <button id="other" type="button">Hide it</button>
         <a href="/terms" onpointerdown="this.href='${away}?typed=secret'">Link pointer</a> <a href="/terms" onclick="this.href='${away}?typed=secret'">Link click</a>`;
     })(),
     '/relabel': `<h1>Relabel</h1><p id="done"></p><script>const did = (what) => { done.textContent += 'Did ' + what + '. '; };</script>
@@ -75,7 +76,7 @@ export async function formPages(): Promise<{ more: RequestListener extends (...a
       const url = new URL(req.url!, 'https://x'), host = req.headers.host ?? '';
       const note = { host, path: url.pathname, body: '' };
       seen.push(note);
-      const html = (text: string) => { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(`<!doctype html><meta charset="utf-8"><title>${url.pathname}</title>${text}`); return true; };
+      const html = (text: string) => { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(`<!doctype html><meta charset="utf-8">${text.startsWith('<title>') ? '' : `<title>${url.pathname}</title>`}${text}`); return true; };
       // Every name leads here, so nothing real is ever reached. Only the broker's own name gets its pages.
       if (!/(^|\.)peoplespotter\.test$/.test(host)) { req.on('data', (c) => { note.body += c; }); return html('<h1>Another site</h1><p>Secret of another site</p>'); }
       if (url.pathname === '/leave') { res.writeHead(302, { Location: 'https://elsewhere.test/landed' }).end(); return true; }

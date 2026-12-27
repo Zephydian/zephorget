@@ -4,6 +4,7 @@
  */
 import { PART_CHARS, type Entry, type Filled } from '../browser/protocol.ts';
 import { hostAllowed } from '../core/hosts.ts';
+import { cut, plain, tidy } from './text.ts';
 
 export type Ask =
   | { do: 'changes' } | { do: 'read'; next: number; part: number } | { do: 'fill'; values: Entry[] } | { do: 'holds'; values: Entry[] }
@@ -11,7 +12,7 @@ export type Ask =
 export type Request = Ask & { domains: string[] };
 export type PageAnswer = { url: string } & Partial<{
   code: string; message: string; stamp: string; ready: DocumentReadyState; next: number;
-  title: string; text: string; part: number; parts: number; robot: 'waiting' | 'done' | null; faded: boolean; /** A form was stopped on its way to another website. */ stopped: boolean; filled: Filled[]; problems: string[]; has: boolean;
+  title: string; text: string; part: number; parts: number; robot: 'waiting' | 'done' | null; faded: boolean; filled: Filled[]; problems: string[]; has: boolean;
 }>;
 type Kind = 'box' | 'dropdown' | 'checkbox' | 'choice' | 'button' | 'link';
 class No extends Error { readonly code: string; constructor(code: string, message: string) { super(message); this.code = code; } }
@@ -26,11 +27,6 @@ new MutationObserver((all) => { changes += all.length; }).observe(document, { su
 const attr = (el: Element, name: string) => Element.prototype.getAttribute.call(el, name) ?? '';
 const all = <E extends HTMLElement = HTMLElement>(root: Element | Document | ShadowRoot, selector: string) => [...(root.nodeType === 1 ? Element.prototype.querySelectorAll.call(root, selector) : (root as Document).querySelectorAll(selector))] as E[];
 const tag = (el: Element) => el.localName;
-const tidy = (text: string) => text.normalize('NFKC').replace(/[\p{Cf}\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\ufe00-\ufe0f]|[\u{e0000}-\u{e0fff}]/gu, '').replace(/[\s\p{Cc}\u2800]+/gu, ' ').trim();
-/** Only what Zephorget adds itself is in [square brackets], so nothing a site writes can pass for it, however it's put together. */
-const plain = (text: string) => tidy(text).replace(/[“”„‟″‶❝❞〝〞〟«»]/g, '"').replace(/[^\P{Ps}({‚]|[⎡⎢⎣]/gu, '(').replace(/[^\P{Pe})}]|[⎤⎥⎦]/gu, ')');
-const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text);
-
 /** The nearest one around it, also through frames and shadow roots. */
 function around(el: Element, selector: string): HTMLElement | null {
   for (let at: Element | null = el; at;) {
@@ -371,6 +367,8 @@ function answer(q: Request): PageAnswer {
       case 'changes': return { url, stamp: `${performance.timeOrigin}:${changes}`, ready: document.readyState };
       case 'has': return { url, has: tidy(document.body?.innerText ?? '').toLowerCase().includes(tidy(q.text).toLowerCase()) };
       case 'read': {
+        // Before anything counts as seen, because the agent gets this answer instead of the page.
+        if (stopped) { stopped = false; throw new No('wrong_site', 'The page tried to send a form to another website, so that was stopped. Read it again before you go on.'); }
         const { lines, next, robot, faded } = readPage(Math.max(q.next, highest + 1), q.domains);
         const parts: string[] = [''];
         for (let line of lines) {
@@ -383,9 +381,7 @@ function answer(q: Request): PageAnswer {
         const part = Math.min(q.part, parts.length);
         // Only what the agent gets to see counts as seen.
         for (const [, n] of parts[part - 1]!.matchAll(/\[(\d+) /g)) { const el = controls.get(Number(n))?.deref(), kind = el && kindOf(el); if (kind) seenAs.set(Number(n), looksLike(el, kind)); }
-        const was = stopped;
-        stopped = false;
-        return { stopped: was, url: cut(url, 500), title: cut(plain(document.title), 200), text: parts[part - 1]!.trim(), part, parts: parts.length, next, robot, faded };
+        return { url: cut(url, 500), title: cut(plain(document.title), 200), text: parts[part - 1]!.trim(), part, parts: parts.length, next, robot, faded };
       }
       case 'fill': return { url: cut(url, 500), filled: fill(q.values) };
       case 'holds': return { url: cut(url, 500), filled: check(q.values) };

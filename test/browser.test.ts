@@ -24,6 +24,9 @@ import { createServer } from '../src/mcp/server.ts';
 import { startDemo } from './helpers/demo.ts';
 import { PERSON, tempDir, world } from './helpers/fixtures.ts';
 
+// Whoever runs the tests may have their own agent set up in another way.
+for (const name of Object.keys(process.env)) if (/^(ANTHROPIC_.*BASE_URL|CLAUDE_CODE_USE_.*)$/.test(name)) delete process.env[name];
+
 type Secret = Uint8Array<ArrayBuffer>;
 const OURS = `chrome-extension://${EXTENSION_ID}`;
 
@@ -421,4 +424,32 @@ test('the extension can’t be built with a place other people use too', () => {
   const [one] = loadRecipes(fileURLToPath(new URL('../brokers', import.meta.url))).values();
   for (const domain of ['google.com', 'docs.google.com', 'mail.yahoo.com', 'broker.github.io', 'x.onetrust.com', 'com', 'co.uk']) assert.throws(() => sitesFrom([{ ...one!, tier: 'agent', allowed_domains: ['fine.example', domain] }]), /isn’t the broker’s own site/, domain);
   assert.ok(sitesFrom([{ ...one!, tier: 'agent', allowed_domains: ['notgoogle.com'] }]));
+});
+
+test('a fill that had to wait is checked against the site its tab is on by then', async (t) => {
+  const { store, book, agent, owner, find } = await world(t);
+  const bridge = new Bridge({ store, recipes: book, port: () => 4000, company: () => '' }), idle = new AbortController().signal;
+  t.after(() => bridge.close());
+  const asExtension = (what: string, body: unknown) => bridge.extension(what, body, idle).then((data) => ({ status: 200, text: '', data: data as any }));
+  const met = await meet({ port: 4000, asExtension }, 'pair', readCode(bridge.newCode())!.secret);
+  let n = 0, broker = 'fakebroker';
+  const asked: Command[] = [];
+  const turn = async (said: Partial<FromExtension>) => { const body = JSON.stringify({ ...said, tabs: [{ tab: 1, broker }] }); const { data } = await asExtension('turn', { session: met.id, n: ++n, body, mac: toText(await mix(met.secret!, ['extension', n, body])) }); return (JSON.parse(data.body) as FromDashboard).command; };
+  await turn({ hello: { version: '1', sites: [...book.keys()], last: 0 } });
+  const id = find();
+  owner.approve([id]);
+  agent.getStepDetails(id, 'request');
+  const url = 'https://www.fakebroker.test/';
+  const open = bridge.tool('open', { broker_id: 'otherbroker', url, tab: 1 });
+  const first = (await turn({}))!;
+  const refusedFill = assert.rejects(bridge.tool('fill', { tab: 1, values: [{ control: 1, value: PERSON.email }] }), (e: { code?: string }) => e.code === 'not_approved');
+  await new Promise((r) => setTimeout(r, 50));
+  asked.push(first.command);
+  broker = 'otherbroker'; // The tab is now the other broker's, which has no approval.
+  const next = turn({ result: { id: first.id, answer: { page: { ...SEARCHING.page, url } } } }).then((c) => { if (c) asked.push(c.command); }, () => {});
+  await open;
+  await refusedFill;
+  await bridge.close();
+  await next;
+  assert.ok(!asked.some((c) => c.do === 'fill'), 'it never reached the browser');
 });

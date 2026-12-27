@@ -192,10 +192,13 @@ export class Bridge {
       case 'wait': { const { tab, text, seconds } = inputs.wait.parse(body); return this.#onPage(tab, { do: 'wait', tab, text, seconds }); }
       case 'fill': {
         const { tab, values } = inputs.fill.parse(body);
-        const broker = await this.#brokerOf(tab);
-        const secret = this.#unapproved(broker, [...values].sort((a, b) => a.control - b.control).flatMap((v) => (typeof v.value === 'string' ? [v.value] : [])));
-        if (secret.length) throw new Refusal('not_approved', `That holds details the user hasn’t approved for ${this.#recipes.get(broker)!.name}: ${secret.join(', ')}. Nothing was filled in. Get approved details with get_step_details. If the form can’t go on without these, call report_extra_details.`);
-        const answer = await this.#ask({ do: 'fill', tab, values });
+        let broker = '';
+        // Only once it's this one's turn: whatever came before may have taken the tab to another broker.
+        const answer = await this.#ask({ do: 'fill', tab, values }, async () => {
+          broker = await this.#brokerOf(tab);
+          const secret = this.#unapproved(broker, [...values].sort((a, b) => a.control - b.control).flatMap((v) => (typeof v.value === 'string' ? [v.value] : [])));
+          if (secret.length) throw new Refusal('not_approved', `That holds details the user hasn’t approved for ${this.#recipes.get(broker)!.name}: ${secret.join(', ')}. Nothing was filled in. Get approved details with get_step_details. If the form can’t go on without these, call report_extra_details.`);
+        });
         if (!('filled' in answer)) throw oddAnswer();
         this.#sameSite(answer.url, broker);
         return { tab, note: FROM_SITE, filled: answer.filled };
@@ -253,8 +256,8 @@ export class Bridge {
   }
 
   /** Two agents, or one that starts us twice, take turns. */
-  #ask(command: Command): Promise<Answer> {
-    const mine = this.#line.then(() => { if (this.#ending) throw AWAY(); return this.#send(command); });
+  #ask(command: Command, check?: () => Promise<void>): Promise<Answer> {
+    const mine = this.#line.then(async () => { if (this.#ending) throw AWAY(); await check?.(); return this.#send(command); });
     this.#line = mine.catch(() => {});
     return mine;
   }

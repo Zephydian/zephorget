@@ -163,7 +163,11 @@ test('P3-11 the chat gets Chrome and Zephorget, and no command line, files or sa
 
 test('the chat answers, remembers the conversation, and recovers from a crash', async (t) => {
   const { call } = await demo(t);
-  const chat = async (text: string) => { await call('POST', '/api/chat', { body: { text } }); await sleep(800); return (await call('GET', '/api/chat')).data; };
+  const chat = async (text: string) => {
+    await call('POST', '/api/chat', { body: { text } });
+    // A busy computer can take a while to start a program.
+    for (let i = 0; ; i++) { await sleep(100); const { data } = await call('GET', '/api/chat'); if (!['starting', 'working'].includes(data.state) || i > 100) return data; }
+  };
   const first = await chat('Find my listings');
   assert.equal(first.state, 'idle');
   assert.deepEqual(first.messages.map((m: { from: string }) => m.from), ['you', 'did', 'did', 'agent']);

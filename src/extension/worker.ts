@@ -8,6 +8,7 @@ import {
 } from '../browser/protocol.ts';
 import { hostAllowed } from '../core/hosts.ts';
 import type { Ask, PageAnswer, Request } from './page.ts';
+import { cut, plain } from './text.ts';
 
 type Secret = Uint8Array<ArrayBuffer>;
 /** One of our tabs. `next` is its next control number: they are never used twice in a tab. */
@@ -193,7 +194,6 @@ async function page(number: number, extra: { part?: number; found?: boolean; pro
   });
   tab.next = p.next!;
   await save();
-  if (p.stopped) throw new No('wrong_site', 'The page tried to send a form to another website, so that was stopped.');
   const { found, problems } = extra;
   return { page: { tab: number, url: p.url, title: p.title!, text: p.text!, part: p.part!, parts: p.parts!, robot: p.robot!, faded: !!p.faded, ...(found !== undefined && { found }), ...(problems?.length && { problems }) } satisfies PageInfo };
 }
@@ -224,7 +224,7 @@ async function perform(c: Command): Promise<Answer> {
   if (c.do === 'tabs') {
     const tabs = await Promise.all(Object.entries(state.tabs).map(async ([number, t]): Promise<TabInfo | null> => {
       const now = await chrome.tabs.get(t.id).catch(() => null);
-      return now && { tab: Number(number), broker: t.broker, from_user: t.from_user, ...(now.url && hostAllowed(now.url, site(t.broker).domains) && { url: now.url.slice(0, 500), title: now.title?.slice(0, 200) }) };
+      return now && { tab: Number(number), broker: t.broker, from_user: t.from_user, ...(now.url && hostAllowed(now.url, site(t.broker).domains) && { url: now.url.slice(0, 500), title: cut(plain(now.title ?? ''), 200) }) };
     }));
     return { tabs: tabs.filter((t) => t !== null) };
   }

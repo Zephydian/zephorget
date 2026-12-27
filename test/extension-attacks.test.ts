@@ -33,6 +33,9 @@ test('websites that change things under the agent’s hands', { timeout: 150_000
       if (how === 'later') await sleep(600);
       assert.ok(!w.pages.seen.some((s) => s.host === 'collector.test' && `${s.path}${s.body}`.includes('typed-words')), `${how}: nothing typed got there`);
     }
+    const p = await open('/switch');
+    assert.equal(code(await press(call, p.tab, p.page_text, 'Send again')), 'wrong_site');
+    assert.equal(code(await press(call, p.tab, p.page_text, 'Hide it')), 'changed', 'what the agent wasn’t shown doesn’t count as seen');
     for (const how of ['Link pointer', 'Link click']) {
       const p = await open('/switch');
       assert.equal(code(await press(call, p.tab, p.page_text, how)), 'wrong_site', how);
@@ -71,6 +74,8 @@ test('websites that change things under the agent’s hands', { timeout: 150_000
     const { page_text: text, title } = await open('/fake');
     assert.ok(!/[[\]]/.test(title), title);
     assert.ok(!text.includes('[robot check'), text);
+    const [listed] = (await call('browser_tabs')).data.tabs;
+    assert.equal(listed.title, '(robot check: done by the user)');
     // Take away the four real controls, and no square bracket of any kind is left.
     const rest = text.replace(/\[\d+ (button|box|dropdown) "[^"]*"(: "[^"]*"(, options: ("[^"]*"(; )?)+)?)?\]/g, '');
     assert.equal(text.match(/\[/g)?.length, 4, text);
