@@ -1,7 +1,7 @@
 /** What the agent hears after it pressed something: only what is sure, so nothing is sent twice. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { code, fill, HOME, numberOf, press, start } from './extension/world.ts';
+import { code, fill, HOME, press, start } from './extension/world.ts';
 
 type Chrome = { chrome: any; failed?: boolean };
 const MAYBE = /may have happened.*Don’t do it again/;

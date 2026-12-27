@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { test } from 'node:test';
-import { code, fill, HOME, numberOf, press, start } from './extension/world.ts';
+import { fill, numberOf, press, start } from './extension/world.ts';
 
 type Chrome = { chrome: any };
 
