@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AgentInfo, AgentSession, Driver, McpCommand } from './driver.ts';
 
-export type ChatState = 'off' | 'starting' | 'working' | 'idle' | 'no_agent' | 'not_signed_in' | 'failed';
+export type ChatState = 'off' | 'starting' | 'working' | 'idle' | 'no_agent' | 'not_signed_in' | 'blocked' | 'failed';
 export const PLACES = ['review', 'brokers', 'profile', 'settings', 'browser'] as const;
 /** Something only the person can do. `browser` means a page that is open in their browser. */
 export interface ChatTask { where: (typeof PLACES)[number]; text: string }
