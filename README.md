@@ -64,7 +64,7 @@ You still approve everything in the dashboard. Claude Code can also run commands
 
 Zephorget knows 75 sites and services:
 
-- **35 that Claude can opt you out of.** 28 of them have accepted a real opt-out. On a few of those, a person did some or all of the steps by hand. The other seven are new and marked untested: we checked their forms, but nobody has sent a real opt-out through them yet.
+- **35 that Claude can opt you out of.** 28 of them have accepted a real opt-out. On a few of those, a person did some or all of the steps by hand. The other seven are new and marked untested: we checked their forms, but no opt-out has gone all the way through on them yet.
 - **40 that you do by hand,** because they block automation or need something only you can do. Zephorget gives you the link and the steps, and keeps track.
 
 **Where you live matters.** Of the 35, nine only remove people in states with a privacy law. Seventeen remove people in any state. The other nine don't say. Zephorget knows which is which and won't send your details to a site that will refuse you because of your state.
