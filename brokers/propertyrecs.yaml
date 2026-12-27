@@ -1,0 +1,33 @@
+id: propertyrecs
+name: PropertyRecs
+tier: agent
+search_url: https://dashboard.mypropertyrecs.com/opt-out
+search_tips: Search by name and state on this page. It is the site’s own removal search, so no payment is needed.
+optout_url: https://dashboard.mypropertyrecs.com/opt-out
+allowed_domains:
+- mypropertyrecs.com
+- propertyrecs.com
+email_domains:
+- propertyrecs.com
+- mypropertyrecs.com
+states: all
+processing_days: 2
+last_tested: '2026-12-27'
+accepted_on: '2026-12-27'
+link_checked: '2026-12-26'
+steps:
+- id: request
+  kind: form
+  instructions: Search with the name and state, and pick only the record that is the user. On "Confirm Record to Remove", the
+    user ticks the "I'm not a robot" box, then press Request Opt Out. If it asks for an email, use it only if the
+    user approved it. It is accepted when the page says "Information Removed".
+  required_fields:
+  - first_name
+  - last_name
+  - state
+  optional_fields:
+  - email
+  - city
+  attestation: The record is about you.
+notes: Says anyone may ask, with or without an account. You can also search by address or phone on the same page. Remove
+  each record that is you.

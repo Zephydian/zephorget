@@ -1,0 +1,21 @@
+id: nationalcellulardirectory
+name: National Cellular Directory
+tier: manual
+search_url: https://www.nationalcellulardirectory.com/
+optout_url: https://www.nationalcellulardirectory.com/optout/
+allowed_domains:
+- nationalcellulardirectory.com
+email_domains:
+- nationalcellulardirectory.com
+states: unknown
+processing_days: 14
+last_tested: null
+link_checked: '2026-12-26'
+steps:
+- id: step_1
+  kind: form
+  instructions: Fill in the opt-out form with your name, address, phone and email.
+- id: step_2
+  kind: form
+  instructions: Pass both human checks and send it.
+notes: Claude’s browser won’t open this site, so this one is by hand. Says removal takes 7 to 14 days.

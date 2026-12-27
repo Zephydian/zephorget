@@ -1,0 +1,22 @@
+id: peoplelooker
+name: PeopleLooker
+tier: manual
+search_url: https://www.peoplelooker.com/svc/optout/search/optouts
+optout_url: https://www.peoplelooker.com/svc/optout/search/optouts
+allowed_domains:
+- peoplelooker.com
+email_domains:
+- peoplelooker.com
+states: unknown
+processing_days: 2
+last_tested: null
+link_checked: '2026-12-26'
+steps:
+- id: step_1
+  kind: form
+  instructions: Search with your name and state on the opt-out page, and pick the record that is you.
+- id: step_2
+  kind: form
+  instructions: Enter your email and send the request, then open the link in the email it sends.
+notes: Its search never finished loading for Claude, so this one is by hand. Run by the same group as BeenVerified, but it has
+  its own opt-out. This covers its people search. Its property search has a separate link on the same page.

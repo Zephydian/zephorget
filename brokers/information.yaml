@@ -1,0 +1,26 @@
+id: information
+name: Information.com
+tier: manual
+search_url: https://information.com/
+optout_url: https://information.com/opt-out/
+allowed_domains:
+- information.com
+email_domains:
+- information.com
+states: unknown
+processing_days: 7
+last_tested: null
+link_checked: '2026-12-26'
+steps:
+- id: step_1
+  kind: form
+  instructions: Enter your email on the opt-out page, agree to the terms, and open the link in the email it sends. The link works
+    for 24 hours.
+- id: step_2
+  kind: form
+  instructions: Enter your full birth date and your legal name. The site says the birth date can’t be changed once saved.
+- id: step_3
+  kind: form
+  instructions: Search with your name and state, pick the record that is you, and choose to suppress it.
+notes: It asks for your full birth date and legal name before it shows whether it lists you, so this one is by hand. Decide if you
+  want to share them. Says a request takes 5 to 7 days to take effect.

@@ -1,19 +1,37 @@
 id: acxiom
 name: Acxiom
-tier: manual
+tier: agent
+lookup: none
 search_url: https://www.acxiom.com/
 optout_url: https://www.acxiom.com/optout/
 allowed_domains:
 - acxiom.com
+email_domains:
+- acxiom.com
 states: all
-last_tested: null
-link_checked: '2026-12-17'
+last_tested: '2026-12-27'
+accepted_on: '2026-12-27'
+link_checked: '2026-12-26'
 steps:
-- id: step_1
+- id: request
   kind: form
-  instructions: Open the US consumer opt-out form, choose the opt-out request, fill in your name, email and address, and send
-    it.
-- id: step_2
-  kind: form
-  instructions: Confirm it from the email Acxiom sends.
-notes: A large marketing data company. You won't find a public listing to check.
+  instructions: Use the US consumer form in the frame on the page, not the international one. Choose mailing and email
+    addresses, fill in the name, address and email, and press the plus beside each one to add it. On the next page, enter the
+    email. The user ticks the "I'm not a robot" box and submits. The page should say an email was sent. If it asks for an ID,
+    stop.
+  required_fields:
+  - first_name
+  - last_name
+  - street
+  - city
+  - state
+  - zip
+  - email
+  optional_fields: []
+  attestation: You are the person this request is about.
+- id: confirm
+  kind: email_link
+  instructions: Find the newest email from acxiom.com and open its link. The user does a second
+    robot check there and confirms. It is accepted when the page shows a reference number.
+notes: A large marketing data company. You won't find a public listing to check. This covers your mailing and email addresses,
+  not your phone number.

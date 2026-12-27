@@ -1,16 +1,29 @@
 id: equifax
 name: Equifax marketing lists
-tier: manual
+tier: agent
+lookup: none
 search_url: https://www.equifax.com/
 optout_url: https://myprivacy.equifax.com/opt-in-opt-out/personal-info/
 allowed_domains:
 - equifax.com
 states: all
-last_tested: null
+processing_days: 15
+last_tested: '2026-12-27'
+accepted_on: '2026-12-27'
 link_checked: '2026-12-26'
 steps:
-- id: step_1
+- id: request
   kind: form
-  instructions: Fill in your name and address. You can leave every box marked Optional empty. On "Actions you can take", choose
-    Right to Opt-Out, not Right to Opt-In.
-notes: Covers marketing lists, not your credit report. Equifax says people in any state can opt out.
+  instructions: Fill in the name and address, and tick the acknowledgement. Leave every box marked Optional empty. Continue.
+    On "Actions you can take", choose Right to Opt-Out, never Right to Opt-In, and continue. It is accepted when the
+    page says "We have received your request". If a robot check shows, the user does it. If the page says the service is unavailable, stop
+    and ask the user to send it by hand.
+  required_fields:
+  - first_name
+  - last_name
+  - street
+  - city
+  - state
+  - zip
+  attestation: You are asking Equifax to stop sharing and selling your own details, and you accept the notice on its form.
+notes: Covers marketing lists, not your credit report. Its form may run a hidden robot check.
