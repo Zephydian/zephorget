@@ -62,7 +62,7 @@ export class Mail {
     return {
       broker_id: recipe.id, arrived: mail.at, note: NOTE, message_text: mail.text.replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, '[an address, left out]').slice(0, 3200),
       links: links.map(({ link, label, url }) => ({ link, label: label.slice(0, 200), url })),
-      ...(links.length > 0 && { opening: 'Links like these often work only once. Open the right one with browser_open, once, when you are ready to do the next step right away.' }),
+      ...(links.length > 0 && { opening: 'Links like these often work only once. Open the right one with browser_open, once, when you are ready to do the next step right away. Use its url exactly as it is here, also when the user’s details are in it: the site wrote it, and a changed one is refused.' }),
       ...(links.length < own.length && { opened_before: 'A link in this email was opened already, so it isn’t shown again. If that didn’t work out, ask the user.' }),
       ...(elsewhere && (own.length
         ? { left_out: `Links to other websites are left out. If the one you need is missing, don’t look for its address. ${BY_HAND}` }
@@ -74,10 +74,10 @@ export class Mail {
   opening(url: string, recipe: Recipe): () => void {
     if (this.#everyday(url, recipe)) return () => {};
     if (this.#used(url, recipe)) throw new Refusal('link_used', 'This link from an email was opened already, and many work only once. It wasn’t opened again. Look at the tab it was opened in, or ask the user.');
-    const mine = this.#prints(url, recipe), all = this.#links(), own = (t: string) => all.filter((l) => l.tokens.includes(t)).length === 1;
+    const mine = this.#prints(url, recipe);
     if (!this.given(url, recipe)) {
-      // Something may have been added to it, and it could use up the real one. A number that several links share says nothing.
-      if (all.some((l) => !l.opened && same({ ...l, tokens: l.tokens.filter(own) }, mine))) throw new Refusal('link_changed', 'This is a link from an email with something changed or added, so it wasn’t opened. The real one can still be used: open it exactly as get_confirmation_email gave it.');
+      // Something may have been added to it, and it could use up the real one. What it has of an email's link can also be the person's address, in a form nobody recognizes.
+      if (this.#links().some((l) => same(l, mine))) throw new Refusal('link_changed', 'This is a link from an email with something changed or added, so it wasn’t opened. The real one can still be used: open it exactly as get_confirmation_email gave it.');
       return () => {};
     }
     const set = (as: boolean) => this.#save(this.#links().map((l) => (l.page === mine.page ? { ...l, opened: as } : l)));

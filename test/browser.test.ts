@@ -572,7 +572,7 @@ test('a link from the site’s own email opens with everything in it, and with n
     const before = opened(), more = link.includes('#') ? '/' : link.includes('?') ? '&' : '?';
     const changed = [`${link}${more}x=1`, `${link}${more}utm_source=quillon.testerby@example.com`, `${link}${more}utm_source=${encoded}`, `${link}${more}phone=3125550142`, ...(link.includes('#') ? [] : [`${link}#x`, `${link}#${person.zip}`])];
     for (const url of changed) assert.match(await open(url), /^(not_approved|link_changed)$/, url);
-    if (plain(link)) assert.equal(await open(link.replace(/1(\d)$/, '9$1')), 'not_approved', 'another code');
+    assert.match(await open(link.replace(/1(\d)$/, '9$1')), plain(link) ? /^not_approved$/ : /^link_changed$/, `${link} with another code`);
     assert.equal(opened(), before, 'none of those reached the browser');
     assert.equal(await open(link, 1), 'opened', `${link}, after all of that`);
     assert.equal(await open(link), 'link_used', link);
@@ -586,6 +586,12 @@ test('a link from the site’s own email opens with everything in it, and with n
   assert.equal(await open(`/finish?zip=${person.zip}&c=19`, 1), 'opened');
   assert.equal(await type([1, '60']), 'typed');
   assert.equal(await type([2, '62'], [3, '9']), 'not_approved', 'in pieces neither');
+
+  // Two links with the same address in them, in a form nobody recognizes: neither can be changed, not even before one was opened.
+  const both = Buffer.from(`for ${person.email}`).toString('base64url');
+  await get(`/finish?e=${both}&c=23`, `/leave?e=${both}`);
+  for (const url of [`/finish?e=${both}&c=24`, `/finish?e=${both}`, `/leave?e=${both}&all=1`, `/other?e=${both}`, `/other/${both}`]) assert.equal(await open(url), 'link_changed', url);
+  for (const url of [`/finish?e=${both}&c=23`, `/leave?e=${both}`]) assert.equal(await open(url, 1), 'opened', url);
 
   // Only when it surely wasn't opened can it be tried again.
   await get('/finish?c=21', '/finish?c=22');

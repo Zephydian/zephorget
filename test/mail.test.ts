@@ -70,6 +70,7 @@ test('what the browser hands over is looked at again', async (t) => {
   const text = JSON.stringify(odd);
   assert.ok(!text.includes('evil.test') && text.length < 5000);
   assert.deepEqual(odd.links.map((l) => l.link), [1]);
+  assert.match(odd.opening!, /exactly as it is here, also when the user’s details are in it/);
   assert.match(odd.left_out!, /Give this page/);
   assert.match(mail.answer(id, asked, email(now, { links: [], elsewhere: true })).needs_user!, /tracking/);
   assert.equal(mail.answer(id, asked, email(now, { links: [] })).needs_user, undefined);
