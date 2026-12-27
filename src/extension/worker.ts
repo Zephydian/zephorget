@@ -18,7 +18,6 @@ interface Own {
   /** What the agent saw last, in short. */ sum?: string;
   /** Pressed without a clear result yet, so it isn't pressed again before the agent has looked. */ pressed?: { doc: string; control: number; /** What the page looked like then. */ sum?: string; changed?: boolean };
   /** The person is asked to do a robot check here. */ waiting?: boolean;
-  /** Pages already scrolled through once. */ scrolled?: string;
 }
 interface State { port: number | null; tabs: Record<string, Own>; nextTab: number; /** The last command that arrived. */ last: number; /** The site the agent used last. */ broker: string | null; /** The window the agent's tabs are in. */ window?: number }
 /** What the extension's own pages show. */
@@ -30,6 +29,19 @@ export type ToPage = { status: Status; problem?: string };
 class No extends Error { readonly code: string; readonly maybe: boolean; constructor(code: string, message: string, maybe = false) { super(message); this.code = code; this.maybe = maybe; } }
 const STILL_LOADING = () => new No('still_loading', 'The page you opened hasn’t come yet, so there is nothing to read. Use browser_wait, and don’t open it again.');
 const MAX_TABS = 20;
+/** How long things may take, in milliseconds. */
+const TIME = {
+  poll: 200, /** Before looking for the first time, so the page can start on it. */ start: 300,
+  /** A page that doesn't answer at all. */ stuck: 8000,
+  /** A page that shows it's working gets this long. Some do that forever. */ working: 8000,
+  /** Some pages never stop moving. */ moving: 4000,
+  /** Until a page has settled: usually, for a new address, after a press, and after something small. */ settle: 12_000, address: 22_000, next: 9000, small: 4000, scrolled: 2500, again: 5000,
+  /** What a press does: at most, and when nothing seems to happen. */ outcome: 15_000, nothing: 5000,
+};
+/** This many looks in a row without a change count as still. */
+const STILL = { loaded: 2, loading: 12 };
+/** Steps down one page, each time it's read. */
+const MOST_STEPS = 25;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const LEFT = 'This tab went to a website that isn’t this broker’s own, so it can’t be read or used there. Open the right page again with browser_open, or close the tab.';
 
@@ -182,7 +194,7 @@ async function inPage(tab: Own, ask: Ask): Promise<PageAnswer & { doc: string }>
     const [done] = await chrome.scripting.executeScript({ target: { tabId: tab.id, documentIds: [doc] }, injectImmediately: true, func: (q: Request) => globalThis.zephorgetPage?.(q), args: [{ ...ask, domains }] });
     return done?.result && { ...done.result, doc };
   })();
-  const answer = await Promise.race([work, sleep(8000).then(() => { throw new No('page_stuck', 'The page isn’t answering. It may be showing a message that only the user can close.', acts); })]);
+  const answer = await Promise.race([work, sleep(TIME.stuck).then(() => { throw new No('page_stuck', 'The page isn’t answering. It may be showing a message that only the user can close.', acts); })]);
   if (!answer) throw new No('page_changed', 'The page changed in the middle of that.', acts);
   if (answer.code) throw new No(answer.code, answer.message ?? '', answer.code === 'page_error' && acts);
   return answer;
@@ -192,10 +204,10 @@ const look = (tab: Own, text = false) => inPage(tab, { do: 'changes', text }).ca
 const leaving = (now: chrome.tabs.Tab, ready?: DocumentReadyState) => !!now.pendingUrl || (now.status === 'loading' && ready === 'complete');
 
 /** Waits until the page has loaded and stopped changing, or long enough. */
-async function settle(tab: Own, ms = 12_000) {
+async function settle(tab: Own, ms = TIME.settle) {
   const until = Date.now() + ms;
   let last = '', quiet = 0, loaded = 0;
-  await sleep(300);
+  await sleep(TIME.start);
   while (Date.now() < until) {
     const now = await chrome.tabs.get(tab.id).catch(() => { throw new No('unknown_tab', 'That tab was closed.'); });
     const complete = now.status === 'complete' && !now.pendingUrl;
@@ -205,11 +217,11 @@ async function settle(tab: Own, ms = 12_000) {
     quiet = stamp && doc + stamp === last ? quiet + 1 : 0;
     last = doc + stamp;
     // A page that shows it's still working gets more time, but some do that forever.
-    if (spins && Date.now() - loaded < 8000) { await sleep(200); continue; }
+    if (spins && Date.now() - loaded < TIME.working) { await sleep(TIME.poll); continue; }
     // Some pages never stop loading ads, and some never stop moving.
-    if (quiet >= (complete && ready !== 'loading' ? 2 : ready === 'interactive' ? 12 : Infinity)) return;
-    if (loaded && Date.now() - loaded > 4000) return;
-    await sleep(200);
+    if (quiet >= (complete && ready !== 'loading' ? STILL.loaded : ready === 'interactive' ? STILL.loading : Infinity)) return;
+    if (loaded && Date.now() - loaded > TIME.moving) return;
+    await sleep(TIME.poll);
   }
 }
 
@@ -217,21 +229,21 @@ async function settle(tab: Own, ms = 12_000) {
 async function outcome(tab: Own, was: { doc: string; sum?: string }): Promise<After> {
   const start = Date.now(), past = (ms: number) => Date.now() - start > ms;
   let last = '', quiet = 0, after: After = 'same';
-  await sleep(300);
-  while (!past(15_000)) {
+  await sleep(TIME.start);
+  while (!past(TIME.outcome)) {
     const now = await chrome.tabs.get(tab.id).catch(() => { throw new No('unknown_tab', 'That tab was closed.'); });
     const seen = await look(tab);
-    if (seen && seen.doc !== was.doc) { await settle(tab, 9000); return 'new'; }
+    if (seen && seen.doc !== was.doc) { await settle(tab, TIME.next); return 'new'; }
     // Nothing to see, or another page on its way: that decides it, so wait for it.
     if (seen && !leaving(now, seen.ready)) {
       quiet = seen.stamp === last ? quiet + 1 : 0;
       last = seen.stamp!;
-      if (quiet >= 2 || past(4000)) {
+      if (quiet >= STILL.loaded || past(TIME.moving)) {
         after = (await look(tab, true))?.sum === was.sum ? 'same' : 'changed';
-        if (after === 'changed' ? !seen.busy || past(8000) : past(seen.busy ? 8000 : 5000)) return after;
+        if (after === 'changed' ? !seen.busy || past(TIME.working) : past(seen.busy ? TIME.working : TIME.nothing)) return after;
       }
     }
-    await sleep(200);
+    await sleep(TIME.poll);
   }
   return after;
 }
@@ -242,7 +254,7 @@ async function outcome(tab: Own, was: { doc: string; sum?: string }): Promise<Af
  */
 async function scrollThrough(tab: Own) {
   const first = await inPage(tab, { do: 'scroll' });
-  for (let now = first, i = 0; now.more && now.drawn && i < 25; i++) { await sleep(30); now = await inPage(tab, { do: 'scroll' }); }
+  for (let now = first, i = 0; now.more && now.drawn && i < MOST_STEPS; i++) { await sleep(30); now = await inPage(tab, { do: 'scroll' }); }
   await sleep(150);
   await inPage(tab, { do: 'scroll', to: first.at });
 }
@@ -254,14 +266,14 @@ async function page(number: number, extra: { part?: number; found?: boolean; pro
   const full = async () => {
     // Not while a list of suggestions is open, because scrolling can close it.
     const now = await inPage(tab, { do: 'changes' });
-    if (now.further && !now.hidden && !now.typing && (extra.part ?? 1) === 1) { await scrollThrough(tab); await settle(tab, 2500); }
+    if (now.further && !now.hidden && !now.typing && (extra.part ?? 1) === 1) { await scrollThrough(tab); await settle(tab, TIME.scrolled); }
     const { drawn } = await inPage(tab, { do: 'drawn' }), answer = await read();
     return { ...answer, hidden: answer.hidden || !drawn };
   };
   const p = await full().catch(async (error: unknown) => {
     if (error instanceof No && error.code !== 'page_changed') throw error;
     // The page moved on while it was being read. Reading is harmless, so once more.
-    await settle(tab, 5000);
+    await settle(tab, TIME.again);
     return full().catch((e: unknown) => { throw e instanceof No ? e : new No('page_failed', 'The page didn’t load. The site may be down, or it may be blocking the browser.'); });
   });
   const now = await chrome.tabs.get(tab.id).catch(() => null), seen = await look(tab);
@@ -328,7 +340,7 @@ async function perform(c: Command): Promise<Answer> {
     state.broker = c.broker;
     await save();
     await keepAwake(own(number).id);
-    return settle(own(number), 22_000).then(() => page(number)).catch(begun);
+    return settle(own(number), TIME.address).then(() => page(number)).catch(begun);
   }
   if (c.do === 'tabs') {
     const tabs = await Promise.all(Object.entries(state.tabs).map(async ([number, t]): Promise<TabInfo | null> => {
@@ -360,9 +372,9 @@ async function perform(c: Command): Promise<Answer> {
       if (tab.pressed) { tab.pressed.sum = was.sum; await save(); }
       return outcome(tab, was).then(async (after) => {
         // The browser itself keeps a form with mistakes in it from being sent.
-        const kept = after === 'same' && !!was.problems?.length;
-        const answer = await page(c.tab, { problems: was.problems, ...(!kept && { after }), popup: was.popup && after === 'same' });
-        if (after === 'new' || kept) await looked(tab);
+        const heldBack = after === 'same' && !!was.problems?.length;
+        const answer = await page(c.tab, { problems: was.problems, ...(!heldBack && { after }), popup: was.popup && after === 'same' });
+        if (after === 'new' || heldBack) await looked(tab);
         else if (after === 'changed' && tab.pressed) { tab.pressed.changed = true; await save(); }
         return answer;
       }).catch(begun);
@@ -382,7 +394,7 @@ async function perform(c: Command): Promise<Answer> {
         if (seen && !going) found = c.text ? !!(await inPage(tab, { do: 'has', text: c.text }).catch(() => null))?.has : seen.sum !== first;
         if (!found) await sleep(400);
       }
-      if (found) await settle(tab, 4000);
+      if (found) await settle(tab, TIME.small);
       const answer = await page(c.tab, c.text ? { found } : {});
       if ('page' in answer && !answer.page.loading) await looked(tab);
       return answer;

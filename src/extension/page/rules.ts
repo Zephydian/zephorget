@@ -1,0 +1,173 @@
+/** What the agent may not touch: robot checks, payments, passwords, and anything that leads to another website. */
+import { hostAllowed } from '../../core/hosts.ts';
+import { cut, tidy } from '../text.ts';
+import { No, memory } from './state.ts';
+import { actionOf, all, around, attr, boxesIn, fields, formOf, hints, hrefOf, kindOf, linkOf, nameOf, tag, type Kind } from './dom.ts';
+
+// ── Robot checks ──
+
+export const WIDGET = [
+  '.g-recaptcha', '.h-captcha', '.cf-turnstile', '[data-sitekey]', '[data-captcha]', '#px-captcha', '#challenge-form',
+  '#cf-challenge-running', '.geetest_holder', '.frc-captcha', 'altcha-widget',
+].join(', ');
+export const WIDGET_FRAME = new RegExp([
+  'recaptcha', 'hcaptcha', 'challenges\\.cloudflare', 'turnstile', 'arkoselabs', 'funcaptcha', 'captcha-delivery', 'px-cdn', 'perimeterx',
+  'geetest', 'friendlycaptcha',
+].join('|'), 'i');
+/** The title of a page that is nothing but a check. */
+export const CHALLENGE = new RegExp(`^(${[
+  'just a moment', 'attention required', 'pardon our interruption', 'verify(ing)? you are human', 'human verification', 'security check',
+].join('|')})`, 'i');
+/** "I'm not a robot", "Press and hold", "Characters shown". */
+const ROBOT = new RegExp([
+  '\\b(not|n.t) (a |an )?(ro)?bot\\b', '\\b(i ?.?a?m|you ?.?a?re) (a )?human\\b', '\\bprove (that )?(you|i)\\b.*\\bhuman\\b',
+  '\\bpress (and|&) hold\\b', 'captcha', 'characters? (you see|shown|in the (image|picture))',
+].join('|'), 'i');
+/** Simple sums that only a person should answer: "3 + 4 =", "What is 3 minus 1", "Solve this equation". But not "2 - 3 weeks". */
+const SUM = new RegExp([
+  '\\b\\d{1,2} ?[+×*÷] ?\\d{1,2} ?(=|\\?)', '\\b\\d{1,2} [-−–x] \\d{1,2} ?(=|\\?)',
+  '\\b(what is|what.?s|how much is|solve|answer|calculate):? \\d{1,2} ?([-−–+×x*÷/]|plus|minus|times|divided by) ?\\d{1,2}\\b',
+  '\\bmath (problem|question|challenge)', '\\bsolve (the|this) (sum|equation|problem)',
+].join('|'), 'i');
+
+/** The key of a check is sometimes on the whole form. Then only what is really a check in it counts. */
+export function wraps(w: Element): boolean {
+  if (w.matches('#px-captcha, #challenge-form, #cf-challenge-running')) return false;
+  return tag(w) === 'form' || boxesIn(w).some((f) => !ROBOT.test(hints(f, kindOf(f)!)));
+}
+function inWidget(el: Element): boolean {
+  let w = around(el, WIDGET);
+  while (w && w !== el && wraps(w)) w = w.parentElement && around(w.parentElement, WIDGET);
+  return !!w;
+}
+/** Also the words right before a box, because the question is often not its label. */
+function asksSum(el: Element, kind: Kind): boolean {
+  if (kind !== 'box') return false;
+  const alone = all(el.parentElement ?? el, 'input, select, textarea').length === 1;
+  const near = [el.previousSibling, el.previousElementSibling, alone ? el.parentElement : null].map((n) => tidy(n?.textContent ?? ''));
+  return [nameOf(el, kind), attr(el, 'placeholder'), ...near.filter((t) => t.length < 200)].some((t) => SUM.test(t));
+}
+function looksRobot(el: Element, kind: Kind): boolean {
+  if (inWidget(el) || asksSum(el, kind)) return true;
+  return kind !== 'link' && hints(el, kind).length < 400 && ROBOT.test(hints(el, kind));
+}
+/** A robot check, or the button of a form that is nothing but one. */
+export function robot(el: Element, kind: Kind): boolean {
+  if (looksRobot(el, kind)) return true;
+  const form = kind === 'button' ? around(el, 'form') : null;
+  const inside = form ? fields(form) : [];
+  return inside.length > 0 && inside.every((f) => looksRobot(f, kindOf(f)!));
+}
+
+// ── Payments, passwords and ID numbers ──
+
+const PASSWORD = /passw(or)?d|pass ?code|\bpin\b|security code/i;
+/** A code the site just sent isn't a password. */
+const SENT = /one.?time|verif|e-?mail|\bsent\b|\botp\b/i;
+const SENT_NEAR = /\b(sent|e-?mailed)\b.{0,80}\b(code|passcode|password|pin)\b|\b(code|passcode|password|pin)\b.{0,80}\b(sent|e-?mailed)\b/i;
+const NOT_FOR_AGENTS = /\bssn\b|social security|(routing|account|iban) ?(no|num(ber)?)\b|passport|driver.{0,3} licen[cs]e/i;
+/** "Card number", "Name on card", "CVV", "Expiry date", and what the code calls them, such as "cc-exp". */
+const PAYMENT = new RegExp([
+  '\\b(credit|debit|gift|bank|payment) ?card', '\\bcard ?(no|num(ber)?|name|type|code|details|info(rmation)?|exp\\w*)\\b',
+  '\\bcard ?holder', '\\bon (the |your |my )?card\\b', '\\bcvv2?\\b|\\bcvc2?\\b|\\bcsc\\b',
+  '\\bcc ?(num(ber)?|no|csc|cvv|cvc|exp\\w*|name|type|given|family|additional|month|year|mm|yy)\\b',
+  '\\bexpir(y|ation|es)\\b', '\\bexp ?(date|month|year|mm|yy)\\b',
+].join('|'), 'i');
+/** "Card", or an example such as "1234 5678 9012 3456". Tested on what the person sees only, because names in the code can hold long numbers. */
+const CARD_BOX = /^(card|payment)\W*$|(?<![\dx•*#])(?:[\dx•*#]{4} ?){3}[\dx•*#]{1,4}(?![\dx•*#])/i;
+const CARD_DATE = /\bmm ?[/.|-]? ?yy(yy)?\b/i;
+const BUYING = [
+  'pay', 'buy', 'purchase', 'check ?out', 'subscribe', 'donate', 'add to (?:cart|basket)', 'order now', 'place (?:my |your |the )?order',
+  'start (?:my |your |a )?(?:free )?trial', '(?:continue|proceed|go) to (?:payment|billing)',
+].join('|');
+const BUYS = new RegExp(`\\b(?:${BUYING})\\b`, 'i');
+/** "Do not buy or sell my details" is the opposite. */
+const REFUSES = new RegExp(`\\b(?:do not|don.?t|never|not|without)(?:,? (?:sell|share|rent|trade|or|and|to|have|need|want))*,? (?:${BUYING})\\b`, 'gi');
+/** "$19.99", "€5" or "5 USD". But not "$0.00", and not what a house is worth, such as "$350,000" or "$1.2M". */
+const PRICE = new RegExp([
+  '(?:[$€£]|\\b(?:usd|eur|gbp)) ?(?!0+(?:[.,]0+)?(?![\\d.,]*\\d))(?:\\d,\\d{3}|\\d{1,4})(?:[.,]\\d{2})?(?![\\d.,]*\\d| ?[km]\\b)',
+  '(?<![\\d.,])(?!0+(?:[.,]0+)? )\\d{1,4}(?:[.,]\\d{2})? ?(?:[€£]|(?:usd|eur|gbp|dollars)\\b)',
+].join('|'), 'i');
+
+function cardBox(el: Element, kind: Kind): boolean {
+  if (kind !== 'box' && kind !== 'dropdown') return false;
+  const all = hints(el, kind), shows = [nameOf(el, kind), attr(el, 'placeholder')].map((x) => tidy(x));
+  return PAYMENT.test(all) || (shows.some((x) => CARD_BOX.test(x) || CARD_DATE.test(x)) && !/birth|\bdob\b/i.test(all));
+}
+/** Paying, or signing up for something that costs money. Looks at all it says, so a hidden name can't cover up what is on it. */
+export function buys(el: Element, kind: Kind): boolean {
+  if (kind !== 'button' && kind !== 'link') return false;
+  const value = tag(el) === 'input' ? (el as HTMLInputElement).value : '';
+  const says = [nameOf(el, kind), (el as HTMLElement).innerText ?? '', value, attr(el, 'aria-label'), attr(el, 'title')].map((x) => tidy(x));
+  // Search results are often one long link, with a whole person in it.
+  if (says.some((x) => (kind === 'button' || x.length < 120) && (BUYS.test(x.replace(REFUSES, ' ')) || PRICE.test(x)))) return true;
+  const form = kind === 'button' ? around(el, 'form') : null;
+  // With a card filled in, any button of the form may be the one that pays.
+  return !!form && fields(form).some((f) => kindOf(f) === 'box' && !!(f as HTMLInputElement).value && cardBox(f, 'box'));
+}
+/** A password, unless it's a code the site just sent. */
+function asksPassword(el: Element, kind: Kind): boolean {
+  if (!PASSWORD.test(hints(el, kind)) || SENT.test(hints(el, kind))) return false;
+  return !SENT_NEAR.test(tidy(around(el, 'form')?.textContent ?? '').slice(0, 1000));
+}
+export function offLimits(el: Element, kind: Kind): boolean {
+  if (tag(el) === 'input' && ['password', 'file'].includes((el as HTMLInputElement).type)) return true;
+  if (cardBox(el, kind) || buys(el, kind)) return true;
+  return (kind === 'box' || kind === 'dropdown') && (NOT_FOR_AGENTS.test(hints(el, kind)) || asksPassword(el, kind));
+}
+
+// ── Other websites ──
+
+const FILE = /\.(pdf|zip|dmg|pkg|exe|msi|docx?|xlsx?|csv|rar|7z|gz|apk|iso|jar)$/i;
+/** Names for this same tab. */
+const HERE = /^_?(self|top|parent)?$/i;
+export const ELSEWHERE = 'That form sends its details to another website, so it wasn’t sent.';
+const base = () => { const b = document.querySelector('base[target]'); return b ? attr(b, 'target') : ''; };
+/** Refuses anything that would leave the site or download a file. New tabs open in this one instead. */
+export function checkWay(el: HTMLElement, kind: Kind, domains: string[]) {
+  const link = linkOf(el), to = link && hrefOf(link);
+  if (link && to?.protocol !== 'javascript:') {
+    if (!to || !hostAllowed(to.href, domains)) {
+      const where = to && /^https?:$/.test(to.protocol) ? `to ${cut(to.hostname, 100)}, which isn’t this broker’s own site` : 'somewhere other than a web page';
+      throw new No('wrong_site', `That link goes ${where}, so it wasn’t opened.`);
+    }
+    if (link.hasAttribute('download') || FILE.test(to.pathname)) throw new No('download', 'That link downloads a file, so it wasn’t opened.');
+  }
+  if (link && !HERE.test(link.target || base())) link.target = '_self';
+  const { form, button } = formOf(el, kind);
+  if (!form) return null;
+  if (!hostAllowed(actionOf(form, button), domains)) throw new No('wrong_site', ELSEWHERE);
+  if (!HERE.test((button && attr(button, 'formtarget')) || attr(form, 'target') || base())) {
+    button?.removeAttribute('formtarget');
+    Element.prototype.setAttribute.call(form, 'target', '_self');
+  }
+  return { form, button };
+}
+const GUARD_MS = 5000;
+/** For a few seconds after a press, nothing the page does to a form can send it to another website. */
+export function guard(el: HTMLElement, domains: string[]) {
+  const off = new AbortController(), { signal } = off, views = new Set<Window>([window, el.ownerDocument.defaultView!]);
+  let last: SubmitEvent | null = null;
+  const stop = (e: Event) => { memory.stopped = true; e.preventDefault(); e.stopImmediatePropagation(); };
+  const sending = (e: Event) => {
+    last = e as SubmitEvent;
+    if (!e.defaultPrevented && !hostAllowed(actionOf(e.target as Element, last.submitter), domains)) stop(e);
+  };
+  for (const view of views) {
+    for (const capture of [true, false]) view.addEventListener('submit', sending, { capture, signal });
+    // Comes last, and also when a script sends the form by itself. It's too late to stop the form here, so it goes empty.
+    view.addEventListener('formdata', (e) => {
+      const by = last && !last.defaultPrevented ? last.submitter : null, { formData } = e as FormDataEvent;
+      if (!hostAllowed(actionOf(e.target as Element, by), domains)) {
+        memory.stopped = true;
+        for (const key of [...formData.keys()]) formData.delete(key);
+      }
+      last = null;
+    }, { capture: true, signal });
+    view.addEventListener('click', (e) => {
+      const link = e.target && (e.target as Node).nodeType === 1 ? linkOf(e.target as Element) : null, to = link && hrefOf(link);
+      if (link && !e.defaultPrevented && to?.protocol !== 'javascript:' && !(to && hostAllowed(to.href, domains))) stop(e);
+    }, { signal });
+  }
+  setTimeout(() => off.abort(), GUARD_MS);
+}
