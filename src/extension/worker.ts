@@ -43,10 +43,10 @@ const TIME = {
   /** Until a page has settled: usually, for a new address, after a press, and after something small. */ settle: 12_000, address: 22_000, next: 9000, small: 4000, scrolled: 2500, again: 5000,
   /** What a press does: at most, and when nothing seems to happen. */ outcome: 15_000, nothing: 5000,
 };
-/** This many looks in a row without a change count as still. */
-const STILL = { loaded: 2, loading: 12 };
+/** This many looks in a row without a change count as still. After scrolling the page may first have to ask for more. */
+const STILL = { loaded: 2, scrolled: 5, loading: 12 };
 /** Steps down one page, each time it's read. */
-const MOST_STEPS = 25;
+const MOST_STEPS = 40;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const LEFT = 'This tab went to a website that isn’t this broker’s own, so it can’t be read or used there. Open the right page again with browser_open, or close the tab.';
 
@@ -209,7 +209,7 @@ const look = (tab: Own, text = false) => inPage(tab, { do: 'changes', text }).ca
 const leaving = (now: chrome.tabs.Tab, ready?: DocumentReadyState) => !!now.pendingUrl || (now.status === 'loading' && ready === 'complete');
 
 /** Waits until the page has loaded and stopped changing, or long enough. */
-async function settle(tab: Own, ms = TIME.settle) {
+async function settle(tab: Own, ms = TIME.settle, still = STILL.loaded) {
   const until = Date.now() + ms;
   let last = '', quiet = 0, loaded = 0;
   await sleep(TIME.start);
@@ -224,7 +224,7 @@ async function settle(tab: Own, ms = TIME.settle) {
     // A page that shows it's still working gets more time, but some do that forever.
     if (spins && Date.now() - loaded < TIME.working) { await sleep(TIME.poll); continue; }
     // Some pages never stop loading ads, and some never stop moving.
-    if (quiet >= (complete && ready !== 'loading' ? STILL.loaded : ready === 'interactive' ? STILL.loading : Infinity)) return;
+    if (quiet >= (complete && ready !== 'loading' ? still : ready === 'interactive' ? STILL.loading : Infinity)) return;
     if (loaded && Date.now() - loaded > TIME.moving) return;
     await sleep(TIME.poll);
   }
@@ -258,10 +258,9 @@ async function outcome(tab: Own, was: { doc: string; sum?: string }): Promise<Af
  * Without the browser drawing it there is no point, so it stops there.
  */
 async function scrollThrough(tab: Own) {
-  const first = await inPage(tab, { do: 'scroll' });
-  for (let now = first, i = 0; now.more && now.drawn && i < MOST_STEPS; i++) { await sleep(30); now = await inPage(tab, { do: 'scroll' }); }
+  for (let now = await inPage(tab, { do: 'scroll' }), i = 0; now.more && now.drawn && i < MOST_STEPS; i++) { await sleep(30); now = await inPage(tab, { do: 'scroll' }); }
   await sleep(150);
-  await inPage(tab, { do: 'scroll', to: first.at });
+  await inPage(tab, { do: 'scroll', back: true });
 }
 
 async function page(number: number, extra: { part?: number; found?: boolean; problems?: string[]; after?: After; popup?: boolean } = {}): Promise<Answer> {
@@ -270,8 +269,8 @@ async function page(number: number, extra: { part?: number; found?: boolean; pro
   const read = () => inPage(tab, { do: 'read', next: tab.next, part: extra.part ?? 1 });
   const full = async () => {
     // Not while a list of suggestions is open, because scrolling can close it.
-    const now = await inPage(tab, { do: 'changes' });
-    if (now.further && !now.hidden && !now.typing && (extra.part ?? 1) === 1) { await scrollThrough(tab); await settle(tab, TIME.scrolled); }
+    const now = await inPage(tab, { do: 'changes', further: true });
+    if (now.further && !now.hidden && !now.typing && (extra.part ?? 1) === 1) { await scrollThrough(tab); await settle(tab, TIME.scrolled, STILL.scrolled); }
     const { drawn } = await inPage(tab, { do: 'drawn' }), answer = await read();
     return { ...answer, hidden: answer.hidden || !drawn };
   };

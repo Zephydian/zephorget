@@ -5,18 +5,19 @@
 import type { Entry, Filled, LeftOut } from '../browser/protocol.ts';
 import { hostAllowed } from '../core/hosts.ts';
 import { cut, plain } from './text.ts';
-import { atEnd, check, drawn, fill, leaveLast, listTime, lookOf, lower, press, scroll, wentOff } from './page/acting.ts';
+import { check, fill, leaveLast, listTime, lookOf, lower, press, wentOff } from './page/acting.ts';
 import { partsOf, readPage, remember, spins, sumOf } from './page/reading.ts';
 import { guard } from './page/rules.ts';
+import { drawn, step, stepsBack, unread } from './page/scrolling.ts';
 import { memory, No, watch } from './page/state.ts';
 
 export type Ask =
   /** `text`: also says what the page looks like, for noticing what a counter of changes can't. */
-  | { do: 'changes'; text?: boolean; /** Also what this one looks like. */ control?: number }
+  | { do: 'changes'; text?: boolean; /** Also what this one looks like. */ control?: number; /** And whether there is more to scroll to. */ further?: boolean }
   | { do: 'read'; next: number; part: number }
   | { do: 'fill'; values: Entry[] } | { do: 'leave' } | { do: 'holds'; values: Entry[] }
   | { do: 'press'; control: number; /** Pressed before, and nobody knows what that did. */ locked: Locked[] } | { do: 'back' }
-  | { do: 'has'; text: string } | { do: 'scroll'; to?: number } | { do: 'drawn' };
+  | { do: 'has'; text: string } | { do: 'scroll'; /** Everything to where it was. */ back?: boolean } | { do: 'drawn' };
 /** `look`: what it looks like, made short, because a page can draw the same button again. */
 export interface Locked { control: number; look: string }
 export type Request = Ask & { domains: string[] };
@@ -35,7 +36,7 @@ export type PageAnswer = { url: string } & Partial<{
   robot: 'waiting' | 'done' | null; faded: boolean; left_out: LeftOut[];
   // For the rest.
   filled: Filled[]; /** How long a list of suggestions may take. */ wait: number; list: boolean;
-  problems: string[]; /** The browser kept the form from being sent, because of those. */ held: boolean; popup: boolean; has: boolean; more: boolean; at: number;
+  problems: string[]; /** The browser kept the form from being sent, because of those. */ held: boolean; popup: boolean; has: boolean; more: boolean;
   /** The browser is really drawing this page. */ drawn: boolean;
 }>;
 
@@ -51,9 +52,9 @@ function answer(q: Request): PageAnswer | Promise<PageAnswer> {
       case 'changes': {
         const busy = spins();
         return {
-          url, stamp: String(memory.changes), ready: document.readyState, spins: busy, busy: busy || wentOff(), further: !atEnd(),
+          url, stamp: String(memory.changes), ready: document.readyState, spins: busy, busy: busy || wentOff(),
           typing: !!memory.typing, hidden: document.hidden, ...(q.text && { sum: sum() }),
-          ...(q.control && { look: lookOf(q.control) }),
+          ...(q.further && { further: unread().further }), ...(q.control && { look: lookOf(q.control) }),
         };
       }
       case 'has': {
@@ -61,19 +62,19 @@ function answer(q: Request): PageAnswer | Promise<PageAnswer> {
         const mine = readPage(null, q.domains).lines.join(' ').replace(/\[(?:\d+ )?\w+ "([^"]*)"[^[\]]*\]/g, '$1');
         return { url, has: [mine, document.body?.innerText ?? ''].some((text) => lower(text).includes(lower(q.text))) };
       }
-      case 'scroll': return scroll(q.to).then((went) => ({ url, ...went }));
+      case 'scroll': if (q.back) { stepsBack(); return { url }; } return step().then((went) => ({ url, ...went }));
       case 'read': {
         // Before anything counts as seen, because the agent gets this answer instead of the page.
         if (memory.stopped) {
           memory.stopped = false;
           throw new No('wrong_site', 'The page tried to send a form to another website, so that was stopped. Read it again before you go on.');
         }
-        const { lines, next, robot, faded, left } = readPage(Math.max(q.next, memory.highest + 1), q.domains);
+        const { further, dropped } = unread(), { lines, next, robot, faded, left } = readPage(Math.max(q.next, memory.highest + 1), q.domains);
         const parts = partsOf(lines), part = Math.min(q.part, parts.length), text = parts[part - 1]!;
         remember(text);
         return {
           url: cut(url, 500), title: cut(plain(document.title), 200), text: text.trim(), part, parts: parts.length, next, robot, faded,
-          hidden: document.hidden, sum: sumOf(lines), left_out: [...left, ...(atEnd() ? [] : ['further_down' as const])],
+          hidden: document.hidden, sum: sumOf(lines), left_out: [...left, ...(further ? ['further_down' as const] : []), ...(dropped ? ['dropped' as const] : [])],
         };
       }
       case 'fill': { const before = sum(), filled = fill(q.values); return { url: cut(url, 500), sum: before, filled, wait: listTime() }; }

@@ -18,6 +18,8 @@ function Form() {
 }
 createRoot(document.getElementById('react')).render(<Form />);`;
 
+const PEOPLE = Array.from({ length: 30 }, (_, i) => `<p>Person Number${i}, 40</p>`).join('');
+
 export async function formPages(): Promise<{ more: RequestListener extends (...a: infer A) => unknown ? (...a: A) => boolean : never; seen: { host: string; path: string; body: string }[] }> {
   const { outputFiles } = await build({ stdin: { contents: REACT, loader: 'tsx', resolveDir: process.cwd() }, bundle: true, write: false, format: 'iife', jsx: 'automatic', define: { 'process.env.NODE_ENV': '"production"' } });
   const script = outputFiles[0]!.text;
@@ -126,6 +128,12 @@ export async function formPages(): Promise<{ more: RequestListener extends (...a
       words: '<div class="loading">Looking up your results…</div>', busy: '<div aria-busy="true" style="width:20px;height:20px"></div>',
       bar: '<div role="progressbar" aria-valuenow="1" id="bar" style="width:20px;height:20px"></div><script>setInterval(() => { bar.ariaValueNow = Number(bar.ariaValueNow) + 1; }, 700);</script>',
     }).map(([how, html]) => [`/p-works-${how}`, `<h1>Results</h1><div id="out">${html}</div><script>setTimeout(() => { out.innerHTML = 'Quillon Testerby, 55'; }, 10000);</script>`])),
+    // More that only comes when a box inside the page is scrolled: in the page, in a frame, after a while, and in a list that keeps few rows.
+    '/p-inner': `<h1>Results</h1><div id="box" style="height:200px;overflow:auto">${PEOPLE}<p id="far">Loading more…</p></div><script>new IntersectionObserver((all, me) => { if (all.some((e) => e.isIntersecting)) { me.disconnect(); setTimeout(() => { far.textContent = 'Quillon Testerby, 55, Faketonville'; }, 600); } }, { root: box }).observe(far);</script>`,
+    '/p-framed': '<h1>Framed</h1><div style="height:2000px">Tall</div><iframe src="/p-inner" width="400" height="300"></iframe>',
+    '/p-virtual': `<h1>Virtual</h1><div id="box" style="height:200px;overflow-y:scroll"><div id="all" style="position:relative;height:${200 * 20}px"></div></div><script>
+      const draw = () => { const from = Math.floor(box.scrollTop / 20); all.innerHTML = Array.from({ length: 12 }, (_, i) => from + i < 200 ? '<div style="position:absolute;top:' + (from + i) * 20 + 'px">' + (from + i === 150 ? 'Quillon Testerby, 55' : 'Person Number' + (from + i)) + '</div>' : '').join(''); }; draw(); box.onscroll = draw;</script>`,
+    '/p-swap': `<h1>Swap</h1><button onclick="box.innerHTML = Array.from({ length: 30 }, (_, i) => '<p>Other Number' + i + '</p>').join('') + '<p id=far>Loading more…</p>'; box.scrollTop = 0; new IntersectionObserver((all) => { if (all.some((e) => e.isIntersecting)) far.textContent = 'Quillon Testerby, 55'; }, { root: box }).observe(far);">Search</button><div id="box" style="height:200px;overflow:auto">${PEOPLE}</div>`,
     '/p-split': `<h1>Split</h1><form action="/sent" method="post"><label>Phone start <input name="a"></label><label>Phone end <input name="b"></label><button>Send</button></form>`,
     '/p-toggle': `<h1>Toggle</h1><button onclick="this.textContent = this.textContent === 'Show more' ? 'Show less' : 'Show more'; more.hidden = !more.hidden">Show more</button><p id="more" hidden>More words</p>`,
     '/terms': '<h1>Terms</h1><p>These are the terms.</p>',

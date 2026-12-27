@@ -1,4 +1,4 @@
-/** Filling in, pressing and scrolling, the way a person's browser would tell the page about it. */
+/** Filling in and pressing, the way a person's browser would tell the page about it. */
 import type { Entry, Filled } from '../../browser/protocol.ts';
 import type { Locked } from '../page.ts';
 import { cut, plain, tidy } from '../text.ts';
@@ -201,26 +201,4 @@ export function press(n: number, locked: Locked[], domains: string[]): { problem
   const held = wasHeld() && problems.length > 0;
   if (memory.stopped) { memory.stopped = false; throw new No('wrong_site', ELSEWHERE + HALF, true); }
   return { problems, held, popup: /window\.open\s*\(/.test(attr(around(el, '[onclick]') ?? el, 'onclick')) };
-}
-
-// ── Scrolling ──
-
-export const atEnd = () => memory.reached + innerHeight >= (document.scrollingElement?.scrollHeight ?? 0) - 5;
-const DRAWN_MS = 700;
-/**
- * Whether the browser draws this page. A window that is covered by others is left alone after a moment, while the page still
- * counts as visible. What waits for being drawn never comes then.
- */
-export const drawn = () => new Promise<boolean>((done) => {
-  requestAnimationFrame(() => requestAnimationFrame(() => done(true)));
-  setTimeout(() => done(false), DRAWN_MS);
-});
-/** One step further down than ever before, or back to where it was. */
-export async function scroll(to?: number): Promise<{ at: number; more: boolean; drawn?: boolean }> {
-  const root = document.scrollingElement, at = root?.scrollTop ?? 0;
-  if (!root || to !== undefined) { root?.scrollTo({ top: to ?? 0, behavior: 'instant' }); return { at, more: false }; }
-  memory.reached = Math.min(memory.reached + innerHeight * 0.9, root.scrollHeight - innerHeight);
-  root.scrollTo({ top: memory.reached, behavior: 'instant' });
-  const shows = await drawn();
-  return { at, more: !atEnd(), drawn: shows };
 }

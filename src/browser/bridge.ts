@@ -47,6 +47,7 @@ const FADED = 'Some of it doesn’t show yet. It is marked “not showing yet”
 const LEFT_OUT = {
   long_text: 'Some long texts were shortened. They end with “…”.', rest: 'The page is too big, so its end was left out.',
   further_down: 'The page keeps going when it is scrolled. Read it again to get further.',
+  dropped: 'A list on it only keeps the rows that are in view, so some rows are missing here. Search for something more exact to get a shorter list, or ask the user to look through it in the tab.',
   unfinished: 'The page shows that it’s still working on something. Use browser_wait once. If it stays like this, tell the user you aren’t sure.',
 };
 const AFTER = {

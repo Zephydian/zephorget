@@ -13,8 +13,10 @@ export const memory = {
   stopped: false,
   /** When the agent last filled in or pressed something here. */
   acted: -Infinity,
-  /** How far down the page was scrolled, for what only loads then. */
-  reached: 0,
+  /** How far down each thing that scrolls was scrolled, for what only loads then. */
+  reached: new WeakMap<Element, number>(),
+  /** The lines each of those had first, and the ones that showed on the way down. */
+  passed: new Map<Element, { first: Set<string>; passed: Set<string> }>(),
   /** What was pressed last. */
   pressed: null as Element | null,
   /** The box that was filled in last keeps the focus, because leaving it can close its list of suggestions. */
