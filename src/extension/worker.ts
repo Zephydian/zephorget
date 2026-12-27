@@ -7,16 +7,21 @@ import {
   type After, type Answer, type Command, type Entry, type Envelope, type Filled, type FromDashboard, type FromExtension, type Meeting, type PageInfo, type SiteInfo, type TabInfo,
 } from '../browser/protocol.ts';
 import { hostAllowed } from '../core/hosts.ts';
-import type { Ask, PageAnswer, Request } from './page.ts';
+import type { Ask, Locked, PageAnswer, Request } from './page.ts';
 import { cut, plain } from './text.ts';
 
 type Secret = Uint8Array<ArrayBuffer>;
+interface Pressed extends Locked {
+  /** What the page looked like before, or after the agent did something else that changed it. */ sum: string;
+  /** The agent was told that something changed. */ changed?: boolean;
+  /** The agent looked, and the page was different. As long as it's the same, nobody knows what the press did, so it stays locked. */ free?: boolean;
+}
 /** One of our tabs. `next` is its next control number: they are never used twice in a tab. */
 interface Own {
   id: number; broker: string; next: number; from_user: boolean;
   /** The page that was there when an address was opened. It's never shown as if it were the new one. */ old?: string;
   /** What the agent saw last, in short. */ sum?: string;
-  /** Pressed without a clear result yet, so it isn't pressed again before the agent has looked. */ pressed?: { doc: string; control: number; /** What the page looked like then. */ sum?: string; changed?: boolean };
+  /** What was pressed on this page. */ pressed?: { doc: string; all: Pressed[] };
   /** The person is asked to do a robot check here. */ waiting?: boolean;
 }
 interface State { port: number | null; tabs: Record<string, Own>; nextTab: number; /** The last command that arrived. */ last: number; /** The site the agent used last. */ broker: string | null; /** The window the agent's tabs are in. */ window?: number }
@@ -31,7 +36,7 @@ const STILL_LOADING = () => new No('still_loading', 'The page you opened hasn’
 const MAX_TABS = 20;
 /** How long things may take, in milliseconds. */
 const TIME = {
-  poll: 200, /** Before looking for the first time, so the page can start on it. */ start: 300,
+  poll: 200, wait: 400, /** Before looking for the first time, so the page can start on it. */ start: 300,
   /** A page that doesn't answer at all. */ stuck: 8000,
   /** A page that shows it's working gets this long. Some do that forever. */ working: 8000,
   /** Some pages never stop moving. */ moving: 4000,
@@ -196,7 +201,7 @@ async function inPage(tab: Own, ask: Ask): Promise<PageAnswer & { doc: string }>
   })();
   const answer = await Promise.race([work, sleep(TIME.stuck).then(() => { throw new No('page_stuck', 'The page isn’t answering. It may be showing a message that only the user can close.', acts); })]);
   if (!answer) throw new No('page_changed', 'The page changed in the middle of that.', acts);
-  if (answer.code) throw new No(answer.code, answer.message ?? '', answer.code === 'page_error' && acts);
+  if (answer.code) throw new No(answer.code, answer.message ?? '', answer.maybe || (answer.code === 'page_error' && acts));
   return answer;
 }
 const look = (tab: Own, text = false) => inPage(tab, { do: 'changes', text }).catch((error: unknown) => { if (error instanceof No && ['left_site', 'unknown_tab', 'tab_asleep'].includes(error.code)) throw error; return null; });
@@ -277,16 +282,17 @@ async function page(number: number, extra: { part?: number; found?: boolean; pro
     return full().catch((e: unknown) => { throw e instanceof No ? e : new No('page_failed', 'The page didn’t load. The site may be down, or it may be blocking the browser.'); });
   });
   const now = await chrome.tabs.get(tab.id).catch(() => null), seen = await look(tab);
-  const { found, problems, popup } = extra, here = tab.pressed?.doc === p.doc;
+  if (tab.pressed && tab.pressed.doc !== p.doc) delete tab.pressed;
+  const { found, problems, popup } = extra, here = !!tab.pressed;
   // Only waiting isn't enough to be sure. As long as it looks the way it did before the press, say so.
-  const after = extra.after ?? (here && tab.pressed!.sum === p.sum ? 'still' : undefined), left_out = [...p.left_out!, ...(seen?.spins || seen?.ready === 'loading' ? ['unfinished' as const] : [])];
+  const after = extra.after ?? (tab.pressed?.all.at(-1)?.sum === p.sum ? 'still' : undefined), left_out = [...p.left_out!, ...(seen?.spins || seen?.ready === 'loading' ? ['unfinished' as const] : [])];
   // Only a page something was pressed on can be on its way out. Others may be loading ads.
   const loading = here && !!now && leaving(now, seen?.ready);
   Object.assign(tab, { next: p.next!, sum: p.sum, waiting: p.robot === 'waiting' });
   delete tab.old;
   await save();
   return { page: {
-    tab: number, url: p.url, title: p.title!, text: p.text!, part: p.part!, parts: p.parts!, robot: p.robot!, hidden: !!p.hidden, faded: !!p.faded, left_out,
+    tab: number, doc: p.doc, url: p.url, title: p.title!, text: p.text!, part: p.part!, parts: p.parts!, robot: p.robot!, hidden: !!p.hidden, faded: !!p.faded, left_out,
     ...(found !== undefined && { found }), ...(problems?.length && { problems }), ...(after && { after }), ...(loading && { loading }), ...(popup && { popup }),
   } satisfies PageInfo };
 }
@@ -329,7 +335,8 @@ async function perform(c: Command): Promise<Answer> {
       const stays = url !== undefined && c.url.includes('#') && url.split('#')[0] === c.url.split('#')[0] && url !== c.url;
       tab.broker = c.broker;
       if (doc && !stays) tab.old = doc;
-      delete tab.pressed; delete tab.sum;
+      if (!stays) delete tab.pressed;
+      delete tab.sum;
       await save();
       await chrome.tabs.update(tab.id, { url: c.url }).catch(begun);
     } else {
@@ -357,30 +364,12 @@ async function perform(c: Command): Promise<Answer> {
   const tab = own(c.tab);
   state.broker = tab.broker;
   switch (c.do) {
-    case 'read': {
-      const answer = await page(c.tab, { part: c.part });
-      if ('page' in answer && !answer.page.loading && answer.page.after !== 'still') await looked(tab);
-      return answer;
-    }
+    case 'read': return page(c.tab, { part: c.part }).then((answer) => looked(tab, answer));
     case 'fill': return fill(tab, c.values);
-    case 'press': {
-      if (tab.pressed?.control === c.control && (await look(tab))?.doc === tab.pressed.doc) throw new No('pressed_already', `You pressed control ${c.control} a moment ago, and it isn’t clear yet what it did. It wasn’t pressed again. Look first, with browser_wait or browser_read.`);
-      await show(tab);
-      const doc = (await look(tab))?.doc;
-      if (doc) { tab.pressed = { doc, control: c.control }; await save(); }
-      const was = await inPage(tab, { do: 'press', control: c.control }).catch((error: unknown) => { if (error instanceof No && !error.maybe) delete tab.pressed; throw error; });
-      if (tab.pressed) { tab.pressed.sum = was.sum; await save(); }
-      return outcome(tab, was).then(async (after) => {
-        // The browser itself keeps a form with mistakes in it from being sent.
-        const heldBack = after === 'same' && !!was.problems?.length;
-        const answer = await page(c.tab, { problems: was.problems, ...(!heldBack && { after }), popup: was.popup && after === 'same' });
-        if (after === 'new' || heldBack) await looked(tab);
-        else if (after === 'changed' && tab.pressed) { tab.pressed.changed = true; await save(); }
-        return answer;
-      }).catch(begun);
-    }
+    case 'press': return press(tab, c);
     case 'back': {
       const was = await inPage(tab, { do: 'back' });
+      dropFree(tab);
       return outcome(tab, was).then((after) => page(c.tab, { after })).catch(begun);
     }
     case 'wait': {
@@ -392,31 +381,68 @@ async function perform(c: Command): Promise<Answer> {
         // What is on a page that is about to go doesn't count.
         const going = !!now && !!tab.pressed && tab.pressed.doc === seen?.doc && leaving(now, seen.ready);
         if (seen && !going) found = c.text ? !!(await inPage(tab, { do: 'has', text: c.text }).catch(() => null))?.has : seen.sum !== first;
-        if (!found) await sleep(400);
+        if (!found) await sleep(TIME.wait);
       }
       if (found) await settle(tab, TIME.small);
-      const answer = await page(c.tab, c.text ? { found } : {});
-      if ('page' in answer && !answer.page.loading) await looked(tab);
-      return answer;
+      return looked(tab, await page(c.tab, c.text ? { found } : {}));
     }
   }
 }
-/** The agent has seen how it is now, so it may press the same thing again. */
-const looked = (tab: Own) => { delete tab.pressed; return save(); };
+
+// ── What was pressed, and may not be pressed again ──
+
+/**
+ * The agent has looked. What it pressed is free when the page isn't the way it was before. When it is, or is again, it's locked,
+ * however often the agent looks. Another page ends all of this, so opening the address again always helps.
+ */
+async function looked(tab: Own, answer: Answer): Promise<Answer> {
+  const waits = 'page' in answer && answer.page.loading;
+  for (const p of waits ? [] : tab.pressed?.all ?? []) p.free = p.sum !== tab.sum;
+  await save();
+  return answer;
+}
+/** What is free is over once the agent does something else. Going back to how it was before is no reason to lock it then. */
+function dropFree(tab: Own) { if (tab.pressed) tab.pressed.all = tab.pressed.all.filter((p) => !p.free); }
+
+async function press(tab: Own, c: Command & { do: 'press' }): Promise<Answer> {
+  await show(tab);
+  const { doc, sum = '', look: looks = '' } = await inPage(tab, { do: 'changes', text: true, control: c.control });
+  const before = tab.pressed, others = (before?.doc === doc ? before.all : []).filter((p) => !p.free), mine: Pressed = { control: c.control, look: looks, sum };
+  // Saved first, because the browser may stop us in the middle of it.
+  tab.pressed = { doc, all: [...others, mine] };
+  await save();
+  const was = await inPage(tab, { do: 'press', control: c.control, locked: others }).catch(async (error: unknown) => {
+    if (error instanceof No && !error.maybe) { tab.pressed = before; await save(); }
+    throw error;
+  });
+  return outcome(tab, was).then(async (after) => {
+    if (was.held && after !== 'new') after = 'held';
+    const answer = await page(c.tab, { problems: was.problems, after, popup: was.popup && after === 'same' });
+    // The page may only look different because of this one, so that says nothing about the others.
+    for (const p of others) if (p.sum === sum) p.sum = tab.sum!;
+    mine.changed = after === 'changed';
+    if (after === 'held' && tab.pressed) tab.pressed.all = others;
+    await save();
+    return answer;
+  }).catch(begun);
+}
 
 async function fill(tab: Own, values: Entry[]): Promise<Answer> {
   await show(tab);
-  const { filled = [], url, wait = 200 } = await inPage(tab, { do: 'fill', values });
+  const { filled = [], url, doc, sum: before, wait = 200 } = await inPage(tab, { do: 'fill', values });
   await sleep(wait);
   const { list } = await inPage(tab, { do: 'leave' }).catch(begun);
   await sleep(150);
   const wrong = new Map(filled.filter((f) => !f.ok).map((f) => [f.control, f]));
   const after = await inPage(tab, { do: 'holds', values: values.filter((v) => !wrong.has(v.control)) }).catch(begun);
-  // On to the next step of the same page. Or nothing had changed yet, and then only what was typed now is new.
-  if (tab.pressed?.changed) await looked(tab);
-  else if (tab.pressed) { tab.pressed.sum = (await look(tab, true))?.sum; await save(); }
+  const filledIn = tab.pressed && (await look(tab, true))?.sum;
+  for (const p of tab.pressed?.all ?? []) {
+    // On to the next step of the same page. Or nothing had changed yet, and then only what was typed now is new.
+    if (p.changed) p.free = true; else if (p.sum === before && filledIn) p.sum = filledIn;
+  }
+  await save();
   const now = new Map<number, Filled>(after.filled!.map((f) => [f.control, f]));
-  return { url, filled: filled.map((f) => wrong.get(f.control) ?? now.get(f.control)!), ...(list && { list }) };
+  return { url, doc, filled: filled.map((f) => wrong.get(f.control) ?? now.get(f.control)!), ...(list && { list }) };
 }
 
 // ── The extension's own pages, and Zephorget's page ──

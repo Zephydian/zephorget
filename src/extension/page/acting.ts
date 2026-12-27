@@ -1,10 +1,11 @@
 /** Filling in, pressing and scrolling, the way a person's browser would tell the page about it. */
 import type { Entry, Filled } from '../../browser/protocol.ts';
+import type { Locked } from '../page.ts';
 import { cut, plain, tidy } from '../text.ts';
 import { memory, No } from './state.ts';
 import { all, around, attr, fields, holds, kindOf, LIST, looksLike, nameOf, same, seen, sized, tag, usable, type Kind } from './dom.ts';
 import { buys, checkWay, ELSEWHERE, guard, offLimits, robot } from './rules.ts';
-import { FORMATS } from './reading.ts';
+import { FORMATS, sumOf } from './reading.ts';
 
 const turnedOff = (el: Element) => (el as HTMLButtonElement).disabled || attr(el, 'aria-disabled') === 'true';
 /** What was pressed last can't be pressed any more, so something is happening. */
@@ -143,17 +144,44 @@ function problemsOf(form: HTMLFormElement): string[] {
   const told = wrong.slice(0, 10).map((f) => `${cut(nameOf(f, kindOf(f)!), 60)}: ${cut(plain(f.validationMessage), 90)}`);
   return wrong.length > 10 ? [...told, `and ${wrong.length - 10} more`] : told;
 }
-export function press(n: number, domains: string[]): { problems: string[]; popup: boolean } {
+/** What a control looks like, short enough to keep. Empty when it's gone. */
+export function lookOf(n: number): string {
+  const el = memory.controls.get(n)?.deref(), kind = el?.isConnected ? kindOf(el) : null;
+  return el && kind && usable(el, kind) ? sumOf([looksLike(el, kind)]) : '';
+}
+/** The same button again, or one that took its place. Another one that only says the same, such as in the next row, isn't it. */
+function isLocked(n: number, locked: Locked[]): boolean {
+  const look = lookOf(n);
+  return locked.some((l) => l.look === look && (l.control === n || !lookOf(l.control)));
+}
+const ALREADY = 'You pressed that already, and it isn’t clear what it did, so it wasn’t pressed again. Look first, with browser_read or browser_wait. '
+  + 'If the page still looks the same then, ask the user whether it worked. If it didn’t, open the page again in a new tab with browser_open and start over there.';
+const HALF = ' It was already half pressed by then, and the page may have acted on that.';
+
+/** What the browser itself does with a form while one of its buttons is pressed. */
+function watchForm(view: Window) {
+  const off = new AbortController(), { signal } = off;
+  let invalid = false, submitted = false, click: Event | null = null;
+  view.addEventListener('invalid', () => { invalid = true; }, { capture: true, signal });
+  view.addEventListener('submit', () => { submitted = true; }, { capture: true, signal });
+  view.addEventListener('click', (e) => { click ??= e; }, { capture: true, signal });
+  /** Mistakes stopped it. Not when the page cancels the click: then it may have sent everything by itself. */
+  return () => { off.abort(); return invalid && !submitted && !!click && !click.defaultPrevented; };
+}
+export function press(n: number, locked: Locked[], domains: string[]): { problems: string[]; held: boolean; popup: boolean } {
   const { el, kind } = find(n);
   if (kind === 'box' || kind === 'dropdown') throw new No('wrong_tool', `Control ${n} is a ${kind}. Use browser_fill.`);
+  if (isLocked(n, locked)) throw new No('pressed_already', ALREADY);
   const sent = checkWay(el, kind, domains);
   const problems = sent?.button && !sent.form.hasAttribute('novalidate') ? problemsOf(sent.form) : [];
   memory.stopped = false;
   memory.pressed = el;
   guard(el, domains);
   el.scrollIntoView({ block: 'center', behavior: 'instant' });
-  const at = el.getBoundingClientRect(), view = el.ownerDocument.defaultView;
+  const at = el.getBoundingClientRect(), view = el.ownerDocument.defaultView!;
   const spot = { ...opts, view, clientX: at.x + at.width / 2, clientY: at.y + at.height / 2, button: 0, detail: 1 };
+  const wasHeld = watchForm(view);
+  // From here on the page may act on it at any moment, so whatever stops it now can't say that nothing happened.
   tell(el, new PointerEvent('pointerdown', { ...spot, buttons: 1, isPrimary: true }));
   // A page that cancels this keeps the focus where it is, such as in a box with its suggestions open.
   if (tell(el, new MouseEvent('mousedown', { ...spot, buttons: 1 }))) el.focus({ preventScroll: true });
@@ -163,12 +191,13 @@ export function press(n: number, domains: string[]): { problems: string[]; popup
   if (el.isConnected && usable(el, kind)) {
     try { checkWay(el, kind, domains); find(n); } catch (error) {
       if (!(error instanceof No)) throw error;
-      throw new No(error.code, error.message.replace('Nothing was done with it.', 'It changed just before the click, so it wasn’t clicked.'));
+      throw new No(error.code, error.message.replace(' Nothing was done with it.', '') + HALF, true);
     }
     el.click();
   }
-  if (memory.stopped) { memory.stopped = false; throw new No('wrong_site', ELSEWHERE); }
-  return { problems, popup: /window\.open\s*\(/.test(attr(around(el, '[onclick]') ?? el, 'onclick')) };
+  const held = wasHeld() && problems.length > 0;
+  if (memory.stopped) { memory.stopped = false; throw new No('wrong_site', ELSEWHERE + HALF, true); }
+  return { problems, held, popup: /window\.open\s*\(/.test(attr(around(el, '[onclick]') ?? el, 'onclick')) };
 }
 
 // ── Scrolling ──

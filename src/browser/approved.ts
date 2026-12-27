@@ -25,6 +25,13 @@ function without(list: string[], run: string[]): string[] {
   return at < 0 ? list : [...list.slice(0, at), '', ...without(list.slice(at + run.length), run)];
 }
 
+/** A number spread over boxes next to each other, with a few digits in each. */
+const inPieces = (boxes: string[][], number: string) => boxes.some((_, i) => {
+  let sum = '';
+  for (const b of boxes.slice(i)) { if (b.length !== 1 || !/^\d{1,4}$/.test(b[0]!)) return false; sum += b[0]; if (!number.startsWith(sum)) return false; if (sum === number) return true; }
+  return false;
+});
+
 /** An address as people shorten it: the number and the name, without directions, the kind of street or the apartment. */
 function streetForms(street: string): { whole: string[]; core: string[] } {
   const whole = words(clean(street)).filter((w) => !DIRECTIONS.has(w));
@@ -46,15 +53,39 @@ function hasDate(iso: string, boxes: string[][]): boolean {
   return boxes.some((b) => { const run = digits(b.join('')); return b.some((w) => [y + m + d, m + d + y, d + m + y].includes(w)) || (b.length === 1 && [m + d + y.slice(2), d + m + y.slice(2), y.slice(2) + m + d].includes(run)); });
 }
 
+/** Addresses write things as %20 or +, and sometimes twice over. A broken one stays as it is. */
+function decoded(text: string): string {
+  let now = text.replaceAll('+', ' ');
+  for (let i = 0, before = ''; i < 5 && now !== before; i++) {
+    before = now;
+    now = now.replace(/(?:%[\da-f]{2})+/gi, (run) => { try { return decodeURIComponent(run); } catch { return run.replace(/%([2-7][\da-f])/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16))); } });
+  }
+  return now;
+}
+/** An address without what differs from one way of writing it to another. */
+const bare = (url: string) => clean(decoded(URL.canParse(url) ? new URL(url).href : url)).trim().replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
+/** With what comes after the ? or #, and without. */
+const bothWays = (links: string[]) => [...new Set(links.flatMap((l) => [bare(l), bare(l.replace(/[?#].*$/, ''))]))].filter((l) => l.length > 3).sort((a, b) => b.length - a.length);
 /**
- * Which of the person's details are in the text for one form without having been released for this site.
- * Values that were released are taken out first, so a house number can't pass for a ZIP code. `links` are the person's listings there.
+ * Everything in an address that could tell the site something: the name of the server, the folders, and the names and values
+ * at the end. One of `links` in it doesn't count.
+ */
+export function partsOfAddress(url: string, links: string[] = []): string[] {
+  const whole = bare(url), link = bothWays(links).find((l) => whole.startsWith(l) && /^([/?#]|$)/.test(whole.slice(l.length)));
+  const [, path = '', rest = ''] = /^([^?#]*)(.*)$/s.exec(link ? whole.slice(link.length) : whole) ?? [];
+  const pairs = rest.split(/[?#&;/]/).map((p) => /^([^=]*)=?(.*)$/s.exec(p)!);
+  return [...path.split('/'), ...pairs.map((p) => p[1]!), ...pairs.map((p) => p[2]!)].filter((p) => p.trim());
+}
+
+/**
+ * Which of the person's details are in the text for one page without having been released for this site.
+ * Values that were released are taken out first, so a house number can't pass for a ZIP code. `links` are addresses the site knows already.
  */
 export function unapproved(texts: string[], person: Profile, released: ReadonlySet<Field>, links: string[] = []): Field[] {
   const closed = GUARDED.filter((f) => person[f] && !released.has(f));
   if (!closed.length) return [];
   const open = (f: 'email' | 'street') => (released.has(f) ? person[f] : undefined);
-  const known = [...links.map((l) => clean(l).replace(/^https?:\/\/(www\.)?/, '').replace(/[?#].*$/, '').replace(/\/$/, '')), clean(open('email') ?? '')].filter((k) => k.length > 3);
+  const known = [...bothWays(links), clean(open('email') ?? '')].filter((k) => k.length > 3);
   const texts_ = texts.map((t) => known.reduce((left, k) => left.replaceAll(k, ' '), clean(t)));
   const street = open('street') ? streetForms(open('street')!) : null;
   const boxes = texts_.map((t) => { const list = words(t); if (!street) return list; const short = list.filter((w) => !DIRECTIONS.has(w)); return indexOf(short, street.core) < 0 ? list : without(without(short, street.whole), street.core); });
@@ -67,13 +98,11 @@ export function unapproved(texts: string[], person: Profile, released: ReadonlyS
     },
     phone(value) {
       const number = digits(value).replace(/^1(?=\d{10}$)/, '');
-      return number.length >= 7 && (run.includes(number) || (number.length === 10 && texts_.some((t) => digits(t) === number.slice(3))));
+      return number.length >= 7 && (run.includes(number) || (number.length === 10 && (texts_.some((t) => digits(t) === number.slice(3)) || inPieces(boxes, number.slice(3)))));
     },
     zip(value) {
-      if (boxes.flat().some((w) => w === value || (/^\d{9}$/.test(w) && w.startsWith(value)))) return true;
-      // A box for every digit or two.
-      const parts = boxes.map((b) => (b.length === 1 && /^\d{1,4}$/.test(b[0]!) ? b[0]! : ' ')).join('|').split(' ');
-      return parts.some((p) => { const list = p.split('|').filter(Boolean); return list.some((_, i) => { let sum = ''; for (const x of list.slice(i)) { sum += x; if (sum === value) return true; if (sum.length > 5) break; } return false; }); });
+      if (boxes.flat().some((w) => w === value || (/^\d{9}$/.test(w) && w.startsWith(value))) || boxes.some((b) => b.every((w) => /^\d*$/.test(w)) && b.join('') === value)) return true;
+      return inPieces(boxes, value);
     },
     street(value) {
       const { core } = streetForms(value), all = boxes.flat().filter((w) => !DIRECTIONS.has(w)), [number = '', ...name] = core;

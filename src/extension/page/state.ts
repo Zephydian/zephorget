@@ -24,8 +24,9 @@ export function watch() {
     .observe(document, { subtree: true, childList: true, characterData: true, attributeFilter });
 }
 
-/** Nothing was done, and why. The words are always ours, never the page's. */
+/** Why something wasn't done. The words are always ours, never the page's. `maybe`: it had started, so the page may have acted on it. */
 export class No extends Error {
   readonly code: string;
-  constructor(code: string, message: string) { super(message); this.code = code; }
+  readonly maybe: boolean;
+  constructor(code: string, message: string, maybe = false) { super(message); this.code = code; this.maybe = maybe; }
 }

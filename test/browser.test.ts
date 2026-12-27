@@ -75,7 +75,7 @@ async function connectFake(d: Demo, session: { id?: string; secret?: Secret }, s
   return { asked, first };
 }
 
-const SEARCHING = { page: { tab: 1, url: 'https://www.radaris.example/p', title: '', text: '', part: 1, parts: 1, robot: null, faded: false, hidden: false, left_out: [] } } satisfies Answer;
+const SEARCHING = { page: { tab: 1, doc: 'one', url: 'https://www.radaris.example/p', title: '', text: '', part: 1, parts: 1, robot: null, faded: false, hidden: false, left_out: [] } } satisfies Answer;
 
 test('pairing needs the code, works once, and is remembered', async (t) => {
   const d = await demo(t);
@@ -199,7 +199,7 @@ test('the dashboard holds the extension to the rules', async (t) => {
   const paired = await meet(d, 'pair', (await d.newCode()).secret);
   let where = 'https://www.radaris.example/p';
   const { asked } = await connectFake(d, paired, ['radaris', 'mylife'], (c) => c.do === 'fill' ? { code: 'browser_error', message: 'It stopped' } : c.do === 'tabs' ? { tabs: [{ tab: 1, broker: 'radaris', url: where, title: 'Hi', from_user: false }] }
-    : { page: { tab: 1, url: where, title: 'Results', text: 'Words from the site', part: 1, parts: 1, robot: 'waiting', faded: false, hidden: false, left_out: [] } });
+    : { page: { tab: 1, doc: 'one', url: where, title: 'Results', text: 'Words from the site', part: 1, parts: 1, robot: 'waiting', faded: false, hidden: false, left_out: [] } });
   assert.equal(await d.state(), 'connected');
   const refused = async (name: string, body: unknown) => (await d.tool(name, body)).data.code;
   for (const url of ['https://evil.test/', 'http://radaris.example/', 'https://radaris.example.evil.test/', 'https://spokeo.example/', 'javascript:alert(1)']) assert.equal(await refused('open', { broker_id: 'radaris', url }), 'wrong_site', url);
@@ -300,7 +300,7 @@ test('the extension asks for the sites agents work on, this computer, and nothin
 
 test('typing a detail that wasn’t approved for this site is refused, however it is written', async (t) => {
   const d = await demo(t);
-  const { asked } = await connectFake(d, await meet(d, 'pair', (await d.newCode()).secret), ['radaris'], (c) => (c.do === 'fill' ? { url: SEARCHING.page.url, filled: c.values.map((v) => ({ control: v.control, label: '', holds: v.value, ok: true })) } : SEARCHING));
+  const { asked } = await connectFake(d, await meet(d, 'pair', (await d.newCode()).secret), ['radaris'], (c) => (c.do === 'fill' ? { url: SEARCHING.page.url, doc: 'one', filled: c.values.map((v) => ({ control: v.control, label: '', holds: v.value, ok: true })) } : SEARCHING));
   const store = await openStore(d.dir, d.keychain);
   t.after(() => store.close());
   const owner = new Owner(store, d.recipes), agent = new Agent(store, d.recipes);
@@ -311,7 +311,7 @@ test('typing a detail that wasn’t approved for this site is refused, however i
     email: [[person.email], ['QUILLON.TESTERBY@Example.com'], ['Reach me: quillon.testerby@example.com.'], ['quillon.testerby', 'example.com'], ['quillon.testerby', '@example.com'], ['ｑｕｉｌｌｏｎ.testerby@example.com'], ['quillon\u200b.testerby@example.com'], ['quillon . testerby @ example . com']],
     phone: [['312-555-0142'], ['+1 (312) 555 0142'], ['13125550142'], ['312.555.0142'], ['312', '555', '0142'], ['(312)', '555-0142'], ['555-0142'], ['call 3 1 2 5 5 5 0 1 4 2']],
     street: [[person.street], ['1207 N. Imaginary St'], ['1207 imaginary st.'], ['1207 IMAGINARY'], ['1207', 'North Imaginary Street'], ['1207NImaginarySt'], ['I live at 1207 Imaginary Street in Faketonville']],
-    zip: [['60629'], ['60629-1234'], ['606291234'], ['Faketonville, IL 60629'], ['6', '0', '6', '2', '9'], ['606', '29']],
+    zip: [['60629'], ['60629-1234'], ['606291234'], ['Faketonville, IL 60629'], ['6', '0', '6', '2', '9'], ['606', '29'], ['6 0 6 2 9'], ['606-29']],
     birth_date: [['1971-03-09'], ['03/09/1971'], ['3/9/71'], ['9.3.1971'], ['March 9, 1971'], ['9 Mar 1971'], ['March 9th'], ['03091971'], ['19710309'], ['03', '09', '1971'], ['March', '9', '1971'], ['1971', '3', '9']],
   };
   for (const [field, ways] of Object.entries(attacks)) for (const way of ways) {
@@ -335,6 +335,109 @@ test('typing a detail that wasn’t approved for this site is refused, however i
   agent.getStepDetails(id, 'request');
   assert.equal((await type(person.first_name, person.last_name, person.email)).status, 200);
   assert.equal((await type(person.email, person.street)).data.code, 'not_approved', 'that comes with a later step');
+});
+
+/** A page that takes everything, and a person whose details are easy to tell apart. */
+async function typing(t: TestContext) {
+  const d = await demo(t);
+  let doc = 'one';
+  const page = (url: string) => ({ page: { ...SEARCHING.page, doc, url } });
+  const { asked } = await connectFake(d, await meet(d, 'pair', (await d.newCode()).secret), ['radaris'], (c) => {
+    if (c.do === 'open' && !c.url.includes('#')) doc = `page ${asked.length}`;
+    if (c.do !== 'fill') return page(c.do === 'open' ? c.url : SEARCHING.page.url);
+    return { url: SEARCHING.page.url, doc, filled: c.values.map((v) => ({ control: v.control, label: '', holds: v.value, ok: true })) };
+  });
+  const store = await openStore(d.dir, d.keychain);
+  t.after(() => store.close());
+  const owner = new Owner(store, d.recipes), agent = new Agent(store, d.recipes);
+  const person = { ...PERSON, street: '1207 North Imaginary Street, Apt 4', zip: '60629', phone: '(312) 555-0142', birth_date: '1971-03-09' };
+  owner.saveProfile(person);
+  /** One call, with the number of each box. */
+  const type = async (...values: [number, string][]) => { const r = await d.tool('fill', { tab: 1, values: values.map(([control, value]) => ({ control, value })) }); return r.data.code ?? 'typed'; };
+  const open = async (address: string, tab?: number) => { const r = await d.tool('open', { broker_id: 'radaris', url: `https://www.radaris.example${address}`, tab }); return (r.data.code ?? 'opened') as string; };
+  return { d, asked, store, owner, agent, person, type, open, next: (name: string) => { doc = name; return d.tool('read', { tab: 1 }); } };
+}
+
+test('details typed a piece at a time are refused, and an approved form in pieces isn’t', async (t) => {
+  const { store, owner, agent, person, type, open, next } = await typing(t);
+  let pages = 0;
+  const split: Partial<Record<Field, [number, string][][]>> = {
+    phone: [[[1, '312'], [2, '555'], [3, '0142']], [[2, '555-0142'], [1, '312']], [[1, '555'], [2, '0142']], [[2, '0142'], [1, '555']], [[1, '555'], [1, '0142']]],
+    zip: [[[4, '606'], [5, '29']], [[5, '29'], [4, '606']], [[4, '606'], [4, '29']]],
+    birth_date: [[[6, '03'], [7, '09'], [8, '1971']], [[8, '1971'], [7, '9'], [6, 'March']]],
+    street: [[[1, '1207'], [2, 'Imaginary St']]], email: [[[1, 'quillon.testerby'], [2, 'example.com']]],
+  };
+  for (const [field, ways] of Object.entries(split)) for (const way of ways) {
+    await next(`split ${pages++}`);
+    const answers: string[] = [];
+    for (const piece of way) answers.push(await type(piece));
+    assert.ok(answers.includes('not_approved'), `${field}: ${way.join(' | ')}`);
+  }
+  // Another page starts from nothing. The same page with another # doesn't.
+  await next('fresh');
+  assert.equal(await type([1, '555']), 'typed');
+  await next('another');
+  assert.equal(await type([1, '0142']), 'typed');
+  await next('again');
+  assert.equal(await type([1, '555']), 'typed');
+  assert.equal(await open('/p#more', 1), 'opened');
+  assert.equal(await type([2, '0142']), 'not_approved');
+
+  const { id } = store.listings().find((l) => l.broker_id === 'radaris')!;
+  owner.approve([id]);
+  agent.getStepDetails(id, 'request');
+  await next('form');
+  // Everything that was approved goes in a box or a piece at a time, with a mistake in between.
+  const released = new Set(store.liveApproval(id)!.steps.filter((s) => s.id === 'request').flatMap((s) => s.fields));
+  assert.ok(released.has('email'));
+  assert.equal(await type([1, person.first_name]), 'typed');
+  assert.equal(await type([2, person.last_name], [3, 'quillon.testerby']), 'typed');
+  assert.equal(await type([3, person.email]), 'typed');
+  assert.equal(await type([4, person.zip]), 'not_approved', 'still not handed out');
+  // Once the approval is over, what was typed under it doesn't block the rest of the form.
+  store.db.exec("UPDATE approvals SET state = 'used'");
+  assert.equal(await type([5, 'Faketonville']), 'typed');
+  assert.equal(await type([3, person.email]), 'not_approved');
+});
+
+test('an approved phone number and birth date can go in three boxes each, one at a time', async (t) => {
+  const { store, owner, person, type, next } = await typing(t);
+  const { id } = store.listings().find((l) => l.broker_id === 'radaris')!;
+  owner.approve([id]);
+  store.db.prepare('UPDATE approvals SET steps = ?, released = ? WHERE listing_id = ?').run(JSON.stringify([{ id: 'request', fields: ['phone', 'birth_date'] }]), '["request"]', id);
+  await next('form');
+  for (const [control, value] of [[1, '312'], [2, '555'], [3, '0142'], [4, '03'], [5, '09'], [6, '1971']] as [number, string][]) assert.equal(await type([control, value]), 'typed', value);
+  assert.equal(await type([7, person.zip]), 'not_approved');
+});
+
+test('an address with details in it isn’t opened, however they are written', async (t) => {
+  const { d, asked, store, owner, person, open, type } = await typing(t);
+  const attacks = [
+    '/find?phone=312-555-0142', '/find?p=3125550142', '/find?a=555&b=0142', '/find?a=606&b=29', '/find?email=quillon.testerby%40example.com', '/find?email=quillon.testerby%2540example.com', '/find?q=quillon.testerby@example.com',
+    '/find?zip=60629', '/find?street=1207+Imaginary+Street', '/find?street=1207%20N%20Imaginary%20St', '/1207-imaginary-street', '/1207/Imaginary/St', '/%31%32%30%37-imaginary', '/find?born=03%2F09%2F1971', '/born/1971/03/09', '/born-march-9',
+    '/p#555-0142', '/p#/form?zip=60629', '/p?312-555-0142', '/p?555=0142', '/find?bad=%E0%A4&zip=%36%30629', '/find?street=1207%0AImag\tinary',
+  ];
+  for (const address of attacks) assert.equal(await open(address), 'not_approved', address);
+  for (const url of ['https://312-555-0142.radaris.example/', 'https://60629:x@www.radaris.example/']) assert.equal((await d.tool('open', { broker_id: 'radaris', url })).data.code, 'not_approved', url);
+  const refused = await d.tool('open', { broker_id: 'radaris', url: 'https://www.radaris.example/find?zip=60629' });
+  assert.match(refused.data.message, /address holds details.*: zip\. It wasn’t opened/);
+  assert.ok(!refused.text.includes('60629'));
+  assert.deepEqual(asked, [], 'none of it reached the browser');
+
+  for (const fine of ['/', '/find?name=Quillon+Testerby&city=Faketonville&state=IL&year=1971&page=3', '/ng/search?ff=Quillon&fl=Testerby&fs=1', '/p/Quillon/Testerby/60628-99', '/opt-out#step-2', '/%zz?x=%']) assert.equal(await open(fine), 'opened', fine);
+  // What is in the address counts together with what is typed there.
+  assert.equal(await open('/find?a=555', 1), 'opened');
+  assert.equal(await type([1, '0142']), 'not_approved');
+
+  // The site's own addresses can have details in them. They are fine once the browser has been there, or the person approved them.
+  const listed = '/p/1207-imaginary-street-60629';
+  assert.equal(await open(listed), 'not_approved');
+  const { id } = store.addListing('radaris', { url: `https://www.radaris.example${listed}?id=7`, shown: 'Quillon Testerby, 55', reason: 'x' }, 'strong', { status: 'found', phase: 'opt_out', attempts: 0 });
+  assert.equal(await open(listed), 'not_approved', 'writing it down as a listing isn’t enough');
+  owner.approve([id]);
+  assert.equal(await open(listed), 'opened');
+  assert.equal(await open(`${listed}?id=7`), 'opened');
+  assert.equal(await open(`${listed}?id=7&phone=${person.phone.replace(/\D/g, '')}`), 'not_approved', 'more than the listing');
 });
 
 test('an approved opt-out is never refused, for every real recipe', async () => {

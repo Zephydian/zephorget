@@ -5,33 +5,36 @@
 import type { Entry, Filled, LeftOut } from '../browser/protocol.ts';
 import { hostAllowed } from '../core/hosts.ts';
 import { cut, plain } from './text.ts';
-import { atEnd, check, drawn, fill, leaveLast, listTime, lower, press, scroll, wentOff } from './page/acting.ts';
+import { atEnd, check, drawn, fill, leaveLast, listTime, lookOf, lower, press, scroll, wentOff } from './page/acting.ts';
 import { partsOf, readPage, remember, spins, sumOf } from './page/reading.ts';
 import { memory, No, watch } from './page/state.ts';
 
 export type Ask =
   /** `text`: also says what the page looks like, for noticing what a counter of changes can't. */
-  | { do: 'changes'; text?: boolean }
+  | { do: 'changes'; text?: boolean; /** Also what this one looks like. */ control?: number }
   | { do: 'read'; next: number; part: number }
   | { do: 'fill'; values: Entry[] } | { do: 'leave' } | { do: 'holds'; values: Entry[] }
-  | { do: 'press'; control: number } | { do: 'back' }
+  | { do: 'press'; control: number; /** Pressed before, and nobody knows what that did. */ locked: Locked[] } | { do: 'back' }
   | { do: 'has'; text: string } | { do: 'scroll'; to?: number } | { do: 'drawn' };
+/** `look`: what it looks like, made short, because a page can draw the same button again. */
+export interface Locked { control: number; look: string }
 export type Request = Ask & { domains: string[] };
 export type PageAnswer = { url: string } & Partial<{
-  code: string; message: string;
+  code: string; message: string; /** It had already started. */ maybe: boolean;
   // For 'changes'.
   stamp: string; ready: DocumentReadyState;
   /** It shows that it's working on something. */ spins: boolean;
   /** The same, or what was pressed went off. */ busy: boolean;
   /** There is more to scroll to. */ further: boolean;
   /** A list of suggestions may be open. */ typing: boolean;
-  /** The whole text, made short. */ sum: string;
+  /** The whole text, made short. Before it was filled in or pressed, for those. */ sum: string;
+  look: string;
   // For 'read'.
   title: string; text: string; part: number; parts: number; next: number; hidden: boolean;
   robot: 'waiting' | 'done' | null; faded: boolean; left_out: LeftOut[];
   // For the rest.
   filled: Filled[]; /** How long a list of suggestions may take. */ wait: number; list: boolean;
-  problems: string[]; popup: boolean; has: boolean; more: boolean; at: number;
+  problems: string[]; /** The browser kept the form from being sent, because of those. */ held: boolean; popup: boolean; has: boolean; more: boolean; at: number;
   /** The browser is really drawing this page. */ drawn: boolean;
 }>;
 
@@ -48,6 +51,7 @@ function answer(q: Request): PageAnswer | Promise<PageAnswer> {
         return {
           url, stamp: String(memory.changes), ready: document.readyState, spins: busy, busy: busy || wentOff(), further: !atEnd(),
           typing: !!memory.typing, hidden: document.hidden, ...(q.text && { sum: sum() }),
+          ...(q.control && { look: lookOf(q.control) }),
         };
       }
       case 'has': {
@@ -70,15 +74,15 @@ function answer(q: Request): PageAnswer | Promise<PageAnswer> {
           hidden: document.hidden, sum: sumOf(lines), left_out: [...left, ...(atEnd() ? [] : ['further_down' as const])],
         };
       }
-      case 'fill': { const filled = fill(q.values); return { url: cut(url, 500), filled, wait: listTime() }; }
+      case 'fill': { const before = sum(), filled = fill(q.values); return { url: cut(url, 500), sum: before, filled, wait: listTime() }; }
       case 'leave': return { url, list: leaveLast() };
       case 'holds': return { url: cut(url, 500), filled: check(q.values) };
       case 'drawn': return drawn().then((drawn) => ({ url, drawn }));
-      case 'press': { const before = sum(); return { url, sum: before, ...press(q.control, q.domains) }; }
+      case 'press': { const before = sum(); return { url, sum: before, ...press(q.control, q.locked, q.domains) }; }
       case 'back': { const before = sum(); history.back(); return { url, sum: before }; }
     }
   } catch (error) {
-    if (error instanceof No) return { url, code: error.code, message: error.message };
+    if (error instanceof No) return { url, code: error.code, message: error.message, maybe: error.maybe };
     // Anything unexpected could quote the page, so only our own words go back.
     return { url, code: 'page_error', message: 'Something on this page got in the way. Read it again.' };
   }
