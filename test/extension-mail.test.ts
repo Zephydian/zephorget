@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import type { Mail } from './extension/gmail.ts';
 import { PERSON } from './helpers/fixtures.ts';
 import { mailWorld, SITE, TRACKER, turnOn } from './extension/mail.ts';
-import { code, HOME } from './extension/world.ts';
+import { code, HOME, numberOf, press } from './extension/world.ts';
 
 test('a confirmation email gets to the agent, and nothing else in the mailbox does', { timeout: 240_000 }, async (t) => {
   const { w, gmail, call, agent, owner, answers, id, get, mailTabs, began, genuine, fresh, noLeaks } = await mailWorld(t);
@@ -53,6 +53,41 @@ test('a confirmation email gets to the agent, and nothing else in the mailbox do
     fresh(genuine({ html: `<a href="${HOME}/leave">Go</a>` }));
     const { links } = (await get()).data;
     assert.equal(code(await call('browser_open', { broker_id: 'peoplespotter', url: links[0].url })), 'left_site', 'a link that leads on to another site');
+  });
+
+  await t.test('a link with the person’s details in it opens as it is, and not with anything changed', async () => {
+    const url = `${HOME}/opt-out/finish?ticket=t9&phone=555-0100&u=${Buffer.from(PERSON.email).toString('base64')}`, open = async (address: string) => code(await call('browser_open', { broker_id: 'peoplespotter', url: address }));
+    const visits = () => w.pages.seen.filter((s) => s.path === '/opt-out/finish').length, before = visits();
+    assert.equal(await open(url), 'not_approved', 'before the email');
+    fresh(genuine({ html: `<a href="${url.replaceAll('&', '&amp;')}">Finish</a>` }));
+    assert.deepEqual((await get()).data.links.map((l: { url: string }) => l.url), [url]);
+    for (const changed of [`${url}&x=1`, `${url}&zip=00000`, url.replace('t9', 't8'), `${url}#x`]) assert.match(await open(changed), /^(not_approved|link_changed)$/, changed);
+    assert.equal(visits(), before);
+    assert.equal(await open(url), 'done');
+    assert.equal(await open(url), 'link_used');
+    assert.equal(visits(), before + 1);
+  });
+
+  await t.test('looking for an email in the middle of a form changes nothing about that form', async () => {
+    const { tab, page_text: text } = (await call('browser_open', { broker_id: 'peoplespotter', url: `${HOME}/p-split?a=00` })).data;
+    const type = async (name: string, value: string) => code(await call('browser_fill', { tab, values: [{ control: numberOf(text, name), value }] }));
+    fresh(genuine({ html: '<p>Your code is 482913.</p>' }));
+    assert.equal(await type('Phone end', '00'), 'done');
+    assert.match((await get()).data.message_text, /482913/);
+    assert.equal(await type('Last bit', '0'), 'not_approved');
+    assert.equal(await type('Last bit', '482913'), 'done', 'the same box still takes the code');
+    assert.match((await call('browser_read', { tab })).data.page_text, /482913/);
+
+    const quiet = (await call('browser_open', { broker_id: 'peoplespotter', url: `${HOME}/p-quiet`, tab })).data, send = () => press(call, tab, quiet.page_text, 'Send quietly');
+    const sent = () => w.pages.seen.filter((s) => s.path === '/sent' && s.body === 'q').length;
+    await send();
+    assert.equal(code(await get()), 'done');
+    assert.equal(code(await send()), 'pressed_already');
+    gmail.empty();
+    assert.equal(code(await get()), 'mail_not_seen');
+    assert.equal(code(await send()), 'pressed_already');
+    assert.equal(sent(), 1);
+    assert.deepEqual((await call('browser_tabs')).data.tabs.filter((x: { tab: number }) => x.tab === tab).length, 1);
   });
 
   await t.test('forged, unsigned and old messages', async () => {

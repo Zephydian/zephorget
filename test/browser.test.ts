@@ -16,7 +16,7 @@ import { Agent } from '../src/core/agent.ts';
 import type { Field } from '../src/core/fields.ts';
 import { openStore } from '../src/core/store.ts';
 import { makeDoor, throughDoor } from '../src/browser/door.ts';
-import { EXTENSION_ID, EXTENSION_KEY, fits, fromText, mix, proofOf, random, readCode, secretOf, sessionOf, toText, type Answer, type Command, type FromDashboard, type FromExtension, type Meeting } from '../src/browser/protocol.ts';
+import { EXTENSION_ID, EXTENSION_KEY, fits, fromText, mix, proofOf, random, readCode, secretOf, sessionOf, toText, type Answer, type Command, type FromDashboard, type FromExtension, type MailInfo, type Meeting } from '../src/browser/protocol.ts';
 import * as claude from '../src/chat/claude.ts';
 import { didWithZephorget, type AgentSetup, type Driver } from '../src/chat/driver.ts';
 import { loadRecipes } from '../src/core/recipe.ts';
@@ -343,11 +343,12 @@ test('typing a detail that wasn’t approved for this site is refused, however i
 async function typing(t: TestContext) {
   const d = await demo(t);
   let doc = 'one';
-  const site = { landed: '', late: false };
+  const site = { landed: '', late: false, email: null as MailInfo | null };
   const page = (url: string) => ({ page: { ...SEARCHING.page, doc, url } });
   const { asked } = await connectFake(d, await meet(d, 'pair', (await d.newCode()).secret), ['radaris'], (c) => {
     if (c.do === 'open' && !c.url.includes('#')) doc = `page ${asked.length}`;
     if (c.do === 'open' && site.late) return { code: 'still_loading', message: 'Not there yet' };
+    if (c.do === 'mail') return site.email ? { mail: site.email } : { code: 'mail_nothing', message: 'Nothing' };
     if (c.do !== 'fill') return page(c.do === 'open' ? c.url : site.landed || SEARCHING.page.url);
     return { url: SEARCHING.page.url, doc, filled: c.values.map((v) => ({ control: v.control, label: '', holds: v.value, ok: true })) };
   });
@@ -547,6 +548,70 @@ test('deleting everything says so when the browser didn’t answer, and the brow
   // One request later it's listening.
   await new Promise((r) => setTimeout(r, 100));
   assert.equal((await remove(answers)).data.extension_forgotten, true);
+});
+
+test('a link from the site’s own email opens with everything in it, and with nothing changed', async (t) => {
+  const { d, site, asked, store, owner, agent, person, type, open } = await typing(t), B = 'https://www.radaris.example';
+  const { id } = store.addListing('radaris', { url: `${B}/p/81234567`, shown: 'Quillon Testerby, 55', reason: 'x' }, 'strong', { status: 'found', phase: 'opt_out', attempts: 0 });
+  owner.approve([id]);
+  agent.getStepDetails(id, 'request');
+  // The check is due and the approval is over, so not even the email address is approved any more.
+  store.db.exec("UPDATE approvals SET state = 'used'");
+  store.db.prepare("UPDATE listings SET status = 'submitted', phase = 'check', due_at = ? WHERE id = ?").run(store.now(), id);
+  const get = async (...links: string[]) => {
+    site.email = { from: 'radaris.example', proof: 'radaris.example', at: new Date(Date.now() + 60_000).toISOString(), text: 'Hello', links: links.map((l, i) => ({ link: i + 1, label: 'Finish', url: `${B}${l}` })), elsewhere: false };
+    return (await d.tool('mail', { listing_id: id })).data;
+  };
+  const encoded = Buffer.from(person.email).toString('base64'), hex = Buffer.from(person.email).toString('hex'), plain = (link: string) => !link.includes(encoded) && !link.includes(hex);
+  const links = ['/finish?email=quillon.testerby%40example.com&c=12', '/finish?email=quillon.testerby%2540example.com&c=13', `/finish?e=${encoded}&c=14`, `/leave/${hex}/15`, '/u/quillon.testerby@example.com/16', `/finish?zip=${person.zip}&phone=3125550142&c=17`, '/finish#/1207-imaginary-street/18'];
+  for (const link of links) if (plain(link)) assert.equal(await open(link), 'not_approved', `${link} before the email`);
+  assert.equal((await get(...links)).links.length, links.length);
+  const opened = () => asked.filter((c) => c.do === 'open').length;
+  for (const link of links) {
+    const before = opened(), more = link.includes('#') ? '/' : link.includes('?') ? '&' : '?';
+    const changed = [`${link}${more}x=1`, `${link}${more}utm_source=quillon.testerby@example.com`, `${link}${more}utm_source=${encoded}`, `${link}${more}phone=3125550142`, ...(link.includes('#') ? [] : [`${link}#x`, `${link}#${person.zip}`])];
+    for (const url of changed) assert.match(await open(url), /^(not_approved|link_changed)$/, url);
+    if (plain(link)) assert.equal(await open(link.replace(/1(\d)$/, '9$1')), 'not_approved', 'another code');
+    assert.equal(opened(), before, 'none of those reached the browser');
+    assert.equal(await open(link, 1), 'opened', `${link}, after all of that`);
+    assert.equal(await open(link), 'link_used', link);
+    for (const url of changed) assert.match(await open(url), /^(not_approved|link_used)$/, url);
+    assert.equal(opened(), before + 1);
+  }
+  // What was in the link says nothing about what may be typed there, and doesn't get in the way of the rest.
+  assert.equal(await type([1, 'Faketonville']), 'typed');
+  for (const value of [person.email, person.zip, '312-555-0142']) assert.equal(await type([2, value]), 'not_approved', value);
+
+  // A refused or failed opening leaves the link as it was, and nothing behind in the tab.
+  await get('/finish?a=60&c=20');
+  assert.equal(await open('/finish?a=60&c=20&x=1', 1), 'link_changed');
+  assert.equal(await type([1, '62'], [2, '9']), 'typed', 'the 60 never got there');
+  assert.equal(await open('/finish?a=60&c=20', 1), 'opened');
+  assert.equal(await type([1, '62'], [2, '9']), 'not_approved', 'and now it did');
+});
+
+test('looking for an email changes nothing about what was typed or opened before', async (t) => {
+  const { d, site, store, owner, agent, type, open, next } = await typing(t);
+  const { id } = store.addListing('radaris', { url: 'https://www.radaris.example/p/81234567', shown: 'Quillon Testerby, 55', reason: 'x' }, 'strong', { status: 'found', phase: 'opt_out', attempts: 0 });
+  owner.approve([id]);
+  agent.getStepDetails(id, 'request');
+  agent.recordSubmission(id, 'waiting_for_email', 'Sent');
+  const look = async (email: boolean) => {
+    site.email = email ? { from: 'radaris.example', proof: 'radaris.example', at: new Date(Date.now() + 60_000).toISOString(), text: 'Hello', links: [], elsewhere: false } : null;
+    assert.equal((await d.tool('mail', { listing_id: id })).data.code, email ? undefined : 'mail_nothing');
+  };
+  for (const found of [true, false]) {
+    await next(`typed ${found}`);
+    assert.equal(await type([1, '60']), 'typed');
+    await look(found);
+    assert.equal(await type([2, '62'], [3, '9']), 'not_approved');
+    // Still on its way.
+    site.late = true;
+    assert.equal(await open('/find?a=60', 1), 'still_loading');
+    site.late = false;
+    await look(found);
+    assert.equal(await type([2, '62'], [3, '9']), 'not_approved');
+  }
 });
 
 test('whether an email is still wanted is only answered to the paired browser, and only for what it’s doing', async (t) => {

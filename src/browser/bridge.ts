@@ -251,8 +251,8 @@ export class Bridge {
         let goes: Said['all'] = [], undo = () => {};
         const answer = await this.#ask({ do: 'open', broker: broker_id, url, tab }, gone, async () => {
           const links = this.#approvedLinks(broker_id), parts = partsOfAddress(url, links).map((text) => ({ control: this.#part++, text }));
-          // The site knows this very address already. That says nothing about what is typed there.
-          const known = !partsOfAddress(url, links, this.#visited.get(broker_id)).length;
+          // The site knows this very address already: a tab was there, or it's a link from the site's own email. That says nothing about what is typed there.
+          const known = this.#mail.given(url, recipe) || !partsOfAddress(url, links, this.#visited.get(broker_id)).length;
           const secret = known ? [] : this.#givesAway(broker_id, this.#soFar(tab), parts);
           if (secret.length) throw new Refusal('not_approved', `That address holds details the user hasn’t approved for ${recipe.name}: ${secret.join(', ')}. It wasn’t opened. Use the site’s own search or links instead.`);
           undo = this.#mail.opening(url, recipe);

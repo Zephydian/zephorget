@@ -78,7 +78,8 @@ test('what the browser hands over is looked at again', async (t) => {
   const undo = mail.opening(LINK, site);
   assert.throws(() => mail.opening(LINK, site), refused('link_used'));
   undo();
-  mail.opening(`${LINK}#top`, site);
+  assert.throws(() => mail.opening(`${LINK}#top`, site), refused('link_changed'));
+  mail.opening(LINK, site);
   const next = new Mail(store, book);
   for (const same of [LINK, `${LINK}#x`, 'https://WWW.fakebroker.test:443/finish?t=1']) assert.throws(() => next.opening(same, site), refused('link_used'), same);
   next.opening('https://www.fakebroker.test/', site)();
@@ -105,7 +106,7 @@ test('a link that was opened stays used, however it is written', async (t) => {
   agent.getStepDetails(id, 'request');
   agent.recordSubmission(id, 'waiting_for_email', 'Sent');
   const mail = new Mail(store, book), TOKEN = 'Ab3dEf6hIj9kLm2n', OTHER = 'Zz9yXx8wVv7uTt6s', USER = 'c0ffee00c0ffee00c0ffee00';
-  const give = (...urls: string[]) => { store.db.exec("DELETE FROM meta WHERE key = 'mail_links'"); more(...urls); };
+  const give = (...urls: string[]) => { store.db.exec("DELETE FROM meta WHERE key LIKE 'mail_%'"); more(...urls); };
   const more = (...urls: string[]) => { const at = new Date(Date.parse(store.now()) + 60_000).toISOString(); return mail.answer(id, mail.request(id), email(at, { links: urls.map((url, i) => ({ link: i + 1, label: 'x', url })) })).links.length; };
   const used = (url: string) => { try { mail.opening(url, site)(); return false; } catch (error) { assert.ok(refused('link_used')(error)); return true; } };
 
@@ -118,10 +119,11 @@ test('a link that was opened stays used, however it is written', async (t) => {
     [`${B}/finish?uid=${USER}&t=${TOKEN}&utm_id=1234567890abcdef`, [`${B}/finish?uid=${USER}&t=${TOKEN}`, `${B}/finish?t=${TOKEN}`]],
   ];
   for (const [url, same] of cases) for (const again of [url, ...same]) {
-    give(url); mail.opening(url, site);
+    give(url);
+    // Changed before it was ever opened: that is refused, and the real one still works.
+    if (again !== url) assert.throws(() => mail.opening(again, site), refused('link_changed'), `${again} instead of ${url}`);
+    mail.opening(url, site);
     assert.ok(used(again), `${again} after ${url}`);
-    give(url); mail.opening(again, site);
-    assert.ok(used(url), `${url} after ${again}`);
   }
   // Another link of the same site is another link, also when it looks alike or carries the same person's number.
   const others: [string, string][] = [
@@ -141,8 +143,16 @@ test('a link that was opened stays used, however it is written', async (t) => {
   assert.equal(more(`${B}/finish?t=${TOKEN}&utm_id=2`), 0);
   // Nothing readable is kept, and not without end.
   more(...Array.from({ length: 400 }, (_, i) => `${B}/n?i=${i}`));
-  const kept = store.db.prepare("SELECT value FROM meta WHERE key = 'mail_links'").get()!.value as string;
-  assert.ok(!/fakebroker|finish|ab3def/i.test(kept) && JSON.parse(kept).length === 200);
+  for (const { value } of store.db.prepare("SELECT value FROM meta WHERE key LIKE 'mail_%'").all()) assert.ok(!/fakebroker|finish|ab3def/i.test(value as string) && JSON.parse(value as string).length === 200);
+
+  // What the site wrote itself counts to the letter, and only for that site.
+  const real = `${B}/finish?e=${Buffer.from(PERSON.email).toString('base64')}&t=${TOKEN}`, everyday = `${B}/optout`;
+  assert.ok(!mail.given(real, site));
+  give(real, everyday);
+  assert.ok(mail.given(real, site) && mail.given(everyday, site));
+  assert.ok(new Mail(store, book).given(real, site), 'also after a restart');
+  assert.ok(!mail.given(real, book.get('otherbroker')!));
+  for (const url of [`${real}&utm_source=x`, `${real}#x`, `${real}&`, real.replace('www.', ''), real.replace('?', '/?'), real.replace('t=A', 't=a'), `${everyday}/`]) assert.ok(!mail.given(url, site), url);
 });
 
 test('the page of a listing can be opened for every check, whatever the emails about it held', async (t) => {
