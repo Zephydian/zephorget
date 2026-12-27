@@ -1,13 +1,14 @@
 /** When a page is finished, and when it only seems to be. */
 import assert from 'node:assert/strict';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { test } from 'node:test';
-import { press, start } from './extension/world.ts';
+import { HOME, press, start } from './extension/world.ts';
 
 type Page = { tab: number; page_text: string; incomplete?: string };
 
 test('pages that are done, and pages that are still at it', { timeout: 120_000 }, async (t) => {
   const { call, open } = await start(t);
-  for (const path of ['/p-progress', '/p-lazyimg']) await t.test(`${path} is done`, async () => {
+  for (const path of ['/p-progress', '/p-lazyimg', '/p-full', '/p-score']) await t.test(`${path} is done`, async () => {
     const from = Date.now(), page = await open(path) as Page;
     assert.ok(Date.now() - from < 6000, 'it doesn’t wait for long');
     assert.equal(page.incomplete, undefined);
@@ -20,6 +21,15 @@ test('pages that are done, and pages that are still at it', { timeout: 120_000 }
     const later = (await call('browser_wait', { tab: page.tab, seconds: 10 })).data as Page;
     assert.match(later.page_text, /Quillon Testerby, 55/);
     assert.equal(later.incomplete, undefined);
+  });
+});
+
+test('when it isn’t clear, a page isn’t done', { timeout: 120_000 }, async (t) => {
+  const { call } = await start(t), pages: [string, Page][] = [];
+  for (const path of ['/p-stuck', '/p-stuckbar', '/p-turned', '/p-slides']) pages.push([path, (await call('browser_open', { broker_id: 'peoplespotter', url: `${HOME}${path}` })).data]);
+  await sleep(4000);
+  for (const [path, first] of pages) await t.test(path, async () => {
+    for (const { incomplete } of [first, (await call('browser_read', { tab: first.tab })).data as Page]) assert.match(incomplete ?? '', /still working on something.*Don’t decide/);
   });
 });
 

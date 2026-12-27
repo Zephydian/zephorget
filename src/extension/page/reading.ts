@@ -1,10 +1,10 @@
 /** Turns the page into lines of text, with a number for each control. */
 import { PART_CHARS, type LeftOut } from '../../browser/protocol.ts';
 import { hostAllowed } from '../../core/hosts.ts';
-import { cut, plain } from '../text.ts';
+import { cut, plain, tidy } from '../text.ts';
 import { memory } from './state.ts';
 import { all, alsoShows, around, attr, holds, kindOf, lookingOnce, looksLike, nameOf, same, seen, sized, style, tag, usable, type Kind } from './dom.ts';
-import { CHALLENGE, offLimits, robot, WIDGET, WIDGET_FRAME, wraps } from './rules.ts';
+import { CHALLENGE, chosenAhead, offLimits, robot, WIDGET, WIDGET_FRAME, wraps } from './rules.ts';
 
 /** Short enough to keep, and different when anything the agent would see is. The numbers don't count. */
 export function sumOf(lines: string[]): string {
@@ -19,26 +19,42 @@ export function sumOf(lines: string[]): string {
 /** What only looks like it's working counts for a few still seconds. What moves or says so counts for as long as it does. */
 const FEW_MS = 3000;
 /** "Searching…" or "Please wait". Only in something short, because longer texts are about something else. */
-const WORKING = /\b(load|search|process|fetch|check|gather|prepar|scann?|look)ing\b|\bplease wait\b|\b(one|just a) moment\b/i;
+const WORKING = /(?<!\byou(?: are|.?re)? )\b(load|search|process|fetch|check|gather|prepar|scann?|look)ing\b|\bplease wait\b|\b(one|just a) moment\b/i;
 /** It turns, or moves in some other way. That changes nothing in the page itself. */
 function moves(el: Element): boolean {
   if (el.getAnimations({ subtree: true }).some((a) => a.playState === 'running' && a.effect?.getTiming().iterations === Infinity)) return true;
-  return el.matches('img[src*=".gif" i]') || !!el.querySelector('animate, animateTransform, img[src*=".gif" i]');
+  return el.matches('img[src*=".gif" i]') || /\.gif\b/i.test(style(el).backgroundImage) || !!el.querySelector('animate, animateTransform, img[src*=".gif" i]');
 }
+/** How it's drawn by a script. In a tab that isn't in view those stand still, so something without words that is turned counts as well. */
+const drawn = (el: Element) => [el, ...all(el, '[style], [transform]').slice(0, 50)].map((x) => `${attr(x, 'style')} ${attr(x, 'transform')}`).join('|');
+const turned = (el: HTMLElement) => !(el.innerText ?? '').trim() && /\b(rotate|matrix)\w*\s*[:(]/i.test(drawn(el));
 function saysSo(el: HTMLElement): boolean {
   const text = [el.innerText ?? '', attr(el, 'aria-label'), attr(el, 'aria-valuetext'), attr(el, 'title')].join(' ');
   return text.length < 200 && WORKING.test(text);
 }
+/** What is written next to a bar, or around it. */
+function beside(el: HTMLElement): string[] {
+  const near: string[] = [attr(el, 'aria-label'), attr(el, 'aria-valuetext'), attr(el, 'title')];
+  for (let at: Element | null = el, i = 0; at && at !== document.body && i < 3; at = at.parentElement, i++) for (const x of [at, at.previousElementSibling, at.nextElementSibling]) near.push(tidy((x as HTMLElement | null)?.innerText ?? ''));
+  return near.filter((x) => x && x.length < 200);
+}
+/** "Step 2 of 3" and "Privacy score" are bars too, and stay where they are. */
+const STAYS = /\bstep \d|\b(page|part|question) \d+ (of|\/) \d|\b(score|rating|strength|risk)\b/i;
+/** A bar that stands still can be stuck, so it only counts as done when it's full or is about something else. */
+function barWorks(el: HTMLElement, value: string): boolean {
+  const near = beside(el), most = Number(attr(el, 'aria-valuemax') || 100);
+  return near.some((x) => WORKING.test(x)) || !(Number(value) >= most || near.some((x) => STAYS.test(x)));
+}
 function works(el: HTMLElement): boolean {
   if (!seen(el) || !sized(el)) { memory.spinners.delete(el); return false; }
   if (attr(el, 'aria-busy') === 'true') return true;
-  const now = performance.now(), value = attr(el, 'aria-valuenow'), known = memory.spinners.get(el) ?? { since: now, value, moved: -Infinity };
+  const now = performance.now(), bar = attr(el, 'aria-valuenow'), value = bar || drawn(el), known = memory.spinners.get(el) ?? { since: now, value, moved: -Infinity };
   if (known.value !== value) Object.assign(known, { value, moved: now });
   memory.spinners.set(el, known);
   if (el.matches('.spinner') || saysSo(el)) return true;
-  // "Step 2 of 3" is a progress bar too.
-  if (value) return now - known.moved < FEW_MS;
-  return now - known.since < FEW_MS || now - memory.changedAt < FEW_MS || moves(el);
+  if (now - known.moved < FEW_MS) return true;
+  if (bar) return barWorks(el, bar);
+  return now - known.since < FEW_MS || now - memory.changedAt < FEW_MS || moves(el) || turned(el);
 }
 /** The page shows that it's working on something. Looks at all of them, because each has its own time. */
 export const spins = () =>
@@ -105,7 +121,8 @@ export function readPage(next: number | null, domains: string[]) {
     if (offLimits(el, kind)) {
       const chooses = kind === 'checkbox' || kind === 'choice';
       const what = presses || chooses ? kind : (el as HTMLInputElement).type === 'file' ? 'file upload' : 'box';
-      const only = `not for you, only the user can ${presses ? 'press this' : chooses ? 'choose this' : 'fill this in'}`;
+      const ahead = chosenAhead(el, kind).map((f) => `${kindOf(f) === 'checkbox' ? 'untick' : 'choose another one than'} ${quote(nameOf(f, kindOf(f)!), MOST.shortName)}`);
+      const only = ahead.length ? `not for you while something with a price is chosen, so first ${ahead.join(' and ')}, then read the page again` : `not for you, only the user can ${presses ? 'press this' : chooses ? 'choose this' : 'fill this in'}`;
       return add(`[${what} ${quote(name, MOST.name)}${shows}${required ? ', required' : ''}: ${only}]`);
     }
     let n = memory.numbers.get(el) ?? 0;
