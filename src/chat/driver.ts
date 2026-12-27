@@ -1,0 +1,38 @@
+/** What the dashboard needs to know to talk about an agent. */
+export interface AgentInfo {
+  /** What the person calls it, and the app they install. */
+  name: string; app: string;
+  /** Who gets the messages, as in "messages go to …". */
+  company: string;
+  /** What to do first when it's missing or signed out. The chat adds "then send your message again". */
+  install: string; sign_in: string;
+}
+
+export interface McpCommand { command: string; args: string[]; env?: Record<string, string> }
+
+/** What every agent is given: an empty folder to run in, Zephorget's own tools, and how to behave. */
+export interface AgentSetup { cwd: string; mcp: McpCommand; instructions: string }
+
+/** What a running agent reports. */
+export interface AgentEvents {
+  /**
+   * `working` once it is running, `idle` when it has answered everything it was sent.
+   * After `not_signed_in`, either report `closed` too or be ready to try again on the next message.
+   */
+  state(now: 'working' | 'idle' | 'not_signed_in'): void;
+  /** A whole piece of a reply, so an agent that sends it bit by bit collects it first. */
+  said(text: string): void;
+  /** One plain line about something it did. Never the details it typed. */
+  did(text: string): void;
+  /** It isn't running any more, or never started. The driver cleans up first: `stop` isn't called after this. */
+  closed(why: 'no_agent' | 'failed'): void;
+}
+
+export interface AgentSession {
+  /** Can be called before the agent is ready or while it is working. The driver keeps the order. */
+  send(text: string): void;
+  stop(): void;
+}
+
+/** One kind of agent. It has to limit the agent to `setup.mcp` and a browser: no command line, no files. */
+export interface Driver { readonly info: AgentInfo; start(setup: AgentSetup, events: AgentEvents): AgentSession }

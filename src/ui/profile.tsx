@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { api, ApiError, type Profile, type View } from './api.ts';
-import { Icon, Oops, useAction } from './parts.tsx';
+import { Icon, Oops, useAction, useAgent } from './parts.tsx';
 import { Saved, Section } from './rows.tsx';
 import type { ScreenProps } from './screens.tsx';
 import { inText } from './words.ts';
@@ -89,19 +89,23 @@ function useProfileForm(p: Profile | null, refresh: () => void, done: () => void
 }
 
 /* ---------- The page ---------- */
-const Kept = () => (
-  <ul className="kept" aria-label="How your details are kept">
-    <li><Icon name="lock" />Encrypted on this computer. Zephorget has no servers.</li>
-    <li><Icon name="listed" />Claude sees your names, cities, state and birth year to find you. Like any message to Claude, that goes to Anthropic.</li>
-    <li><Icon name="send" />Sites only get what you approve on Review. Zephorget never asks for a Social Security number, an ID or your relatives’ names.</li>
-  </ul>
-);
+function Kept() {
+  const agent = useAgent();
+  return (
+    <ul className="kept" aria-label="How your details are kept">
+      <li><Icon name="lock" />Encrypted on this computer. Zephorget has no servers.</li>
+      <li><Icon name="listed" />{agent.name} sees your names, cities, state and birth year to find you. Like any message to {agent.name}, that goes to {agent.company}.</li>
+      <li><Icon name="send" />Sites only get what you approve on Review. Zephorget never asks for a Social Security number, an ID or your relatives’ names.</li>
+    </ul>
+  );
+}
 
 export function ProfileScreen({ view, refresh, ask, open }: ScreenProps & { open?: string }) {
+  const agent = useAgent().name;
   const [fresh, setFresh] = useState(false);
   if (!view.profile) return <div className="sections"><Start refresh={refresh} done={() => setFresh(true)} /><Kept /></div>;
   return <div className="sections">
-    {fresh && <section className="box"><div className="pad acts"><p role="status">Saved. Claude has what it needs to look for you. You can add more below whenever you like.</p><button className="btn" type="button" onClick={() => { setFresh(false); ask('Find my listings'); }}>Find my listings</button></div></section>}
+    {fresh && <section className="box"><div className="pad acts"><p role="status">Saved. {agent} has what it needs to look for you. You can add more below whenever you like.</p><button className="btn" type="button" onClick={() => { setFresh(false); ask('Find my listings'); }}>Find my listings</button></div></section>}
     <Details view={view} p={view.profile} refresh={refresh} open={open} />
     <Kept />
   </div>;
@@ -126,6 +130,7 @@ function Start({ refresh, done }: { refresh: () => void; done: () => void }) {
 }
 
 function Details({ view, p, refresh, open }: { view: View; p: Profile; refresh: () => void; open?: string }) {
+  const agent = useAgent().name;
   const [editing, setEditing] = useState<Part | null>(null);
   const [saved, setSaved] = useState<Part | null>(null);
   useEffect(() => { const part = open && HOME[open]; if (part) { setEditing(part); requestAnimationFrame(() => document.getElementById(`part-${part}`)?.scrollIntoView({ block: 'center' })); } }, [open]);
@@ -136,9 +141,9 @@ function Details({ view, p, refresh, open }: { view: View; p: Profile; refresh: 
     return gaps.length ? [`${r.broker} is waiting for your ${gaps.join(' and ')}.`] : [];
   });
   const approved = view.brokers.some((b) => b.listings.some((l) => l.approved));
-  const claude = view.brokers.filter((b) => b.tier === 'agent');
-  const asked = (key: string) => { const n = claude.filter((b) => (b.asks as string[]).includes(key)).length; return n ? `${n === claude.length ? 'All' : `${n} of the`} ${claude.length} sites Claude handles may ask for it.` : ''; };
-  const row = (part: Part, title: string, value: ReactNode, sees: 'claude' | 'you' | 'both', why: string, form: (a: Ask) => ReactNode, more: { hidden?: ReactNode; keys?: string[] } = {}) => (
+  const handled = view.brokers.filter((b) => b.tier === 'agent');
+  const asked = (key: string) => { const n = handled.filter((b) => (b.asks as string[]).includes(key)).length; return n ? `${n === handled.length ? 'All' : `${n} of the`} ${handled.length} sites ${agent} handles may ask for it.` : ''; };
+  const row = (part: Part, title: string, value: ReactNode, sees: 'agent' | 'you' | 'both', why: string, form: (a: Ask) => ReactNode, more: { hidden?: ReactNode; keys?: string[] } = {}) => (
     <Detail key={part} part={part} title={title} value={value} sees={sees} why={why} form={form} hidden={more.hidden} waiting={waiting(more.keys ?? [])} warn={approved && !!more.keys} p={p} refresh={refresh}
       editing={editing === part} blocked={editing !== null && editing !== part} saved={saved === part} onEdit={() => { setSaved(null); setEditing(part); }} onClose={(ok) => close(part, ok)} />
   );
@@ -147,13 +152,13 @@ function Details({ view, p, refresh, open }: { view: View; p: Profile; refresh: 
   const birthday = p.birth_date && new Date(`${p.birth_date}T12:00`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
   return <>
     <Section title="About you" text="To find your listings and tell you apart from people with your name.">
-      {row('name', 'Name', [p.first_name, p.middle_name, p.last_name].filter(Boolean).join(' '), 'claude', '', (a) => <NameAsk {...a} />, { keys: ['first_name', 'middle_name', 'last_name'] })}
-      {row('names', 'Other names', list(p.other_names), 'claude', 'A maiden name or nickname can turn up listings you’d miss.', (a) => <ListAsk {...a} k="other_names" label="Add a name" example="Maiden name or nickname" />)}
-      {row('birth', 'Birth date', birthday || p.birth_year, 'both', p.birth_date ? 'Claude sees only the year while searching.' : `Only the year, so far. ${asked('birth_date')}`, (a) => <BirthAsk {...a} />, { hidden: birthday && `•••• ••, ${p.birth_year}`, keys: ['birth_date'] })}
+      {row('name', 'Name', [p.first_name, p.middle_name, p.last_name].filter(Boolean).join(' '), 'agent', '', (a) => <NameAsk {...a} />, { keys: ['first_name', 'middle_name', 'last_name'] })}
+      {row('names', 'Other names', list(p.other_names), 'agent', 'A maiden name or nickname can turn up listings you’d miss.', (a) => <ListAsk {...a} k="other_names" label="Add a name" example="Maiden name or nickname" />)}
+      {row('birth', 'Birth date', birthday || p.birth_year, 'both', p.birth_date ? `${agent} sees only the year while searching.` : `Only the year, so far. ${asked('birth_date')}`, (a) => <BirthAsk {...a} />, { hidden: birthday && `•••• ••, ${p.birth_year}`, keys: ['birth_date'] })}
     </Section>
     <Section title="Where you’ve lived" text="Sites list people by city, and old addresses stay up for years.">
-      {row('address', 'Address', <>{p.street && <>{p.street}<br /></>}{place}</>, 'both', p.street ? 'Claude sees only the city and state while searching.' : `No street address yet. ${asked('street')}`, (a) => <AddressAsk {...a} />, { hidden: p.street && <>•••••••••<br />{place}</>, keys: ['street', 'city', 'state', 'zip'] })}
-      {row('cities', 'Past cities', list(p.past_cities), 'claude', 'Old listings often show a city you’ve left.', (a) => <ListAsk {...a} k="past_cities" label="Add a city" example="Springfield, IL" />)}
+      {row('address', 'Address', <>{p.street && <>{p.street}<br /></>}{place}</>, 'both', p.street ? `${agent} sees only the city and state while searching.` : `No street address yet. ${asked('street')}`, (a) => <AddressAsk {...a} />, { hidden: p.street && <>•••••••••<br />{place}</>, keys: ['street', 'city', 'state', 'zip'] })}
+      {row('cities', 'Past cities', list(p.past_cities), 'agent', 'Old listings often show a city you’ve left.', (a) => <ListAsk {...a} k="past_cities" label="Add a city" example="Springfield, IL" />)}
     </Section>
     <Section title="How sites reach you" text="Only given to a site as part of an opt-out you approve.">
       {row('email', 'Email', p.email, 'you', 'Sites send their confirmation links here.', (a) => <EmailAsk {...a} />, { keys: ['email'] })}
@@ -162,13 +167,14 @@ function Details({ view, p, refresh, open }: { view: View; p: Profile; refresh: 
   </>;
 }
 
-const SEES = { claude: ['listed', 'Claude uses this to search'], you: ['lock', 'Private until you approve'], both: ['lock', 'Partly private until you approve'] } as const;
+const SEES = { agent: ['listed', '{agent} uses this to search'], you: ['lock', 'Private until you approve'], both: ['lock', 'Partly private until you approve'] } as const;
 
 function Detail({ part, title, value, hidden, sees, why, waiting, warn, form, p, refresh, editing, blocked, saved, onEdit, onClose }: {
   part: Part; title: string; value: ReactNode; hidden?: ReactNode; sees: keyof typeof SEES; why: string; waiting: string[]; /** Changing this can undo an approval. */ warn: boolean; form: (a: Ask) => ReactNode; p: Profile; refresh: () => void;
   editing: boolean; blocked: boolean; saved: boolean; onEdit: () => void; onClose: (saved: boolean) => void;
 }) {
   const [show, setShow] = useState(false);
+  const agent = useAgent().name;
   const [icon, text] = SEES[sees];
   if (editing) return <div id={`part-${part}`}><Editor title={title} titled={!['birth', 'email', 'phone'].includes(part)} warn={warn} form={form} p={p} refresh={refresh} onClose={onClose} /></div>;
   return (
@@ -179,7 +185,7 @@ function Detail({ part, title, value, hidden, sees, why, waiting, warn, form, p,
         {waiting.map((w) => <p key={w} className="flag">{w}</p>)}
         {why && <p>{why}</p>}
       </div>
-      <p className="sees"><Icon name={icon} />{text}</p>
+      <p className="sees"><Icon name={icon} />{text.replace('{agent}', agent)}</p>
       <div className="control"><button className="btn calm" type="button" id={`edit-${part}`} aria-label={`${value ? 'Edit' : 'Add'} ${title.toLowerCase()}`} disabled={blocked} onClick={onEdit}>{value ? 'Edit' : 'Add'}</button></div>
     </div>
   );

@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { claudeCode } from '../../src/chat/claude.ts';
 import { Agent } from '../../src/core/agent.ts';
 import { Owner } from '../../src/core/owner.ts';
 import { parseRecipe, type Recipe } from '../../src/core/recipe.ts';
@@ -56,7 +57,7 @@ export async function startDemo(options: { empty?: boolean; env?: 'demo' } & Par
     store.close();
   }
   const fake = fileURLToPath(new URL('fake-claude.ts', import.meta.url));
-  const dashboard = await startDashboard({ dir, keychain, recipes, chat: { command: process.execPath, commandArgs: [fake] },
+  const dashboard = await startDashboard({ dir, keychain, recipes, chat: { driver: claudeCode({ command: process.execPath, commandArgs: [fake] }) },
     // The demo and the tests never touch this Mac's real schedule.
     reminders: new Reminders(dir, { agentsDir: join(dir, 'LaunchAgents'), run: async () => {}, platform: 'darwin' }), ...options, onClose: () => { options.onClose?.(); rmSync(dir, { recursive: true, force: true }); } });
   return { ...dashboard, dir, keychain, recipes };

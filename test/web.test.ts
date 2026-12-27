@@ -6,7 +6,9 @@ import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
-import { Chat, describe, readTasks } from '../src/chat/session.ts';
+import { claudeArgs, claudeCode, describe } from '../src/chat/claude.ts';
+import type { AgentEvents, AgentSetup, Driver } from '../src/chat/driver.ts';
+import { Chat, CLOSE_TABS, readTasks } from '../src/chat/session.ts';
 import { Agent } from '../src/core/agent.ts';
 import { openStore } from '../src/core/store.ts';
 import type { View } from '../src/web/view.ts';
@@ -143,9 +145,10 @@ test('P3-6 the server stops when no page is open', async (t) => {
 });
 
 test('P3-11 the chat gets Chrome and Zephorget, and no command line, files or saved settings', async (t) => {
-  const args = Chat.args({ command: 'node', args: [] });
+  const args = claudeArgs({ mcp: { command: 'node', args: [] }, instructions: 'Be brief.' });
   const after = (flag: string) => args[args.indexOf(flag) + 1];
   assert.equal(after('--tools'), '', 'no built-in tools');
+  assert.equal(after('--append-system-prompt'), 'Be brief.');
   assert.equal(after('--setting-sources'), '');
   assert.equal(after('--permission-prompts'), 'none');
   assert.equal(after('--allowedTools'), 'mcp__zephorget,mcp__claude-in-chrome');
@@ -163,7 +166,7 @@ test('the chat answers, remembers the conversation, and recovers from a crash', 
   const chat = async (text: string) => { await call('POST', '/api/chat', { body: { text } }); await sleep(800); return (await call('GET', '/api/chat')).data; };
   const first = await chat('Find my listings');
   assert.equal(first.state, 'idle');
-  assert.deepEqual(first.messages.map((m: { from: string }) => m.from), ['you', 'did', 'did', 'claude']);
+  assert.deepEqual(first.messages.map((m: { from: string }) => m.from), ['you', 'did', 'did', 'agent']);
   assert.ok(first.messages.some((m: { text: string }) => m.text === 'Opened radaris.example'));
   assert.ok(!JSON.stringify(first).includes('name=secret'), 'only the site name is shown, not the address');
   assert.equal((await chat('crash')).state, 'failed');
@@ -175,7 +178,7 @@ test('ending a session closes the tabs Claude opened, without showing it in the 
   const log = join(dir, 'said.txt');
   process.env.FAKE_CLAUDE_LOG = log;
   t.after(() => { delete process.env.FAKE_CLAUDE_LOG; });
-  const chat = new Chat({ dir, command: process.execPath, commandArgs: [new URL('helpers/fake-claude.ts', import.meta.url).pathname] });
+  const chat = new Chat({ dir, driver: claudeCode({ command: process.execPath, commandArgs: [new URL('helpers/fake-claude.ts', import.meta.url).pathname] }) });
   chat.send('Find my listings');
   while (chat.state !== 'idle') await sleep(50);
   const shown = chat.messages.length;
@@ -187,16 +190,82 @@ test('ending a session closes the tabs Claude opened, without showing it in the 
 });
 
 test('the chat explains a missing Claude Code and a missing sign-in', async (t) => {
-  const missing = await demo(t, { chat: { command: 'no-such-claude' } });
+  const missing = await demo(t, { chat: { driver: claudeCode({ command: 'no-such-claude' }) } });
   await missing.call('POST', '/api/chat', { body: { text: 'hi' } });
   await sleep(300);
-  assert.equal((await missing.call('GET', '/api/chat')).data.state, 'no_claude');
+  assert.equal((await missing.call('GET', '/api/chat')).data.state, 'no_agent');
   process.env.FAKE_CLAUDE = 'signed-out';
   t.after(() => { delete process.env.FAKE_CLAUDE; });
   const out = await demo(t);
   await out.call('POST', '/api/chat', { body: { text: 'hi' } });
   await sleep(700);
   assert.equal((await out.call('GET', '/api/chat')).data.state, 'not_signed_in');
+});
+
+test('another agent works through the same chat', async (t) => {
+  const heard: string[] = [];
+  let setup!: AgentSetup, events!: AgentEvents, getReady!: () => void, stopped = 0;
+  // Slow to get ready, so the first message has to wait, as with an agent that needs a handshake.
+  const driver: Driver = {
+    info: { name: 'Robin', app: 'Robin CLI', company: 'Example Inc', install: 'Install Robin CLI', sign_in: 'Run “robin login”' },
+    start(given, on) {
+      [setup, events] = [given, on];
+      const ready = new Promise<void>((done) => { getReady = done; }).then(() => on.state('working'));
+      return {
+        send: (text) => void ready.then(() => { heard.push(text); on.did('Opened radaris.example'); on.said('Found one.\n\n[[review: Approve 1 listing]]'); on.state('idle'); }),
+        stop: () => { stopped++; },
+      };
+    },
+  };
+  const { call } = await demo(t, { chat: { driver } });
+  const chat = async () => (await call('GET', '/api/chat')).data;
+  assert.deepEqual((await chat()).agent, driver.info);
+  await call('POST', '/api/chat', { body: { text: 'Find my listings' } });
+  assert.equal((await chat()).state, 'starting');
+  getReady();
+  await sleep(50);
+  const { state, messages } = await chat();
+  assert.equal(state, 'idle');
+  assert.deepEqual(messages.map((m: { from: string; text: string }) => [m.from, m.text]), [['you', 'Find my listings'], ['did', 'Opened radaris.example'], ['agent', 'Found one.']]);
+  assert.deepEqual(messages[2].tasks, [{ where: 'review', text: 'Approve 1 listing' }]);
+  assert.match(setup.instructions, /never in chat/);
+  assert.deepEqual(setup.mcp.args.slice(1), ['mcp']);
+  await call('POST', '/api/chat/stop', { body: {} });
+  events.said('Too late');
+  events.closed('failed');
+  assert.deepEqual([(await chat()).state, (await chat()).messages.length, stopped], ['off', 3, 1], 'a stopped agent is not listened to');
+
+  const alone = new Chat({ dir: tempDir(t), driver });
+  alone.send('Hi');
+  getReady();
+  while (alone.state !== 'idle') await sleep(20);
+  await alone.end();
+  assert.equal(heard.at(-1), CLOSE_TABS);
+  assert.deepEqual([alone.state, alone.messages.filter((m) => m.from === 'agent').length, stopped], ['off', 1, 2], 'it closes its tabs, and that reply is not shown');
+});
+
+test('a stopped agent can\'t change the conversation that follows, and one that fails at once is explained', (t) => {
+  const runs: AgentEvents[] = [];
+  let atOnce: 'no_agent' | null = null;
+  const driver: Driver = { info: claudeCode().info, start(_, on) { runs.push(on); if (atOnce) on.closed(atOnce); return { send() {}, stop() {} }; } };
+  const chat = new Chat({ dir: tempDir(t), driver });
+  chat.send('One');
+  chat.stop();
+  chat.send('Two');
+  const [old, now] = runs as [AgentEvents, AgentEvents];
+  now.state('working');
+  const before = JSON.stringify(chat.messages);
+  old.state('idle'); old.said('Late'); old.did('Late'); old.closed('failed');
+  assert.deepEqual([chat.state, JSON.stringify(chat.messages)], ['working', before]);
+  now.said('Here');
+  assert.equal(chat.messages.at(-1)!.text, 'Here');
+  chat.stop();
+  atOnce = 'no_agent';
+  chat.send('Three');
+  assert.equal(chat.state, 'no_agent');
+  atOnce = null;
+  chat.send('Four');
+  assert.deepEqual([chat.state, runs.length], ['starting', 4], 'the next message starts it again');
 });
 
 test('tasks are taken out of a reply, and only for known places', () => {

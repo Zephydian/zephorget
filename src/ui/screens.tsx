@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { api, type Broker, type Review, type SiteName, type View } from './api.ts';
-import { Box, Hero, Icon, Logo, Mark, Oops, Out, useAction, type IconName } from './parts.tsx';
+import { Box, Hero, Icon, Logo, Mark, Oops, Out, useAction, useAgent, type IconName } from './parts.tsx';
 import { Wipe } from './wipe.tsx';
 import { date, EVENT_GROUP, eventLine, FIELD_NAMES, inText, moment, names, recent, until } from './words.ts';
 
@@ -10,10 +10,10 @@ const COUNT = ['', 'One thing needs you', 'Two things need you', 'Three things n
 /* ---------- Home ---------- */
 interface Task { title: string; text: string; button: string; href?: string; say?: string }
 
-function tasks({ profile, review, needs, due, brokers }: View): Task[] {
+function tasks({ profile, review, needs, due, brokers }: View, agent: string): Task[] {
   if (!profile) return [
     { title: 'Add your details', text: 'Name, city, birth year and an email. Nothing goes to any site until you approve it.', button: 'Add details', href: '#/profile' },
-    { title: 'Find your listings', text: 'Ask Claude in the chat, or check the sites yourself.', button: 'See all sites', href: '#/brokers' },
+    { title: 'Find your listings', text: `Ask ${agent} in the chat, or check the sites yourself.`, button: 'See all sites', href: '#/brokers' },
   ];
   const list: Task[] = [];
   const asking = review.filter((r) => r.needs);
@@ -22,15 +22,15 @@ function tasks({ profile, review, needs, due, brokers }: View): Task[] {
   const sure = fresh.filter((r) => r.ticked).length;
   if (fresh.length) list.push({ title: `Review ${fresh.length} ${fresh.length === 1 ? 'listing' : 'listings'}`, text: sure === fresh.length ? (sure === 1 ? 'It looks like you' : 'They all look like you') : `${sure} ${sure === 1 ? 'looks' : 'look'} like you, ${fresh.length - sure} might be someone else`, button: 'Review listings', href: '#/review' });
   if (unsearched.length) list.push({ title: unsearched.length === 1 ? `${unsearched[0]!.broker} can’t look you up` : `${unsearched.length} sites can’t look you up`, text: 'Decide whether to ask them to remove you anyway', button: 'Decide', href: '#/review' });
-  for (const r of asking.filter((x) => x.needs!.fields.length && !x.needs!.manual)) list.push({ title: `${r.broker} wants your ${r.needs!.fields.map((f) => inText(f)).join(' and ')}`, text: 'You hadn’t approved that, so Claude stopped', button: 'Decide', href: '#/review' });
-  for (const s of needs.filter((n) => !asking.some((r) => r.listing_id === n.listing_id && !r.needs!.manual && r.needs!.fields.length))) list.push({ title: `${s.name} needs you`, text: s.why ?? 'Claude stopped here', button: 'See what’s needed', href: `#/brokers/${s.broker_id}` });
-  if (due.length) list.push({ title: `${due.length} ${due.length === 1 ? 'check is' : 'checks are'} due`, text: 'See whether these sites let you go', button: 'Ask Claude to check', say: 'Please do the checks that are due.' });
-  if (brokers.every((b) => b.search === 'not_started')) list.push({ title: 'Find your listings', text: 'Claude searches each site and shows you what it finds', button: 'Find my listings', say: 'Find my listings' });
+  for (const r of asking.filter((x) => x.needs!.fields.length && !x.needs!.manual)) list.push({ title: `${r.broker} wants your ${r.needs!.fields.map((f) => inText(f)).join(' and ')}`, text: `You hadn’t approved that, so ${agent} stopped`, button: 'Decide', href: '#/review' });
+  for (const s of needs.filter((n) => !asking.some((r) => r.listing_id === n.listing_id && !r.needs!.manual && r.needs!.fields.length))) list.push({ title: `${s.name} needs you`, text: s.why ?? `${agent} stopped here`, button: 'See what’s needed', href: `#/brokers/${s.broker_id}` });
+  if (due.length) list.push({ title: `${due.length} ${due.length === 1 ? 'check is' : 'checks are'} due`, text: 'See whether these sites let you go', button: `Ask ${agent} to check`, say: 'Please do the checks that are due.' });
+  if (brokers.every((b) => b.search === 'not_started')) list.push({ title: 'Find your listings', text: `${agent} searches each site and shows you what it finds`, button: 'Find my listings', say: 'Find my listings' });
   return list;
 }
 
 export function Home({ view, ask }: ScreenProps) {
-  const list = tasks(view);
+  const list = tasks(view, useAgent().name);
   const shown = list.slice(0, 3);
   return (
     <div className="grid">
@@ -78,6 +78,7 @@ export function ReviewScreen({ view, refresh, ask }: ScreenProps) {
   const [ticks, setTicks] = useState<Record<string, boolean>>({});
   const [approved, setApproved] = useState(0);
   const { busy, error, run } = useAction(refresh);
+  const agent = useAgent().name;
   const single = view.settings.approval_mode === 'every_submission';
   const ready = (r: Review) => !blocked(r) && !missing(r).length;
   const on = (r: Review) => ready(r) && (ticks[r.listing_id] ?? (r.ticked && !single));
@@ -86,7 +87,7 @@ export function ReviewScreen({ view, refresh, ask }: ScreenProps) {
   if (!view.profile) return <Empty title="Nothing to review yet" text="Add your details first, so you can see exactly what each site would receive."><a className="btn" href="#/profile">Add details</a></Empty>;
   return (
     <div className="stack">
-      {approved > 0 && <Box><div className="pad acts"><p>{approved === 1 ? 'One opt-out is' : `${approved} opt-outs are`} approved. Claude can send {approved === 1 ? 'it' : 'them'} now.</p><button className="btn" type="button" onClick={() => { setApproved(0); ask('I’ve approved some opt-outs. Please send them.'); }}>Ask Claude to start</button></div></Box>}
+      {approved > 0 && <Box><div className="pad acts"><p>{approved === 1 ? 'One opt-out is' : `${approved} opt-outs are`} approved. {agent} can send {approved === 1 ? 'it' : 'them'} now.</p><button className="btn" type="button" onClick={() => { setApproved(0); ask('I’ve approved some opt-outs. Please send them.'); }}>Ask {agent} to start</button></div></Box>}
       {!view.review.length ? !approved && <Empty title="Nothing to review" text="When a site lists you, you’ll see it here before anything is sent." /> : <>
         <p className="lede">This is everything each site would receive. Nothing is sent until you approve it. An approval works once and lasts 7 days.</p>
         {view.review.map((r) => <ReviewItem key={r.listing_id} r={r} broker={view.brokers.find((b) => b.listings.some((l) => l.listing_id === r.listing_id))!} on={on(r)} ready={ready(r)} single={single} busy={busy}

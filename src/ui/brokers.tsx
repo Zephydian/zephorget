@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { api, type Broker, type Group, type Site, type View } from './api.ts';
-import { Box, Icon, Logo, Name, Oops, Out, useAction } from './parts.tsx';
+import { Box, Icon, Logo, Name, Oops, Out, useAction, useAgent } from './parts.tsx';
 import type { ScreenProps } from './screens.tsx';
 import { brokerLine, date, day, note } from './words.ts';
 
@@ -15,7 +15,7 @@ const STANDINGS: [Standing, string, string][] = [
 ];
 type Tab = 'all' | 'you' | Standing;
 const TABS: [Tab, string][] = [['all', 'All'], ['you', 'Needs you'], ...STANDINGS.map(([id, label]) => [id, label] as [Tab, string])];
-const WHO = [['anyone', 'All sites'], ['agent', 'Claude does it'], ['manual', 'By hand']] as const;
+const who = (agent: string) => [['anyone', 'All sites'], ['agent', `${agent} does it`], ['manual', 'By hand']] as const;
 const START = { tab: 'all' as Tab, find: '', who: 'anyone', here: false };
 
 function standing(b: Broker, groups: View['groups']): Standing {
@@ -29,6 +29,7 @@ const needsYou = (b: Broker, view: View) => b.listings.some((l) => l.status === 
   || (b.tier === 'manual' && ['found', 'not_removed', 'relisted'].includes(l.status)));
 
 export function Brokers({ view, refresh, open }: ScreenProps & { open?: string }) {
+  const agent = useAgent().name;
   const [filter, setFilter] = useState(START);
   const change = (next: Partial<typeof START>) => setFilter({ ...filter, ...next });
   // A link can lead to one site (#/brokers/radaris) or one tab (#/brokers/gone). Plain Brokers shows everything.
@@ -49,18 +50,18 @@ export function Brokers({ view, refresh, open }: ScreenProps & { open?: string }
   const pool = sites.filter(({ b }) => b.name.toLowerCase().includes(find) && (filter.who === 'anyone' || b.tier === filter.who) && (!filter.here || b.removes_here));
   const inTab = (tab: Tab) => pool.filter((s) => tab === 'all' || (tab === 'you' ? s.you : s.at === tab));
   const shown = inTab(filter.tab);
-  const byClaude = view.brokers.filter((b) => b.tier === 'agent').length;
+  const byAgent = view.brokers.filter((b) => b.tier === 'agent').length;
   const elsewhere = view.brokers.some((b) => !b.removes_here);
   const filtered = filter.tab !== 'all' || !!find || filter.who !== 'anyone' || filter.here;
   return (
     <div className="stack">
-      <p className="lede">Claude can handle {byClaude} of these {view.brokers.length} sites. For the rest, you get the link and the steps, and Zephorget keeps track.</p>
+      <p className="lede">{agent} can handle {byAgent} of these {view.brokers.length} sites. For the rest, you get the link and the steps, and Zephorget keeps track.</p>
       {view.profile?.state === 'CA' && <Drop done={view.settings.drop_done === 'yes'} refresh={refresh} />}
       <section className="box filters" aria-label="Filters">
         <div className="tabs" role="group" aria-label="Show sites by where you stand">{TABS.map(([id, label]) => <button key={id} type="button" className={`at-${id}`} aria-pressed={filter.tab === id} onClick={() => change({ tab: id })}>{id !== 'all' && <Icon name={id} />}<span>{label}</span> <b className="num">{inTab(id).length}</b></button>)}</div>
         <div className="narrowing">
           <label className="find"><Icon name="search" /><input className="typed" type="search" aria-label="Find a site" placeholder="Find a site" value={filter.find} onChange={(e) => change({ find: e.target.value })} /></label>
-          <div className="either" role="group" aria-label="Who does the opt-out">{WHO.map(([id, label]) => <button key={id} type="button" aria-pressed={filter.who === id} onClick={() => change({ who: id })}>{label}</button>)}</div>
+          <div className="either" role="group" aria-label="Who does the opt-out">{who(agent).map(([id, label]) => <button key={id} type="button" aria-pressed={filter.who === id} onClick={() => change({ who: id })}>{label}</button>)}</div>
           {elsewhere && <label className="tick"><input type="checkbox" checked={filter.here} onChange={(e) => change({ here: e.target.checked })} />Hide “Not in your state”</label>}
           <p className="soft" role="status">{filtered ? `${shown.length} of ${sites.length} sites` : `${sites.length} sites`}{filtered && <> <button className="plain" type="button" onClick={() => setFilter(START)}>Clear filters</button></>}</p>
         </div>
@@ -70,7 +71,7 @@ export function Brokers({ view, refresh, open }: ScreenProps & { open?: string }
         const rows = shown.filter((s) => s.at === id);
         return rows.length > 0 && <section key={id} className={`box sites at-${id}`}><header><span className="sign"><Icon name={id} /></span><h2>{title} <span className="num soft">{rows.length}</span></h2><p>{text}</p></header>{rows.map(({ b, you }) => <BrokerRow key={b.id} b={b} you={you} decide={view.review.some((r) => b.listings.some((l) => l.listing_id === r.listing_id))} refresh={refresh} />)}</section>;
       })}
-      <Box title="What the labels mean"><dl className="facts">{(['confirmed', 'tested', 'untested'] as const).map((k) => <Fact key={k} name={<span className={`badge ${k}`}>{BADGES[k][0]}</span>}>{BADGES[k][1]}.</Fact>)}</dl></Box>
+      <Box title="What the labels mean"><dl className="facts">{(['confirmed', 'tested', 'untested'] as const).map((k) => <Fact key={k} name={<span className={`badge ${k}`}>{BADGES[k][0]}</span>}>{badgeText(k, agent)}.</Fact>)}</dl></Box>
     </div>
   );
 }
@@ -84,6 +85,7 @@ function Drop({ done, refresh }: { done: boolean; refresh: () => void }) {
 const STATES: Record<string, string> = { all: 'People in every state', privacy_law_states: 'Only people in states with a privacy law', unknown: 'The site doesn’t say which states' };
 
 function BrokerRow({ b, you, decide, refresh }: { b: Broker; you: boolean; decide: boolean; refresh: () => void }) {
+  const agent = useAgent().name;
   const { busy, error, run } = useAction(refresh);
   const [link, setLink] = useState('');
   const post = (path: string, body: unknown) => () => void run(() => api(path, body)).then((ok) => ok && setLink(''));
@@ -91,7 +93,7 @@ function BrokerRow({ b, you, decide, refresh }: { b: Broker; you: boolean; decid
   const line = brokerLine(b);
   const byHand = b.tier === 'manual';
   const mine = b.listings.filter((l) => l.status !== 'not_me');
-  const [label, meaning] = BADGES[b.badge];
+  const label = BADGES[b.badge][0], meaning = badgeText(b.badge, agent);
   const when = b.badge === 'confirmed' ? b.confirmed_on : b.badge === 'tested' ? b.accepted_on : null;
   const hand = <>
     <ol>{b.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
@@ -114,7 +116,7 @@ function BrokerRow({ b, you, decide, refresh }: { b: Broker; you: boolean; decid
         </div>)}</div>}
         {byHand && <div className="part"><h3>How to opt out</h3>{hand}</div>}
         <div className="part"><h3>About this site</h3><dl className="facts">
-          <Fact name="Who does it">{byHand ? 'You, by hand. Zephorget keeps track.' : 'Claude, after you approve it.'}</Fact>
+          <Fact name="Who does it">{byHand ? 'You, by hand. Zephorget keeps track.' : `${agent}, after you approve it.`}</Fact>
           <Fact name="Who it removes">{STATES[b.states] ?? STATES.unknown}</Fact>
           {!byHand && <Fact name="Steps">{label}. {meaning}{when && `, ${date(when)}`}.</Fact>}
           <Fact name="Last search">{b.lookup === 'none' ? 'It has no public search' : b.searched_at ? day(b.searched_at).replace(/^[a-z]/, (c) => c.toUpperCase()) : 'Not searched yet'}</Fact>
@@ -133,9 +135,10 @@ const Fact = ({ name, children }: { name: ReactNode; children: ReactNode }) => <
 const BADGES = {
   confirmed: ['Confirmed', 'A real opt-out was accepted, and a later check found the listing gone'],
   tested: ['Tested', 'A real opt-out with these steps was accepted'],
-  untested: ['Not tested yet', 'Claude has the steps, but no real opt-out has finished yet'],
+  untested: ['Not tested yet', '{agent} has the steps, but no real opt-out has finished yet'],
   manual: ['By hand', 'Zephorget gives you the link and steps, and keeps track'],
 } as const;
+const badgeText = (badge: keyof typeof BADGES, agent: string) => BADGES[badge][1].replace('{agent}', agent);
 
 function handActions(l: Site): [string, string, unknown][] {
   const id = { listing_id: l.listing_id };

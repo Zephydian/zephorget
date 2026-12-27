@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ZodError, z } from 'zod';
+import { claudeCode } from '../chat/claude.ts';
 import { Chat, type ChatOptions } from '../chat/session.ts';
 import { Refusal } from '../core/errors.ts';
 import { FIELDS } from '../core/fields.ts';
@@ -41,7 +42,7 @@ export async function startDashboard(options: DashboardOptions) {
   const { dir, keychain, recipes, idleMs = 3 * 60_000 } = options;
   const store = await openStore(dir, keychain, options.clock);
   const owner = new Owner(store, recipes);
-  const chat = new Chat({ dir, ...options.chat });
+  const chat = new Chat({ dir, driver: claudeCode(), ...options.chat });
   const reminders = options.reminders ?? new Reminders(dir);
   // Keeps the schedule working after an update moved Node or Zephorget.
   if (store.settings().reminders === 'on') await reminders.turnOn(recipes).catch(() => owner.saveSettings({ reminders: 'off' }));
@@ -56,7 +57,7 @@ export async function startDashboard(options: DashboardOptions) {
       if (store.hasProfile()) owner.offerUnsearched();
       return { ...buildView(store, owner, recipes), logos, can_remind: reminders.supported };
     },
-    'GET /api/chat': () => ({ state: chat.state, messages: chat.messages }),
+    'GET /api/chat': () => ({ state: chat.state, messages: chat.messages, agent: chat.agent }),
     'POST /api/chat': (b) => { chat.send(bodies.chat.parse(b).text); return {}; },
     'POST /api/chat/stop': () => { chat.stop(); return {}; },
     'POST /api/profile': (b) => { owner.saveProfile(b); return {}; },
@@ -112,7 +113,7 @@ export async function startDashboard(options: DashboardOptions) {
   function close(): Promise<void> {
     return closing ??= (async () => {
       clearInterval(timer);
-      // The page is gone, so the session is over: Claude closes its tabs first.
+      // The page is gone, so the session is over: the agent closes its tabs first.
       await chat.end();
       await new Promise<void>((done) => {
         server.close(() => done());
