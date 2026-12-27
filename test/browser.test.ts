@@ -587,6 +587,14 @@ test('a link from the site’s own email opens with everything in it, and with n
   assert.equal(await type([1, '60']), 'typed');
   assert.equal(await type([2, '62'], [3, '9']), 'not_approved', 'in pieces neither');
 
+  // A piece of a detail in a link counts together with what is typed next, also when another detail is there as a whole.
+  for (const [link, c] of [['/finish?a=606', 31], [`/finish?phone=3125550142&a=606`, 32], ['/finish?a=29&b=606', 33]] as const) {
+    await get(`${link}&c=${c}`);
+    assert.equal(await open(`${link}&c=${c}`, 1), 'opened', link);
+    for (const [control, fine] of [[1, 'Faketonville'], [2, 'Quillon Testerby'], [3, '482913']] as const) assert.equal(await type([control, fine]), 'typed', `${fine} after ${link}`);
+    if (c !== 33) assert.equal(await type([4, '29']), 'not_approved', `the ZIP code after ${link}`);
+  }
+
   // Two links with the same address in them, in a form nobody recognizes: neither can be changed, not even before one was opened.
   const both = Buffer.from(`for ${person.email}`).toString('base64url');
   await get(`/finish?e=${both}&c=23`, `/leave?e=${both}`);

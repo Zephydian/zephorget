@@ -256,8 +256,9 @@ export class Bridge {
           const secret = known ? [] : this.#givesAway(broker_id, this.#soFar(tab), parts);
           if (secret.length) throw new Refusal('not_approved', `That address holds details the user hasn’t approved for ${recipe.name}: ${secret.join(', ')}. It wasn’t opened. Use the site’s own search or links instead.`);
           undo = this.#mail.opening(url, recipe);
-          // It counts together with what is typed there, unless a whole detail is in it: then every other box would be refused.
-          goes = known && this.#givesAway(broker_id, [], parts).length ? [] : parts;
+          // It counts together with what is typed there, except for a whole detail: with that in it, the same one typed in pieces would be nothing new.
+          const rest = parts.filter((p) => !this.#unapproved(broker_id, [p.text], true).length);
+          goes = this.#unapproved(broker_id, rest.map((p) => p.text), true).length ? [] : rest;
           if (tab === undefined) this.#newTab = [...this.#newTab ?? [], ...goes]; else this.#coming.set(tab, [...this.#coming.get(tab) ?? [], ...goes]);
         }).catch((error: unknown) => {
           // No tab came of it, so the next new one has nothing to do with this.
@@ -333,18 +334,18 @@ export class Bridge {
   #givesAway(broker: string, said: Said['all'], more: Said['all']): Field[] {
     // As the boxes hold it now, from top to bottom, and in the order it was typed, for pieces typed over each other.
     const inBoxes = (all: Said['all']) => [...new Map(all.map((s) => [s.control, s])).values()].sort((a, b) => a.control - b.control);
-    const found = (all: Said['all']) => [inBoxes(all), all].flatMap((list) => this.#unapproved(broker, list.map((s) => s.text)));
-    // What was approved when it was typed may not be any more. That is no reason to stop here.
-    const before = new Set(said.length ? found(said) : []), together = said.length ? found([...said, ...more]) : [];
+    const found = (all: Said['all'], whole = false) => [inBoxes(all), all].flatMap((list) => this.#unapproved(broker, list.map((s) => s.text), whole));
+    // What was approved when it was typed may not be any more. That is no reason to stop here. A piece that is there already is one, once the rest of it comes.
+    const before = new Set(said.length ? found(said, true) : []), together = said.length ? found([...said, ...more], true) : [];
     return [...new Set([...found(more), ...together.filter((f) => !before.has(f))])];
   }
-  /** Details of the person in this text that weren't handed out for this broker. */
-  #unapproved(broker: string, texts: string[]): Field[] {
+  /** Details of the person in this text that weren't handed out for this broker. `whole`: not for what is only a piece of one. */
+  #unapproved(broker: string, texts: string[], whole = false): Field[] {
     const store = this.#store;
     if (!store.hasProfile()) return [];
     const listings = store.listings().filter((l) => l.broker_id === broker);
     const released = listings.flatMap((l) => { const a = store.liveApproval(l.id); return a ? a.steps.filter((s) => a.released.includes(s.id)).flatMap((s) => s.fields) : []; });
-    return unapproved(texts, store.profile(), new Set(released), this.#approvedLinks(broker));
+    return unapproved(texts, store.profile(), new Set(released), this.#approvedLinks(broker), whole);
   }
   async #onPage(tab: number, command: Command, gone?: AbortSignal) {
     let broker = '';

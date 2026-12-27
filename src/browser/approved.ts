@@ -124,8 +124,9 @@ export function partsOfAddress(url: string, links: string[] = [], visited: Itera
 /**
  * Which of the person's details are in the text for one page without having been released for this site.
  * Values that were released are taken out first, so a house number can't pass for a ZIP code. `links` are the listings there that they approved.
+ * `whole`: only when all of a detail is there, and not for a piece that says enough by itself.
  */
-export function unapproved(texts: string[], person: Profile, released: ReadonlySet<Field>, links: string[] = []): Field[] {
+export function unapproved(texts: string[], person: Profile, released: ReadonlySet<Field>, links: string[] = [], whole = false): Field[] {
   const closed = GUARDED.filter((f) => person[f] && !released.has(f));
   if (!closed.length) return [];
   const open = (f: 'email' | 'street') => (released.has(f) ? person[f] : undefined);
@@ -157,5 +158,5 @@ export function unapproved(texts: string[], person: Profile, released: ReadonlyS
     },
     birth_date: (value) => hasDate(value, boxes),
   };
-  return closed.filter((f) => found[f](person[f]!) || texts_.some((t) => pieceOf(f, person[f]!, t, person, numbers)));
+  return closed.filter((f) => found[f](person[f]!) || (!whole && texts_.some((t) => pieceOf(f, person[f]!, t, person, numbers))));
 }
