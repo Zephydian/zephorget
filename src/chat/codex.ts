@@ -56,7 +56,7 @@ export interface CodexOptions {
   testing?: { modelUrl?: string; model?: string; timeoutMs?: number };
 }
 interface Launch { cwd: string; command?: string; commandArgs?: string[]; env?: NodeJS.ProcessEnv; timeoutMs?: number }
-interface Item { type: string; text?: string; server?: string; tool?: string; status?: string }
+interface Item { type: string; text?: string; server?: string; tool?: string; status?: string; arguments?: unknown }
 export interface Turn { id: string; status: string; error: { message: string; codexErrorInfo: unknown } | null }
 interface Message { id?: number | string; method?: string; params?: { threadId?: string; turn?: Turn; item?: Item } | null; result?: unknown; error?: { message?: string } }
 
@@ -348,7 +348,7 @@ export const codexCli = ({ command = 'codex', commandArgs, env, testing = {} }: 
         if (from !== threadId || !expected(item)) return blocked('Codex did something Zephorget doesn’t allow, so the chat was stopped. Send your message again to start a new one.');
         if (!finished) return;
         if (item.type === 'agentMessage' && item.text) events.said(item.text);
-        const did = item.type === 'mcpToolCall' && item.server === SERVER && item.status === 'completed' ? didWithZephorget(item.tool ?? '') : null;
+        const did = item.type === 'mcpToolCall' && item.server === SERVER && item.status === 'completed' ? didWithZephorget(item.tool ?? '', (item.arguments ?? {}) as Record<string, unknown>) : null;
         if (did) events.did(did);
       });
       running = codex;

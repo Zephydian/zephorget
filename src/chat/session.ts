@@ -1,7 +1,8 @@
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AgentInfo, AgentSession, Driver, McpCommand } from './driver.ts';
+import { guideFor } from './guide.ts';
 
 export type ChatState = 'off' | 'starting' | 'working' | 'idle' | 'no_agent' | 'not_signed_in' | 'blocked' | 'failed';
 export const PLACES = ['review', 'brokers', 'profile', 'settings', 'browser'] as const;
@@ -13,9 +14,6 @@ export interface ChatOptions {
   /** Gives the agent Zephorget's own browser tools. Answers with the file that says how to reach them, never the secret itself: commands can be seen by others on this computer. */
   browser?: () => string | null;
 }
-
-/** The same guide the plugin uses, without its header. */
-const GUIDE = readFileSync(new URL('../../skills/zephorget/SKILL.md', import.meta.url), 'utf8').replace(/^---[\s\S]*?---\s*/, '');
 
 const STYLE = `You are the chat inside the Zephorget dashboard. The person sees your replies next to their list of sites.
 Be brief: one or two short, plain sentences, about 30 words at most. Go longer only if they ask for detail. No headings, lists, tables or tool names. Don't narrate while you work, don't repeat what the dashboard already shows, and don't offer extra help.
@@ -92,13 +90,15 @@ export class Chat {
     const cwd = join(dir, 'chat'); // An empty folder, so no project files or instructions come along.
     mkdirSync(cwd, { recursive: true, mode: 0o700 });
     const cli = fileURLToPath(new URL(`../cli.${import.meta.url.endsWith('.ts') ? 'ts' : 'js'}`, import.meta.url));
-    const door = this.#options.browser?.();
+    const ownBrowser = !!this.#options.browser, door = this.#options.browser?.();
+    // Never quietly with another browser than the one the person chose.
+    if (ownBrowser && !door) { this.#add('did', 'Zephorget’s browser isn’t ready yet. Send your message again.'); this.state = 'failed'; return; }
     const mcp = this.#options.mcp ?? { command: process.execPath, args: [cli, 'mcp', ...(door ? ['--browser'] : [])], env: { ZEPHORGET_HOME: dir, ...(door && { ZEPHORGET_BROWSER: door }) } };
     // Anything a stopped session still reports is ignored.
     const run = this.#run = {};
     const current = () => this.#run === run;
     this.state = 'starting';
-    const session = driver.start({ cwd, mcp, instructions: `${GUIDE}\n# How to talk\n\n${STYLE}` }, {
+    const session = driver.start({ cwd, mcp, ownBrowser, instructions: `${guideFor(ownBrowser)}\n# How to talk\n\n${STYLE}` }, {
       state: (now) => { if (current()) this.state = now; },
       said: (text) => { if (current() && text.trim() && !this.#ending) this.#add('agent', text.trim()); },
       did: (text) => { if (current()) this.#add('did', text); },

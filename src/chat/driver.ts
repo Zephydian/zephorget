@@ -11,7 +11,11 @@ export interface AgentInfo {
 export interface McpCommand { command: string; args: string[]; env?: Record<string, string> }
 
 /** What every agent is given: an empty folder to run in, Zephorget's own tools, and how to behave. */
-export interface AgentSetup { cwd: string; mcp: McpCommand; instructions: string }
+export interface AgentSetup {
+  cwd: string; mcp: McpCommand; instructions: string;
+  /** Zephorget's tools include a browser, so the agent must not get any other. */
+  ownBrowser: boolean;
+}
 
 /** What a running agent reports. */
 export interface AgentEvents {
@@ -40,8 +44,15 @@ export interface AgentSession {
 /** One kind of agent. It has to limit the agent to `setup.mcp` and a browser: no command line, no files. */
 export interface Driver { readonly info: AgentInfo; /** For an agent that can be set to send its messages elsewhere. Empty when it is. */ receiver?(): string; start(setup: AgentSetup, events: AgentEvents): AgentSession }
 
+/** The site's name and nothing else of an address, because the rest can hold the person's details. */
+export function opened(address: unknown): string | null {
+  if (typeof address !== 'string') return null;
+  const link = /^https?:/.test(address) ? address : `https://${address}`;
+  return URL.canParse(link) && link.includes('.') ? `Opened ${new URL(link).hostname.replace(/^www\./, '')}` : null;
+}
+
 /** One plain line for each of Zephorget's own tools, the same for every agent. */
-export const didWithZephorget = (tool: string): string | null => ({
+export const didWithZephorget = (tool: string, input: Record<string, unknown> = {}): string | null => (tool === 'browser_open' ? opened(input.url) : ({
   get_pending_actions: 'Checked what needs doing', record_search: 'Saved what it found', get_step_details: 'Got the details you approved',
   report_extra_details: 'Stopped to ask you about something new', record_submission: 'Saved the progress', record_check: 'Saved the check', get_confirmation_email: 'Looked for the site’s email',
-} as Record<string, string>)[tool] ?? null;
+} as Record<string, string>)[tool] ?? null);

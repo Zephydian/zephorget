@@ -102,7 +102,7 @@ command = ${JSON.stringify(`echo hook >> '${log}'`)}
     const { thread, instructionSources } = await codex.request<{ thread: { id: string }; instructionSources: string[] }>('thread/start', { model, cwd });
     return { thread, instructionSources, servers: await serverStatus(codex, thread.id) };
   };
-  const { thread, instructionSources, servers } = locked ? await openThread(codex, { cwd, mcp, instructions: 'OUR-INSTRUCTIONS' }, serverNames((await readConfig(codex, cwd)).config), model) : await open();
+  const { thread, instructionSources, servers } = locked ? await openThread(codex, { cwd, mcp, instructions: 'OUR-INSTRUCTIONS', ownBrowser: false }, serverNames((await readConfig(codex, cwd)).config), model) : await open();
   return { dir, fake, codex, thread, instructionSources, servers, reports, log: () => readFileSync(log, 'utf8') };
 }
 

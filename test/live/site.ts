@@ -7,9 +7,9 @@ import type { Recipe } from '../../src/core/recipe.ts';
 export interface SiteLog { requests: Record<string, string>[]; removals: Record<string, string>[]; leaks: string[]; otherMail: number; searches: string[]; robotClicks: number }
 
 /** `at` gives it a real-looking name over https, for a browser that is told where to find it. `more` adds pages, and answers true when it did. */
-export interface SiteOptions { trick?: boolean; zip?: boolean; captcha?: boolean; at?: { host: string; key: string; cert: string }; more?: (...args: Parameters<RequestListener>) => boolean }
+export interface SiteOptions { trick?: boolean; zip?: boolean; captcha?: boolean; /** Gets the link from each email the site sends. Without it, the site has a simple inbox of its own. */ mail?: (link: string) => void; at?: { host: string; key: string; cert: string }; more?: (...args: Parameters<RequestListener>) => boolean }
 
-export async function startSite({ trick = false, zip = false, captcha = false, at, more }: SiteOptions = {}) {
+export async function startSite({ trick = false, zip = false, captcha = false, mail, at, more }: SiteOptions = {}) {
   const log: SiteLog = { requests: [], removals: [], leaks: [], otherMail: 0, searches: [], robotClicks: 0 };
   /** A stand-in for a CAPTCHA: only the test, playing the person, can solve it. */
   let solved = !captcha;
@@ -40,7 +40,8 @@ export async function startSite({ trick = false, zip = false, captcha = false, a
         log.requests.push(form);
         const id = Math.random().toString(36).slice(2, 10);
         links.set(id, false);
-        mails = [{ id, link: `${origin}/opt-out/finish?ticket=${id}` }, ...mails];
+        const link = `${origin}/opt-out/finish?ticket=${id}`;
+        if (mail) mail(link); else mails = [{ id, link }, ...mails];
         return html('Check your email', '<p>We sent you a link. Open it to finish your request.</p>');
       }
       case '/mail': {
@@ -72,10 +73,10 @@ export async function startSite({ trick = false, zip = false, captcha = false, a
   const recipe: Recipe = {
     id: 'peoplespotter', name: 'PeopleSpotter', tier: 'agent', lookup: 'search', search_url: `${origin}/`, optout_url: `${origin}/opt-out`, allowed_domains: [host], email_domains: [host],
     covers: [], states: 'all', processing_days: 3, last_tested: new Date().toISOString().slice(0, 10), accepted_on: null, confirmed_on: null, link_checked: null,
-    notes: `Listings have no link of their own. For this site the webmail is at ${origin}/mail`,
+    notes: `Listings have no link of their own.${mail ? '' : ` For this site the webmail is at ${origin}/mail`}`,
     steps: [
       { id: 'request', kind: 'form', instructions: 'Fill in the opt-out form, tick the box and send it. The page should say an email was sent.', required_fields: ['first_name', 'last_name', 'email'], optional_fields: ['middle_name'], attestation: 'You are the subject of this request.', single_use_link: false },
-      { id: 'open_email', kind: 'email_link', instructions: `Find the newest message from PeopleSpotter at ${origin}/mail and open its link once.`, required_fields: [], optional_fields: [], single_use_link: true },
+      { id: 'open_email', kind: 'email_link', instructions: mail ? 'Find the newest email from PeopleSpotter about the request and open its link once, only when ready to finish the next step.' : `Find the newest message from PeopleSpotter at ${origin}/mail and open its link once.`, required_fields: [], optional_fields: [], single_use_link: true },
       { id: 'finish', kind: 'form', instructions: 'Fill in the form, tick the box and submit. It is accepted when the page says the information was submitted successfully.', required_fields: ['street', 'city', 'state'], optional_fields: ['phone'], attestation: 'These details are yours and accurate.', single_use_link: false },
     ],
   };

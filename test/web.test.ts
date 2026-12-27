@@ -145,7 +145,7 @@ test('P3-6 the server stops when no page is open', async (t) => {
 });
 
 test('P3-11 the chat gets Chrome and Zephorget, and no command line, files or saved settings', async (t) => {
-  const args = claudeArgs({ mcp: { command: 'node', args: [] }, instructions: 'Be brief.' });
+  const args = claudeArgs({ mcp: { command: 'node', args: [] }, instructions: 'Be brief.', ownBrowser: false });
   const after = (flag: string) => args[args.indexOf(flag) + 1];
   assert.equal(after('--tools'), '', 'no built-in tools');
   assert.equal(after('--append-system-prompt'), 'Be brief.');

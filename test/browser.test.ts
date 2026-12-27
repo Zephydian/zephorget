@@ -19,6 +19,9 @@ import { makeDoor, throughDoor } from '../src/browser/door.ts';
 import { EXTENSION_ID, EXTENSION_KEY, fits, fromText, mix, proofOf, random, readCode, secretOf, sessionOf, toText, type Answer, type Command, type FromDashboard, type FromExtension, type MailInfo, type Meeting } from '../src/browser/protocol.ts';
 import * as claude from '../src/chat/claude.ts';
 import { didWithZephorget, type AgentSetup, type Driver } from '../src/chat/driver.ts';
+import { Chat } from '../src/chat/session.ts';
+import { BROWSER_RULES } from '../src/mcp/browser.ts';
+import { MAIL_RULES } from '../src/mcp/mail.ts';
 import { loadRecipes } from '../src/core/recipe.ts';
 import { createServer } from '../src/mcp/server.ts';
 import { startDemo } from './helpers/demo.ts';
@@ -224,7 +227,8 @@ test('the dashboard holds the extension to the rules', async (t) => {
   }
   assert.ok(!(await d.tool('fill', { tab: 1, values: [{ control: 'one', value: PERSON.street }] })).text.includes(PERSON.street));
   assert.ok(!(await d.send('/api/chat', null, { Authorization: `Bearer ${d.token}` }, 'GET')).text.includes(PERSON.street));
-  for (const name of ['browser_open', 'browser_fill', 'browser_press']) assert.equal(didWithZephorget(name), null);
+  for (const name of ['browser_open', 'browser_fill', 'browser_press']) assert.equal(didWithZephorget(name, { value: PERSON.street }), null);
+  assert.equal(didWithZephorget('browser_open', { url: `https://www.radaris.com/${PERSON.last_name}?q=${PERSON.street}` }), 'Opened radaris.com', 'only the site’s name');
 });
 
 test('the agent gets eight browser tools, only when asked for, and no way to run code', async (t) => {
@@ -263,6 +267,31 @@ test('the chat gives its agent a file name, never a secret, and only when that i
     assert.deepEqual(Object.keys(mcp.env!), ownBrowser ? ['ZEPHORGET_HOME', 'ZEPHORGET_BROWSER'] : ['ZEPHORGET_HOME']);
     assert.ok(!shown.includes(d.door().secret) && !shown.includes(d.token), 'other people on this computer can see how a program was started');
   }
+});
+
+test('with its own browser the agent gets no other one, and nothing in its guide sends it elsewhere', async (t) => {
+  const setups: AgentSetup[] = [];
+  const driver: Driver = { info: { name: 'Robin', app: '', company: '', install: '', sign_in: '' }, start: (setup) => { setups.push(setup); return { send() {}, stop() {} }; } };
+  for (const ownBrowser of [false, true]) await (await demo(t, { chat: { driver }, ownBrowser })).own('/api/chat', { text: 'Hi' });
+  const [usual, own] = setups as [AgentSetup, AgentSetup], after = (setup: AgentSetup, flag: string) => { const args = claude.claudeArgs(setup); return args[args.indexOf(flag) + 1]; };
+  const skill = readFileSync(new URL('../skills/zephorget/SKILL.md', import.meta.url), 'utf8').replace(/^---[\s\S]*?---\s*/, '');
+  assert.ok(usual.instructions.startsWith(skill), 'today’s agents read exactly what they read before');
+  assert.ok(claude.claudeArgs(usual).includes('--chrome') && !claude.claudeArgs(usual).includes('--no-chrome'));
+
+  const args = claude.claudeArgs(own);
+  assert.ok(args.includes('--no-chrome') && !args.includes('--chrome'));
+  assert.deepEqual([after(own, '--allowedTools'), after(own, '--disallowedTools'), after(own, '--tools')], ['mcp__zephorget', 'mcp__claude-in-chrome', '']);
+  assert.doesNotMatch(own.instructions, /webmail|open exactly that address|Search the mailbox|look in the inbox/i);
+  assert.equal(own.instructions.match(/inbox_url/g)?.length, 1, 'named once, to say it isn’t used');
+  for (const rule of [BROWSER_RULES, MAIL_RULES]) assert.ok(own.instructions.includes(rule.trim()), 'some agents don’t show their MCP server’s own instructions');
+  for (const part of ['## Finding listings', '## Sending an approved opt-out', '## The browser', '## Emails from a site', '## Checking', '## When to stop', '# How to talk']) assert.equal(own.instructions.split(`${part}\n`).length, 2, part);
+});
+
+test('without its own browser ready, the chat doesn’t start with another one', (t) => {
+  let started = false;
+  const chat = new Chat({ dir: tempDir(t), browser: () => null, driver: { info: { name: 'Robin', app: '', company: '', install: '', sign_in: '' }, start: () => { started = true; return { send() {}, stop() {} }; } } });
+  chat.send('Find my listings');
+  assert.deepEqual([started, chat.state, chat.messages.at(-1)!.from], [false, 'failed', 'did']);
 });
 
 test('nobody is named as the receiver unless it is the chat’s own agent', async (t) => {
