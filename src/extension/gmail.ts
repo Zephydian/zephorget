@@ -15,7 +15,7 @@ export const GUESSES = {
   rows: 'Results are rows that can be told apart from other things', // CONFIRMED. tr.zA: gmail.js, InboxSDK.
   senders: 'Every row holds its senders’ real addresses', // CONFIRMED. [email]: gmail.js, InboxSDK.
   ids: 'Every row holds the number of its newest message', // CONFIRMED. data-legacy-last-message-id: gmail-desktop, jarvis, jev-inbox. NOT TESTED YET: when that is a draft, the one before it is in data-legacy-last-non-draft-message-id (jarvis, Lumi).
-  empty: 'A search that finds nothing shows a page without rows that stays still', // NOT TESTED YET. Many projects look for a notice in td.TC, but on the real account there was none. jarvis takes a still page without rows as an answer too.
+  empty: 'A search that finds nothing shows a page without rows that stays still', // CONFIRMED. Many projects look for a notice in td.TC, but on the real account there was none. jarvis takes a still page without rows as an answer too.
   source: 'One message can be fetched as it was sent, without opening it', // CONFIRMED. The address, that it leads on to FILES, and the number that has to change: gmail.js.
   arrived: 'Gmail notes on top when it received the message', // CONFIRMED. Common knowledge about message sources.
   proof: 'Gmail notes who signed it, right below where it received it', // CONFIRMED. The same.
