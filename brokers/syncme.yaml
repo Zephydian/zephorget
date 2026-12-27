@@ -9,6 +9,7 @@ allowed_domains:
 states: unknown
 last_tested: '2026-12-18'
 accepted_on: '2026-12-18'
+confirmed_on: '2026-12-26'
 link_checked: '2026-12-17'
 steps:
 - id: request
