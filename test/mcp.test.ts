@@ -41,7 +41,8 @@ test('P2-9 the code behind those tools never loads the owner code', () => {
   };
   for (const start of ['mcp/server.ts', 'core/agent.ts']) visit(fileURLToPath(new URL(`../src/${start}`, import.meta.url)));
   assert.ok(seen.size > 5);
-  assert.ok(![...seen].some((f) => f.endsWith('owner.ts')), [...seen].join('\n'));
+  assert.ok([...seen].some((f) => f.endsWith('browser/door.ts')), 'it looks at the browser tools too');
+  assert.ok(![...seen].some((f) => /(owner|bridge|web\/server)\.ts$/.test(f)), [...seen].join('\n'));
 });
 
 test('a fake broker goes from search to Confirmed through the real connection', async (t) => {

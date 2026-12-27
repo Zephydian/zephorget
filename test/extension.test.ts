@@ -4,7 +4,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
-import type { Page } from 'playwright-core';
+import type { Dialog, Page } from 'playwright-core';
 import { PERSON } from './helpers/fixtures.ts';
 import type { SiteOptions } from './live/site.ts';
 import { numberOf, pairByHand, startWorld, type World } from './extension/world.ts';
@@ -196,6 +196,12 @@ test('the rules hold on pages full of traps, and every kind of control works', {
     p = (await call('browser_wait', { tab, text: 'late words', seconds: 6 })).data;
     assert.deepEqual([p.found, /Late words/.test(p.page_text)], [true, true]);
     assert.equal((await call('browser_wait', { tab, text: 'never there', seconds: 1 })).data.found, false);
+    const message = new Promise<Dialog>((shown) => w.context.once('dialog', shown));
+    const stuck = press(call, tab, p.page_text, 'Alert');
+    const box = await message;
+    assert.equal(code(await stuck), 'page_stuck', 'a message only the person can close');
+    await box.dismiss();
+    assert.match((await call('browser_read', { tab })).data.page_text, /Forms/);
   });
   await t.test('a robot check inside a form', async () => {
     p = (await open('/captcha', tab)).data;

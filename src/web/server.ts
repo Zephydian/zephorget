@@ -111,11 +111,12 @@ export async function startDashboard(options: DashboardOptions) {
     const self = `127.0.0.1:${address?.port}`;
     const { origin } = req.headers;
     // The one exception: our own extension, and only for its own requests. Saying it's the extension isn't enough; each one is signed too.
-    const extension = origin === `chrome-extension://${EXTENSION_ID}` && !!req.url?.startsWith('/extension/');
+    const extension = origin === `chrome-extension://${EXTENSION_ID}`;
     if (req.headers.host !== self || (origin && origin !== `http://${self}` && !extension)) return send(403, '{"message":"Not allowed"}');
     const path = new URL(req.url ?? '/', `http://${self}`).pathname;
-    if (path.startsWith('/extension/')) {
-      if (!extension || req.method !== 'POST') return send(403, '{"message":"Not allowed"}');
+    if (extension !== path.startsWith('/extension/')) return send(403, '{"message":"Not allowed"}');
+    if (extension) {
+      if (req.method !== 'POST') return send(403, '{"message":"Not allowed"}');
       const gone = new AbortController();
       res.on('close', () => gone.abort());
       return answer(async () => bridge.extension(path.slice(11), await readJson(req), gone.signal));
