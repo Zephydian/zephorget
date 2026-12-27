@@ -293,7 +293,7 @@ export class Bridge {
 
   /** Two agents, or one that starts us twice, take turns. */
   #ask(command: Command, gone?: AbortSignal, check?: () => Promise<void>): Promise<Answer> {
-    const mine = this.#line.then(async () => { if (this.#ending) throw AWAY(); if (gone?.aborted) throw CANCELLED(); await check?.(); return this.#send(command, gone); });
+    const mine = this.#line.then(async () => { if (this.#ending) throw AWAY(); await check?.(); return this.#send(command, gone); });
     this.#line = mine.catch(() => {});
     return mine;
   }

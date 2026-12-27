@@ -485,8 +485,9 @@ test('one thing at a time, and what nobody waits for any more is never done', as
   const after = (await next)!;
   assert.ok(early);
   assert.deepEqual([one.command, after.command], [{ do: 'press', tab: 1, control: 1 }, { do: 'press', tab: 1, control: 3 }], 'the second was given up before its turn');
-  void turn({ result: { id: after.id, answer: SEARCHING } }).catch(() => {});
+  const idle = turn({ result: { id: after.id, answer: SEARCHING } });
   assert.equal(await third, 200);
+  void idle.catch(() => {});
 });
 
 test('nothing new starts before the last answer is in', async (t) => {
@@ -570,6 +571,7 @@ test('a dashboard in use by an agent stays open, and so does one that waits for 
   await new Promise((r) => setTimeout(r, 1500));
   assert.equal(closed, 1, 'the person is doing a robot check');
   const solved = waits.tool('read', { tab: 1 }), next = (await last)!;
+  assert.equal(next.command.do, 'read', 'it wasn’t asked to close its tabs');
   last = turn({ result: { id: next.id, answer: SEARCHING } }).catch(() => undefined);
   await solved;
   for (let i = 0; i < 60 && closed < 2; i++) await soon();
@@ -594,4 +596,17 @@ test('closing Zephorget asks the browser to close the agent’s tabs', async (t)
   assert.deepEqual(command, { do: 'close' });
   void turn({ result: { id, answer: { done: true } } }).catch(() => {});
   await closing;
+});
+
+test('something given up while the browser was between two questions is never handed out', async (t) => {
+  const d = await demo(t), { turn } = await byHand(d), caller = new AbortController();
+  const press = fetch(`http://127.0.0.1:${d.port}/browser/press`, { method: 'POST', headers: { Authorization: `Bearer ${d.door().secret}` }, body: JSON.stringify({ tab: 1, control: 1 }), signal: caller.signal }).catch(() => 'gone');
+  await soon();
+  caller.abort();
+  assert.equal(await press, 'gone');
+  await soon();
+  let handed: unknown = null;
+  void turn().then((c) => { handed = c?.command; }, () => {});
+  await soon();
+  assert.equal(handed, null);
 });
