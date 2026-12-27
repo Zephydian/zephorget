@@ -13,7 +13,7 @@ const from = git('merge-base', base, head).trim();
 
 const FIELDS = ['allowed_domains', 'email_domains', 'search_url', 'optout_url'];
 /** The rules and this check itself. Changing them could let a website through. */
-const GUARDS = ['.github/workflows', 'scripts/website-changes.mjs', 'src/core/recipe.ts'];
+const GUARDS = ['.github/workflows', 'scripts/website-changes.mjs', 'src/core/recipe.ts', 'src/core/hosts.ts', 'src/extension', 'scripts/build-extension.ts'];
 
 /** Quoted, so text from a pull request can't start a new line or pass for a command in the log. */
 const quote = (value) => JSON.stringify(value);
