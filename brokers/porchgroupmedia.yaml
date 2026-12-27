@@ -8,7 +8,8 @@ allowed_domains:
 - porchgroupmedia.com
 states: all
 processing_days: 14
-last_tested: null
+last_tested: '2026-12-27'
+accepted_on: '2026-12-27'
 link_checked: '2026-12-26'
 steps:
 - id: request

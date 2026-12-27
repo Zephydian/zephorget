@@ -12,14 +12,16 @@ email_domains:
 - onetrust.com
 states: all
 processing_days: 45
-last_tested: null
+last_tested: '2026-12-27'
+accepted_on: '2026-12-27'
 link_checked: '2026-12-26'
 steps:
 - id: request
   kind: form
   instructions: Choose "Request to be Deleted from Database". If it asks, say whether the user lives in California. Fill
-    in the name, address, email and phone, and pick Text as the contact preference. The user does the human check. Then
-    submit. It is accepted when the page confirms the request. If it asks for an ID, stop.
+    in the name, address, email and phone, with dashes in the phone number, and pick Text as the contact preference. The
+    user does the human check. Then submit. It texts a code to that phone, which the user enters. It is accepted when the
+    page shows "Request Confirmation". If it asks for an ID, stop.
   required_fields:
   - first_name
   - last_name
@@ -32,4 +34,4 @@ steps:
   optional_fields: []
   attestation: You are asking Claritas to delete your own details.
 notes: Marketing data company. Says it honors requests from any U.S. resident. The form runs on OneTrust, a service many
-  companies use for privacy requests. It may email you to check the request.
+  companies use for privacy requests. It reviews the request, and emails you a link if it has a message for you.

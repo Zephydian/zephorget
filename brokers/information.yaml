@@ -1,7 +1,6 @@
 id: information
 name: Information.com
-tier: agent
-lookup: none
+tier: manual
 search_url: https://information.com/
 optout_url: https://information.com/opt-out/
 allowed_domains:
@@ -13,28 +12,15 @@ processing_days: 7
 last_tested: null
 link_checked: '2026-12-26'
 steps:
-- id: request
+- id: step_1
   kind: form
-  instructions: Enter the email, tick the box agreeing to the terms, and continue. The page should say an email was sent.
-  required_fields:
-  - email
-  optional_fields: []
-  attestation: You agree to Information.com’s Terms of Service and Privacy Policy, and to emails about this request.
-- id: open_email
-  kind: email_link
-  single_use_link: true
-  instructions: Find the newest email from information.com and open its link once, only when ready to finish the next step.
-- id: suppress
+  instructions: Enter your email on the opt-out page, agree to the terms, and open the link in the email it sends. The link works
+    for 24 hours.
+- id: step_2
   kind: form
-  instructions: Search with the name and state, pick only the record that is the user, and choose to suppress it. It is
-    accepted when the page says the record is suppressed.
-  required_fields:
-  - first_name
-  - last_name
-  - state
-  optional_fields:
-  - city
-  - birth_year
-  attestation: You are the person in the record.
-notes: Its search shows a long quiz instead of a listing, so Zephorget can’t look you up first.
-  Says a request takes 5 to 7 days to take effect.
+  instructions: Enter your full birth date and your legal name. The site says the birth date can’t be changed once saved.
+- id: step_3
+  kind: form
+  instructions: Search with your name and state, pick the record that is you, and choose to suppress it.
+notes: It asks for your full birth date and legal name before it shows whether it lists you, so this one is by hand. Decide if you
+  want to share them. Says a request takes 5 to 7 days to take effect.

@@ -15,8 +15,8 @@ link_checked: '2026-12-26'
 steps:
 - id: request
   kind: form
-  instructions: Choose Delete My Data, then United States, then Use My Email. Enter the email and continue. If it sends a
-    code, ask the user for it. The page should say the request was received or that an email was sent. If it asks for an
+  instructions: Choose Delete My Data, then United States, then Use My Email. Enter the email. The user does the
+    security check, which only loads once cookies are accepted. Then press Send Me A Code and enter the code from the email. The page should say the request was received or that an email was sent. If it asks for an
     ID, stop.
   required_fields:
   - email
