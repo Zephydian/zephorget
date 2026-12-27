@@ -2,17 +2,19 @@
  * Runs inside a page, apart from the page's own scripts, when the worker asks. It reads the page as text with a number for
  * each control, fills in and presses. Before anything else it checks that this really is the site it was sent to.
  */
-import { PART_CHARS, type Entry, type Filled } from '../browser/protocol.ts';
+import { PART_CHARS, type Entry, type Filled, type LeftOut } from '../browser/protocol.ts';
 import { hostAllowed } from '../core/hosts.ts';
 import { cut, plain, tidy } from './text.ts';
 
 export type Ask =
-  | { do: 'changes' } | { do: 'read'; next: number; part: number } | { do: 'fill'; values: Entry[] } | { do: 'holds'; values: Entry[] }
-  | { do: 'press'; control: number } | { do: 'back' } | { do: 'has'; text: string };
+  /** `text`: also says what the page looks like, for noticing what a counter of changes can't. */
+  | { do: 'changes'; text?: boolean } | { do: 'read'; next: number; part: number } | { do: 'fill'; values: Entry[] } | { do: 'leave' } | { do: 'holds'; values: Entry[] }
+  | { do: 'press'; control: number } | { do: 'back' } | { do: 'has'; text: string } | { do: 'scroll'; to?: number };
 export type Request = Ask & { domains: string[] };
 export type PageAnswer = { url: string } & Partial<{
-  code: string; message: string; stamp: string; ready: DocumentReadyState; next: number;
-  title: string; text: string; part: number; parts: number; robot: 'waiting' | 'done' | null; faded: boolean; filled: Filled[]; problems: string[]; has: boolean;
+  code: string; message: string; stamp: string; ready: DocumentReadyState; /** Shows that it's working on something. */ busy: boolean; next: number; /** The whole text, made short. */ sum: string;
+  title: string; text: string; part: number; parts: number; robot: 'waiting' | 'done' | null; hidden: boolean; faded: boolean; left_out: LeftOut[];
+  filled: Filled[]; /** How long a list of suggestions may take. */ wait: number; list: boolean; problems: string[]; popup: boolean; has: boolean; more: boolean; at: number;
 }>;
 type Kind = 'box' | 'dropdown' | 'checkbox' | 'choice' | 'button' | 'link';
 class No extends Error { readonly code: string; constructor(code: string, message: string) { super(message); this.code = code; } }
@@ -21,6 +23,10 @@ const numbers = new WeakMap<Element, number>(), controls = new Map<number, WeakR
 /** What each control said, and where it led, when the agent last saw it. */
 const seenAs = new Map<number, string>();
 let changes = 0, highest = 0, stopped = false;
+/** How far down the page was scrolled, for what only loads then. */
+let reached = 0;
+const atEnd = () => reached + innerHeight >= (document.scrollingElement?.scrollHeight ?? 0) - 5;
+let pressed: Element | null = null, typing: { el: HTMLElement; lists: number } | null = null;
 new MutationObserver((all) => { changes += all.length; }).observe(document, { subtree: true, childList: true, characterData: true, attributeFilter: ['class', 'hidden', 'disabled', 'open'] });
 
 // A form's boxes can be named after its own functions and hide them, so those are always called this way.
@@ -46,6 +52,17 @@ function seen(el: Element): boolean {
   return box.width === 0 || box.height === 0 || (box.right + view.scrollX > 0 && box.bottom + view.scrollY > 0);
 }
 
+const LIST = ['suggest', 'autocomplete', 'typeahead', 'listbox', 'dropdown'].flatMap((w) => [`[class*="${w}" i]`, `[id*="${w}" i]`]).join(', ');
+/** Lists and menus made of plain elements, with nothing but the mouse pointer to show that they can be pressed. */
+function actsLikeButton(el: Element): boolean {
+  if (!['li', 'div', 'span', 'td', 'p', 'i', 'b'].includes(tag(el))) return false;
+  const listed = tag(el) === 'li' && !!around(el, LIST);
+  if (!listed && (style(el).cursor !== 'pointer' || style(el.ownerDocument.body).cursor === 'pointer')) return false;
+  if (el.querySelector('li, label') || around(el, 'label, a, button, summary')) return false;
+  if (listed) return true;
+  const kids = [...el.children]; // Several of the same kind are the choices, and this is only what holds them.
+  return !(kids.length > 1 && kids.every((k) => tag(k) === tag(kids[0]!) && k.className === kids[0]!.className));
+}
 function kindOf(el: Element): Kind | null {
   const type = tag(el) === 'input' ? (el as HTMLInputElement).type : '';
   switch (tag(el)) {
@@ -56,8 +73,14 @@ function kindOf(el: Element): Kind | null {
     case 'a': return el.hasAttribute('href') ? 'link' : el.hasAttribute('onclick') || attr(el, 'role') === 'button' ? 'button' : null;
   }
   const role = attr(el, 'role');
-  return role === 'link' ? 'link' : ['button', 'checkbox', 'radio', 'switch', 'option', 'menuitem', 'tab', 'combobox'].includes(role) || el.hasAttribute('onclick') && !el.querySelector('a, button, input, select, textarea') && (el.textContent?.length ?? 0) < 300 ? 'button' : null;
+  if (role === 'link') return 'link';
+  const by = ['button', 'checkbox', 'radio', 'switch', 'option', 'menuitem', 'tab', 'combobox'].includes(role) ? 'role' : el.hasAttribute('onclick') ? 'onclick' : actsLikeButton(el) ? 'looks' : null;
+  // Something like a combobox is often drawn around the real box.
+  if (!by || el.querySelector('a, button, input, select, textarea')) return null;
+  const length = by === 'role' ? 1 : el.textContent?.trim().length ?? 0;
+  return length < 300 && (length > 0 || by === 'onclick') ? 'button' : null;
 }
+const same = (a: string) => a.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 const labels = (el: Element) => [...((el as HTMLInputElement).labels ?? [])];
 const sized = (el: Element) => { const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0; };
 function usable(el: Element, kind: Kind): boolean {
@@ -67,13 +90,18 @@ function usable(el: Element, kind: Kind): boolean {
   return (kind === 'checkbox' || kind === 'choice') && (labels(el).some(seen) || (el.checkVisibility({ visibilityProperty: true }) && sized(el)));
 }
 
+const words = (e: Element) => (e as HTMLElement).innerText ?? e.textContent ?? '';
+const labelOf = (el: Element) => labels(el).map((l) => { const inside = l.querySelector('select, textarea'); return inside ? words(l).replace(words(inside), '') : words(l); }).join(' ');
+const ownText = (el: Element, kind: Kind) => (kind === 'button' || kind === 'link' ? (tag(el) === 'input' ? (el as HTMLInputElement).value : words(el)) : '');
+/** What the person sees on it or next to it, when its name for screen readers leaves that out. */
+function alsoShows(el: Element, kind: Kind): string {
+  const text = plain(ownText(el, kind) || labelOf(el));
+  return same(nameOf(el, kind)).includes(same(text)) ? '' : text;
+}
 function nameOf(el: Element, kind: Kind): string {
   const root = el.getRootNode() as Document;
   const by = attr(el, 'aria-labelledby').split(/\s+/).filter(Boolean).map((id) => root.getElementById?.(id)?.textContent ?? '').join(' ');
-  const words = (e: Element) => (e as HTMLElement).innerText ?? e.textContent ?? '';
-  const own = kind === 'button' || kind === 'link' ? (tag(el) === 'input' ? (el as HTMLInputElement).value : words(el)) : '';
-  const label = labels(el).map((l) => { const inside = l.querySelector('select, textarea'); return inside ? words(l).replace(words(inside), '') : words(l); }).join(' ');
-  return plain([by, attr(el, 'aria-label'), own, label, attr(el, 'placeholder'), attr(el, 'title'), all(el, 'img[alt]').map((i) => attr(i, 'alt')).join(' '), attr(el, 'name')].find((x) => tidy(x)) ?? '');
+  return plain([by, attr(el, 'aria-label'), ownText(el, kind), labelOf(el), attr(el, 'placeholder'), attr(el, 'title'), all(el, 'img[alt]').map((i) => attr(i, 'alt')).join(' '), attr(el, 'name')].find((x) => tidy(x)) ?? '');
 }
 /** Everything that hints at what a control is for, including names only the site's code uses. */
 const hints = (el: Element, kind: Kind) => [nameOf(el, kind), ...['name', 'id', 'placeholder', 'aria-label', 'autocomplete'].map((a) => attr(el, a))].join(' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ');
@@ -81,8 +109,13 @@ const hints = (el: Element, kind: Kind) => [nameOf(el, kind), ...['name', 'id', 
 const WIDGET = '.g-recaptcha, .h-captcha, .cf-turnstile, [data-sitekey], [data-captcha], #px-captcha, #challenge-form, #cf-challenge-running, .geetest_holder, .frc-captcha, altcha-widget';
 const WIDGET_FRAME = /recaptcha|hcaptcha|challenges\.cloudflare|turnstile|arkoselabs|funcaptcha|captcha-delivery|px-cdn|perimeterx|geetest|friendlycaptcha/i;
 const ROBOT = /\b(not|n.t) (a |an )?(ro)?bot\b|\b(i ?.?a?m|you ?.?a?re) (a )?human\b|\bprove (that )?(you|i)\b.*\bhuman\b|\bpress (and|&) hold\b|captcha|characters? (you see|shown|in the (image|picture))/i;
+/** Simple sums that only a person should answer. */
+const SUM = /\b\d{1,2} ?[+×*÷] ?\d{1,2} ?(=|\?)|\b\d{1,2} [-−–x] \d{1,2} ?(=|\?)|\b(what is|what.?s|how much is|solve|answer|calculate):? \d{1,2} ?([-−–+×x*÷/]|plus|minus|times|divided by) ?\d{1,2}\b|\bmath (problem|question|challenge)|\bsolve (the|this) (sum|equation|problem)/i;
 const CHALLENGE = /^(just a moment|attention required|pardon our interruption|verify(ing)? you are human|human verification|security check)/i;
-const NOT_FOR_AGENTS = /passw(or)?d|pass ?code|\bpin\b|\bssn\b|social security|security code|(routing|account|iban) ?(no|num(ber)?)\b|passport|driver.{0,3} licen[cs]e/i;
+const PASSWORD = /passw(or)?d|pass ?code|\bpin\b|security code/i;
+/** A code the site just sent isn't a password. */
+const SENT = /one.?time|verif|e-?mail|\bsent\b|\botp\b/i, SENT_NEAR = /\b(sent|e-?mailed)\b.{0,80}\b(code|passcode|password|pin)\b|\b(code|passcode|password|pin)\b.{0,80}\b(sent|e-?mailed)\b/i;
+const NOT_FOR_AGENTS = /\bssn\b|social security|(routing|account|iban) ?(no|num(ber)?)\b|passport|driver.{0,3} licen[cs]e/i;
 const PAYMENT = /\b(credit|debit|gift|bank|payment) ?card|\bcard ?(no|num(ber)?|name|type|code|details|info(rmation)?|exp\w*)\b|\bcard ?holder|\bon (the |your |my )?card\b|\bcvv2?\b|\bcvc2?\b|\bcsc\b|\bcc ?(num(ber)?|no|csc|cvv|cvc|exp\w*|name|type|given|family|additional|month|year|mm|yy)\b|\bexpir(y|ation|es)\b|\bexp ?(date|month|year|mm|yy)\b/i;
 /** Tested on what the person sees only, because names in the code can hold long numbers. */
 const CARD_BOX = /^(card|payment)\W*$|(?<![\dx•*#])(?:[\dx•*#]{4} ?){3}[\dx•*#]{1,4}(?![\dx•*#])/i, CARD_DATE = /\bmm ?[/.|-]? ?yy(yy)?\b/i;
@@ -100,7 +133,16 @@ function fields(form: Element): HTMLElement[] {
   known?.set(form, found);
   return found;
 }
-const looksRobot = (el: Element, kind: Kind) => !!around(el, WIDGET) || (kind !== 'link' && hints(el, kind).length < 400 && ROBOT.test(hints(el, kind)));
+/** The key of a check is sometimes on the whole form. Then only what is really a check in it counts. */
+const wraps = (w: Element) => !w.matches('#px-captcha, #challenge-form, #cf-challenge-running') && (tag(w) === 'form' || all(w, 'input, select, textarea').some((f) => { const k = kindOf(f); return k && k !== 'button' && usable(f, k) && !ROBOT.test(hints(f, k)); }));
+function inWidget(el: Element): boolean {
+  let w = around(el, WIDGET);
+  while (w && w !== el && wraps(w)) w = w.parentElement && around(w.parentElement, WIDGET);
+  return !!w;
+}
+/** Also the words right before a box, because the question is often not its label. */
+const asksSum = (el: Element, kind: Kind) => kind === 'box' && [nameOf(el, kind), attr(el, 'placeholder'), ...[el.previousSibling, el.previousElementSibling, all(el.parentElement ?? el, 'input, select, textarea').length === 1 ? el.parentElement : null].map((n) => tidy(n?.textContent ?? '')).filter((t) => t.length < 200)].some((t) => SUM.test(t));
+const looksRobot = (el: Element, kind: Kind) => inWidget(el) || (kind !== 'link' && hints(el, kind).length < 400 && ROBOT.test(hints(el, kind))) || asksSum(el, kind);
 /** A robot check, or the button of a form that is nothing but one. */
 function robot(el: Element, kind: Kind): boolean {
   if (looksRobot(el, kind)) return true;
@@ -123,7 +165,7 @@ function buys(el: Element, kind: Kind): boolean {
   // With a card filled in, any button of the form may be the one that pays.
   return !!form && fields(form).some((f) => kindOf(f) === 'box' && !!(f as HTMLInputElement).value && cardBox(f, 'box'));
 }
-const offLimits = (el: Element, kind: Kind) => tag(el) === 'input' && ['password', 'file'].includes((el as HTMLInputElement).type) || cardBox(el, kind) || buys(el, kind) || (kind === 'box' || kind === 'dropdown') && NOT_FOR_AGENTS.test(hints(el, kind));
+const offLimits = (el: Element, kind: Kind) => tag(el) === 'input' && ['password', 'file'].includes((el as HTMLInputElement).type) || cardBox(el, kind) || buys(el, kind) || (kind === 'box' || kind === 'dropdown') && (NOT_FOR_AGENTS.test(hints(el, kind)) || (PASSWORD.test(hints(el, kind)) && !SENT.test(hints(el, kind)) && !SENT_NEAR.test(tidy(around(el, 'form')?.textContent ?? '').slice(0, 1000))));
 
 const domainsOK = (link: string, domains: string[]) => hostAllowed(link, domains);
 const holds = (el: Element, kind: Kind): string | boolean => kind === 'checkbox' || kind === 'choice' ? (el as HTMLInputElement).checked
@@ -146,16 +188,32 @@ function actionOf(form: Element, button: Element | null): string {
 function looksLike(el: Element, kind: Kind): string {
   const name = nameOf(el, kind).replace(/\(\d{1,3}\)|\b\d{1,3} ?(s|secs?|seconds?)\b|\b\d+ ?(\/|of) ?\d+\b|\b\d+ (characters?|chars?)\b/gi, '');
   const link = kind === 'link' || kind === 'button' ? linkOf(el) : null, { form, button } = kind === 'link' || kind === 'button' ? formOf(el, kind) : { form: null, button: null };
-  return [kind, same(name), link ? (hrefOf(link)?.href ?? '').replace(/#.*$/, '') : '', form ? actionOf(form, button).replace(/#.*$/, '') : ''].join('\n');
+  return [kind, same(name), same(alsoShows(el, kind)), link ? (hrefOf(link)?.href ?? '').replace(/#.*$/, '') : '', form ? actionOf(form, button).replace(/#.*$/, '') : ''].join('\n');
 }
 
+/** Short enough to keep, and different when anything the agent would see is. The numbers don't count. */
+function sumOf(lines: string[]): string {
+  const text = lines.join('\n').replace(/\[\d+ /g, '[');
+  let a = 5381;
+  for (let i = 0; i < text.length; i++) a = (a * 33 ^ text.charCodeAt(i)) >>> 0;
+  return `${text.length}:${a}`;
+}
+const lookNow = (domains: string[]) => readPage(null, domains);
+/** Busy with something: it says so, or the button that was pressed went off. */
+const busy = () => !!pressed?.isConnected && ((pressed as HTMLButtonElement).disabled || attr(pressed, 'aria-disabled') === 'true') || all(document, '[aria-busy="true"], [role="progressbar"], .spinner, .loader, .loading').some((el) => seen(el) && sized(el));
+
 /** The whole page as lines of text. */
-function readPage(next: number, domains: string[]) {
+const MOST_NODES = 60_000;
+/** The boxes that only take one way of writing. */
+const FORMATS: Record<string, string> = { date: 'YYYY-MM-DD', month: 'YYYY-MM', week: 'YYYY-Www', time: 'HH:MM', 'datetime-local': 'YYYY-MM-DDTHH:MM' };
+/** `next` is the next free number. Without one, nothing gets a number: that is only for comparing. */
+function readPage(next: number | null, domains: string[]) {
   const lines: string[] = [];
   let line = '', visited = 0, waiting = false, done = false, faded = false;
   const end = () => { if (!/^[-#]?$/.test(line.trim())) lines.push(line.trim()); line = ''; };
   const add = (text: string) => { if (text) line += `${line && !line.endsWith(' ') ? ' ' : ''}${text}`; };
-  const quote = (text: string, max: number) => `"${cut(text.replace(/"/g, '\''), max)}"`;
+  const left = new Set<LeftOut>();
+  const quote = (text: string, max: number) => { if (text.length > max) left.add('long_text'); return `"${cut(text.replace(/"/g, '\''), max)}"`; };
 
   function robotLine(el: Element, kind: Kind | null) {
     const token = [...all(around(el, 'form') ?? document, '[name="g-recaptcha-response"], [name="h-captcha-response"], [name="cf-turnstile-response"]')] as unknown as HTMLInputElement[];
@@ -167,12 +225,15 @@ function readPage(next: number, domains: string[]) {
     const name = nameOf(el, kind), required = (el as HTMLInputElement).required || attr(el, 'aria-required') === 'true';
     // Some sites make the button itself the check, and it only starts once pressed.
     if (kind === 'button' && el.matches(WIDGET)) { robotLine(el, kind); return add(`[the check is the button ${quote(name, 100)}]`); }
+    const text = alsoShows(el, kind), shows = text ? `, shows ${quote(text, 2000)}` : '';
     if (robot(el, kind)) return kind === 'button' ? add(`[button ${quote(name, 100)}: part of the robot check]`) : robotLine(el, kind);
-    if (offLimits(el, kind)) return add(`[${kind === 'button' || kind === 'link' ? kind : (el as HTMLInputElement).type === 'file' ? 'file upload' : 'box'} ${quote(name, 200)}${required ? ', required' : ''}: not for you, only the user can ${kind === 'button' || kind === 'link' ? 'press this' : 'fill this in'}]`);
-    let n = numbers.get(el);
-    if (!n) { n = highest = next++; numbers.set(el, n); controls.set(n, new WeakRef(el)); }
+    if (offLimits(el, kind)) return add(`[${kind === 'button' || kind === 'link' ? kind : (el as HTMLInputElement).type === 'file' ? 'file upload' : 'box'} ${quote(name, 2000)}${shows}${required ? ', required' : ''}: not for you, only the user can ${kind === 'button' || kind === 'link' ? 'press this' : 'fill this in'}]`);
+    let n = numbers.get(el) ?? 0;
+    if (!n && next !== null) { n = highest = next++; numbers.set(el, n); controls.set(n, new WeakRef(el)); }
     const now = holds(el, kind), off = (el as HTMLInputElement).disabled || attr(el, 'aria-disabled') === 'true';
     let state = '';
+    const example = kind === 'box' ? plain(attr(el, 'placeholder')) : '', format = kind === 'box' && FORMATS[(el as HTMLInputElement).type];
+    const how = format ? ` (${(el as HTMLInputElement).type}, written as ${format})` : example && !same(name).includes(same(example)) ? `, example ${quote(example, 100)}` : '';
     if (kind === 'box') state = now ? `: ${quote(plain(String(now)), 300)}` : ': empty';
     if (kind === 'checkbox') state = now ? ': ticked' : ': not ticked';
     if (kind === 'choice') state = now ? ': chosen' : ': not chosen';
@@ -182,11 +243,11 @@ function readPage(next: number, domains: string[]) {
     }
     if (kind === 'button') { const on = attr(el, 'aria-checked') || attr(el, 'aria-expanded') || attr(el, 'aria-selected'); if (on) state = on === 'true' ? ': on' : ': off'; }
     if (kind === 'link') { const href = (el as HTMLAnchorElement).href; if (/^https?:/.test(href) && !domainsOK(href, domains)) state = `: goes to ${new URL(href).hostname}, not allowed`.replace(/[[\]]/g, ''); }
-    add(`[${n} ${kind} ${quote(name, kind === 'checkbox' || kind === 'choice' ? 600 : 300)}${required ? ' (required)' : ''}${off ? ' (turned off)' : ''}${state}]`);
+    add(`[${n} ${kind} ${quote(name, 2000)}${shows}${how}${required ? ' (required)' : ''}${off ? ' (turned off)' : ''}${state}]`);
   }
   /** `named`: inside a label whose control already says the same. */
   function walk(node: Node, named = false) {
-    if (visited++ > 30_000) return;
+    if (visited++ > MOST_NODES) { left.add('rest'); return; }
     if (node.nodeType === 3) { if (!named) add(plain(node.nodeValue ?? '')); return; }
     if (node.nodeType !== 1) return;
     const el = node as HTMLElement, name = tag(el);
@@ -204,9 +265,12 @@ function readPage(next: number, domains: string[]) {
       if (inner?.body) { end(); walk(inner.body); end(); } else if (box.width > 100 && box.height > 50) { end(); lines.push(`[a part from ${URL.canParse(src, document.baseURI) ? cut(new URL(src, document.baseURI).hostname, 100) || 'elsewhere' : 'elsewhere'}, can't be read]`); }
       return;
     }
+    // A check on the whole form: say so, and go on with what is in it.
+    if (el.matches(WIDGET) && wraps(el)) { if (!el.querySelector(`iframe, ${WIDGET}`)) robotLine(el, null); }
     // Some checks keep their frame out of reach. What they leave in the page still shows there is one.
-    if (el.matches(WIDGET) && !el.querySelector('iframe') && el.getBoundingClientRect().height > 20) { robotLine(el, null); return; }
-    const inline = /^(inline|contents)/.test(style(el).display) && name !== 'br';
+    else if (el.matches(WIDGET) && !el.querySelector('iframe') && el.getBoundingClientRect().height > 20) { robotLine(el, null); return; }
+    // Boxes next to each other are often cards, each with a lot in it.
+    const { display } = style(el), inline = name !== 'br' && (/^(inline|contents)$/.test(display) || display.startsWith('inline-') && el.childElementCount < 2 && (el.textContent?.length ?? 0) <= 60);
     if (!inline) end();
     if (/^h[1-6]$/.test(name)) line = '# ';
     if (name === 'li') line = '- ';
@@ -218,8 +282,9 @@ function readPage(next: number, domains: string[]) {
   known = new Map();
   try { if (document.body) walk(document.body); } finally { known = null; }
   end();
+  if (left.has('rest')) lines.push('[the rest of this page was left out, because it is too big]');
   if (CHALLENGE.test(document.title)) waiting = true;
-  return { lines, next, robot: waiting ? 'waiting' as const : done ? 'done' as const : null, faded };
+  return { lines, next: next ?? 0, robot: waiting ? 'waiting' as const : done ? 'done' as const : null, faded, left: [...left] };
 }
 
 function find(n: number): { el: HTMLElement; kind: Kind } {
@@ -236,19 +301,28 @@ function find(n: number): { el: HTMLElement; kind: Kind } {
 
 const tell = (el: Element, event: Event) => el.dispatchEvent(event);
 const opts = { bubbles: true, cancelable: true, composed: true };
+/** In a window that isn't in front, the browser doesn't tell the page about this. */
+function enter(el: HTMLElement) {
+  el.focus({ preventScroll: true });
+  if (!document.hasFocus()) { tell(el, new FocusEvent('focus')); tell(el, new FocusEvent('focusin', { bubbles: true, composed: true })); }
+}
+function leave(el: HTMLElement) {
+  el.blur();
+  if (!document.hasFocus()) { tell(el, new FocusEvent('blur')); tell(el, new FocusEvent('focusout', { bubbles: true, composed: true })); }
+}
 /** Sets the value the way the browser itself does, so pages that keep their own copy notice the change. */
 function setValue(el: HTMLElement, value: string) {
   const proto = { input: HTMLInputElement, textarea: HTMLTextAreaElement, select: HTMLSelectElement }[tag(el) as 'input'].prototype;
-  el.focus({ preventScroll: true });
+  enter(el);
   if (tag(el) !== 'select') tell(el, new KeyboardEvent('keydown', { ...opts, key: value.at(-1) ?? 'Backspace' }));
   Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, value);
   tell(el, tag(el) === 'select' ? new Event('input', opts) : new InputEvent('input', { ...opts, cancelable: false, inputType: 'insertText', data: value }));
   if (tag(el) !== 'select') tell(el, new KeyboardEvent('keyup', { ...opts, key: value.at(-1) ?? 'Backspace' }));
   tell(el, new Event('change', opts));
-  el.blur();
-  if (!document.hasFocus()) { tell(el, new FocusEvent('blur')); tell(el, new FocusEvent('focusout', { bubbles: true, composed: true })); }
 }
-const same = (a: string) => a.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+/** Choices that show right now. More of them after typing means a list of suggestions opened. */
+const lists = () => all(document, `li, [role="option"], ${LIST.split(', ').map((x) => `${x} > *`).join(', ')}`).filter((el) => seen(el) && sized(el)).length;
+const suggests = (el: Element) => el.hasAttribute('list') || el.hasAttribute('aria-autocomplete') || el.hasAttribute('aria-expanded') || !!around(el, '[role="combobox"]') || !!around(el, LIST);
 const lower = (text: string) => plain(text).toLowerCase().replace(/"/g, '\'');
 function option(el: HTMLSelectElement, wanted: string): HTMLOptionElement | undefined {
   const options = [...el.options].filter((o) => !o.disabled), w = lower(wanted);
@@ -259,6 +333,8 @@ const short = (held: string | boolean) => (typeof held === 'string' ? cut(plain(
 function fill(values: Entry[]): Filled[] {
   // Look at all of them first, so a refusal leaves the form as it was.
   const found = values.map((v) => ({ ...v, ...find(v.control) }));
+  if (typing) leave(typing.el);
+  typing = null;
   return found.map(({ control, value, el, kind }, i) => {
     // Filling in one box can change the others.
     if (i) try { find(control); } catch (error) { if (!(error instanceof No)) throw error; return { control, label: '', holds: '', ok: false, problem: error.message }; }
@@ -277,9 +353,14 @@ function fill(values: Entry[]): Filled[] {
       const picked = option(el as unknown as HTMLSelectElement, value);
       if (!picked) return no(`It has no such option. It has: ${cut([...(el as unknown as HTMLSelectElement).options].map((o) => plain(o.text)).filter(Boolean).join('; '), 500)}`);
       setValue(el, picked.value);
+      leave(el);
     } else {
       if (box.readOnly) return no('This box can’t be typed in.');
+      const before = lists(), format = FORMATS[box.type];
       setValue(el, value);
+      if (format && value && !box.value) return no(`This box only takes a ${box.type} written as ${format}.`);
+      // Leaving the last one now would close its list of suggestions.
+      if (i === found.length - 1) typing = { el, lists: before }; else leave(el);
     }
     return { control, label, holds: short(holds(el, kind)), ok: true };
   });
@@ -332,7 +413,7 @@ function guard(el: HTMLElement, domains: string[]) {
   setTimeout(() => off.abort(), 5000);
 }
 
-function press(n: number, domains: string[]): string[] {
+function press(n: number, domains: string[]): { problems: string[]; popup: boolean } {
   const { el, kind } = find(n);
   if (kind === 'box' || kind === 'dropdown') throw new No('wrong_tool', `Control ${n} is a ${kind}. Use browser_fill.`);
   const sent = checkWay(el, kind, domains), problems: string[] = [];
@@ -341,6 +422,7 @@ function press(n: number, domains: string[]): string[] {
     problems.push(...wrong.slice(0, 10).map((f) => `${cut(nameOf(f, kindOf(f)!), 60)}: ${cut(plain(f.validationMessage), 90)}`), ...(wrong.length > 10 ? [`and ${wrong.length - 10} more`] : []));
   }
   stopped = false;
+  pressed = el;
   guard(el, domains);
   el.scrollIntoView({ block: 'center', behavior: 'instant' });
   const at = el.getBoundingClientRect(), spot = { ...opts, view: el.ownerDocument.defaultView, clientX: at.x + at.width / 2, clientY: at.y + at.height / 2, button: 0, detail: 1 };
@@ -349,12 +431,13 @@ function press(n: number, domains: string[]): string[] {
   tell(el, new PointerEvent('pointerup', { ...spot, isPrimary: true })); tell(el, new MouseEvent('mouseup', spot));
   // Some menus are done by now, and gone. Otherwise look again, because the page has had a chance to change things.
   if (el.isConnected && usable(el, kind)) {
-    checkWay(el, kind, domains);
-    find(n);
+    try { checkWay(el, kind, domains); find(n); } catch (error) {
+      throw error instanceof No ? new No(error.code, error.message.replace('Nothing was done with it.', 'It changed just before the click, so it wasn’t clicked.')) : error;
+    }
     el.click();
   }
   if (stopped) { stopped = false; throw new No('wrong_site', ELSEWHERE); }
-  return problems;
+  return { problems, popup: /window\.open\s*\(/.test(attr(around(el, '[onclick]') ?? el, 'onclick')) };
 }
 const base = () => { const b = document.querySelector('base[target]'); return b ? attr(b, 'target') : ''; };
 
@@ -364,12 +447,23 @@ function answer(q: Request): PageAnswer {
   if (!domainsOK(url, q.domains)) return { url: '', code: 'left_site', message: 'This tab is no longer on this broker’s own site, so nothing was read or done. Open the right page again with browser_open.' };
   try {
     switch (q.do) {
-      case 'changes': return { url, stamp: `${performance.timeOrigin}:${changes}`, ready: document.readyState };
-      case 'has': return { url, has: tidy(document.body?.innerText ?? '').toLowerCase().includes(tidy(q.text).toLowerCase()) };
+      case 'changes': return { url, stamp: String(changes), ready: document.readyState, busy: busy(), ...(q.text && { sum: sumOf(lookNow(q.domains).lines) }) };
+      case 'has': {
+        // The text as the agent gets it, so frames and shadow roots are in it, and also as the page itself puts it together.
+        const mine = lookNow(q.domains).lines.join(' ').replace(/\[(?:\d+ )?\w+ "([^"]*)"[^[\]]*\]/g, '$1');
+        return { url, has: [mine, document.body?.innerText ?? ''].some((text) => lower(text).includes(lower(q.text))) };
+      }
+      case 'scroll': {
+        const root = document.scrollingElement, at = root?.scrollTop ?? 0;
+        if (!root || q.to !== undefined) { root?.scrollTo({ top: q.to ?? 0, behavior: 'instant' }); return { url, at, more: false }; }
+        reached = Math.min(reached + innerHeight * 0.9, root.scrollHeight - innerHeight);
+        root.scrollTo({ top: reached, behavior: 'instant' });
+        return { url, at, more: !atEnd() };
+      }
       case 'read': {
         // Before anything counts as seen, because the agent gets this answer instead of the page.
         if (stopped) { stopped = false; throw new No('wrong_site', 'The page tried to send a form to another website, so that was stopped. Read it again before you go on.'); }
-        const { lines, next, robot, faded } = readPage(Math.max(q.next, highest + 1), q.domains);
+        const { lines, next, robot, faded, left } = readPage(Math.max(q.next, highest + 1), q.domains);
         const parts: string[] = [''];
         for (let line of lines) {
           // A very long line goes on in the next part, but never in the middle of a control.
@@ -381,12 +475,17 @@ function answer(q: Request): PageAnswer {
         const part = Math.min(q.part, parts.length);
         // Only what the agent gets to see counts as seen.
         for (const [, n] of parts[part - 1]!.matchAll(/\[(\d+) /g)) { const el = controls.get(Number(n))?.deref(), kind = el && kindOf(el); if (kind) seenAs.set(Number(n), looksLike(el, kind)); }
-        return { url: cut(url, 500), title: cut(plain(document.title), 200), text: parts[part - 1]!.trim(), part, parts: parts.length, next, robot, faded };
+        return { url: cut(url, 500), title: cut(plain(document.title), 200), text: parts[part - 1]!.trim(), part, parts: parts.length, next, robot, faded, hidden: document.hidden, sum: sumOf(lines), left_out: [...left, ...(atEnd() ? [] : ['further_down' as const])] };
       }
-      case 'fill': return { url: cut(url, 500), filled: fill(q.values) };
+      case 'fill': { const filled = fill(q.values); return { url: cut(url, 500), filled, wait: typing ? (suggests(typing.el) ? 1200 : 400) : 200 }; }
+      case 'leave': {
+        const list = !!typing && lists() > typing.lists;
+        if (typing && !list) { leave(typing.el); typing = null; }
+        return { url, list };
+      }
       case 'holds': return { url: cut(url, 500), filled: check(q.values) };
-      case 'press': return { url, problems: press(q.control, q.domains) };
-      case 'back': history.back(); return { url };
+      case 'press': { const sum = sumOf(lookNow(q.domains).lines); return { url, sum, ...press(q.control, q.domains) }; }
+      case 'back': { const sum = sumOf(lookNow(q.domains).lines); history.back(); return { url, sum }; }
     }
   } catch (error) {
     // Anything unexpected could quote the page, so only our own words go back.

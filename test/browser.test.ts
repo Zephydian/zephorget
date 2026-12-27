@@ -75,7 +75,7 @@ async function connectFake(d: Demo, session: { id?: string; secret?: Secret }, s
   return { asked, first };
 }
 
-const SEARCHING = { page: { tab: 1, url: 'https://www.radaris.example/p', title: '', text: '', part: 1, parts: 1, robot: null, faded: false } } satisfies Answer;
+const SEARCHING = { page: { tab: 1, url: 'https://www.radaris.example/p', title: '', text: '', part: 1, parts: 1, robot: null, faded: false, hidden: false, left_out: [] } } satisfies Answer;
 
 test('pairing needs the code, works once, and is remembered', async (t) => {
   const d = await demo(t);
@@ -199,7 +199,7 @@ test('the dashboard holds the extension to the rules', async (t) => {
   const paired = await meet(d, 'pair', (await d.newCode()).secret);
   let where = 'https://www.radaris.example/p';
   const { asked } = await connectFake(d, paired, ['radaris', 'mylife'], (c) => c.do === 'fill' ? { code: 'browser_error', message: 'It stopped' } : c.do === 'tabs' ? { tabs: [{ tab: 1, broker: 'radaris', url: where, title: 'Hi', from_user: false }] }
-    : { page: { tab: 1, url: where, title: 'Results', text: 'Words from the site', part: 1, parts: 1, robot: 'waiting', faded: false } });
+    : { page: { tab: 1, url: where, title: 'Results', text: 'Words from the site', part: 1, parts: 1, robot: 'waiting', faded: false, hidden: false, left_out: [] } });
   assert.equal(await d.state(), 'connected');
   const refused = async (name: string, body: unknown) => (await d.tool(name, body)).data.code;
   for (const url of ['https://evil.test/', 'http://radaris.example/', 'https://radaris.example.evil.test/', 'https://spokeo.example/', 'javascript:alert(1)']) assert.equal(await refused('open', { broker_id: 'radaris', url }), 'wrong_site', url);
@@ -452,4 +452,146 @@ test('a fill that had to wait is checked against the site its tab is on by then'
   await bridge.close();
   await next;
   assert.ok(!asked.some((c) => c.do === 'fill'), 'it never reached the browser');
+});
+
+/** An extension that does nothing by itself, for looking at one moment at a time. */
+async function byHand(d: Demo) {
+  const met = await meet(d, 'pair', (await d.newCode()).secret);
+  let { id, secret } = met, n = 0;
+  const turn = async (said: Partial<FromExtension> = {}) => {
+    const body = JSON.stringify({ ...said, tabs: [{ tab: 1, broker: 'radaris' }] });
+    const { data } = await d.asExtension('turn', { session: id, n: ++n, body, mac: toText(await mix(secret!, ['extension', n, body])) });
+    return data?.body ? (JSON.parse(data.body) as FromDashboard).command : undefined;
+  };
+  const again = async (last: number) => { ({ id, secret } = await meet(d, 'connect', met.pairing!)); n = 0; return turn({ hello: { version: '1', sites: ['radaris'], last } }); };
+  await turn({ hello: { version: '1', sites: ['radaris'], last: 0 } });
+  return { turn, again, pairing: met.pairing! };
+}
+const MAYBE = /may have happened all the same.*Don’t do it again/;
+const soon = () => new Promise((r) => setTimeout(r, 100));
+
+test('one thing at a time, and what nobody waits for any more is never done', async (t) => {
+  const d = await demo(t), { turn } = await byHand(d), { secret } = d.door();
+  const press = (control: number, signal?: AbortSignal) => fetch(`http://127.0.0.1:${d.port}/browser/press`, { method: 'POST', headers: { Authorization: `Bearer ${secret}` }, body: JSON.stringify({ tab: 1, control }), ...(signal && { signal }) }).then((r) => r.status);
+  const first = press(1), one = (await turn())!;
+  const caller = new AbortController(), second = press(2, caller.signal).catch(() => 'gone'), third = press(3);
+  await soon();
+  // While the first is going on, nothing else is handed out.
+  let early: unknown = null;
+  const next = turn({ result: { id: one.id, answer: SEARCHING } }).then((c) => { early = c; return c; });
+  caller.abort();
+  assert.equal(await second, 'gone');
+  assert.equal(await first, 200);
+  const after = (await next)!;
+  assert.ok(early);
+  assert.deepEqual([one.command, after.command], [{ do: 'press', tab: 1, control: 1 }, { do: 'press', tab: 1, control: 3 }], 'the second was given up before its turn');
+  void turn({ result: { id: after.id, answer: SEARCHING } }).catch(() => {});
+  assert.equal(await third, 200);
+});
+
+test('nothing new starts before the last answer is in', async (t) => {
+  const d = await demo(t), { turn, again } = await byHand(d);
+  const first = d.tool('press', { tab: 1, control: 1 }), one = (await turn())!;
+  const second = d.tool('read', { tab: 1 });
+  await soon();
+  let handed: unknown = null;
+  const waiting = turn().then((c) => { handed = c; }, () => {}); // It asks again without having answered.
+  await soon();
+  assert.equal(handed, null);
+  void again(one.id).catch(() => {}); // Only now is it clear that the first one was cut off.
+  assert.equal((await first).data.code, 'interrupted');
+  await waiting;
+  void second.catch(() => {});
+});
+
+test('after the browser starts over, reading is asked again and pressing isn’t', async (t) => {
+  const d = await demo(t), { turn, again } = await byHand(d);
+  const reading = d.tool('read', { tab: 1 }), read = (await turn())!;
+  const resent = await again(read.id).then((c) => c ?? turn());
+  assert.deepEqual([resent!.id, resent!.command.do], [read.id, 'read']);
+  void turn({ result: { id: read.id, answer: SEARCHING } }).catch(() => {});
+  assert.equal((await reading).status, 200);
+  const pressing = d.tool('press', { tab: 1, control: 1 });
+  await soon();
+  const d2 = await again(0).then((c) => c ?? turn());
+  assert.equal(d2!.command.do, 'press', 'it never got there, so it is sent now');
+  void again(d2!.id).catch(() => {});
+  const cut = await pressing;
+  assert.equal(cut.data.code, 'interrupted');
+  assert.match(cut.data.message, MAYBE);
+});
+
+test('once something has reached the browser, every problem says that it may have happened', async (t) => {
+  const answers: Record<string, Answer | { code: string; message: string; maybe?: boolean }> = {
+    left_site: { page: { ...SEARCHING.page, url: 'https://evil.test/' } }, odd_answer: { done: true }, page_failed: { code: 'page_failed', message: 'It didn’t load.', maybe: true },
+  };
+  for (const [code, answer] of Object.entries(answers)) {
+    const d = await demo(t), { turn } = await byHand(d);
+    const pressing = d.tool('press', { tab: 1, control: 1 }), { id } = (await turn())!;
+    void turn({ result: 'code' in answer ? { id, ...answer } : { id, answer } }).catch(() => {});
+    const { data } = await pressing;
+    assert.equal(data.code, code);
+    assert.match(data.message, MAYBE, code);
+  }
+  // Closed in the middle of it. Before it got to the browser, nothing can have happened.
+  const { store, book } = await world(t), bridge = new Bridge({ store, recipes: book, port: () => 4000, company: () => '' }), idle = new AbortController().signal;
+  const asExtension = (what: string, body: unknown) => bridge.extension(what, body, idle).then((data) => ({ status: 200, text: '', data: data as any }));
+  const met = await meet({ port: 4000, asExtension }, 'pair', readCode(bridge.newCode())!.secret);
+  let n = 0;
+  const turn = async (said: Partial<FromExtension>) => { const body = JSON.stringify({ ...said, tabs: [{ tab: 1, broker: 'fakebroker' }] }); return asExtension('turn', { session: met.id, n: ++n, body, mac: toText(await mix(met.secret!, ['extension', n, body])) }); };
+  await turn({ hello: { version: '1', sites: [...book.keys()], last: 0 } });
+  const [sent, queued] = [bridge.tool('press', { tab: 1, control: 1 }), bridge.tool('press', { tab: 1, control: 2 })].map((p) => p.then(() => '', (e: Error) => e.message));
+  await turn({});
+  void bridge.close();
+  assert.match(await sent!, MAYBE);
+  assert.doesNotMatch(await queued!, MAYBE);
+
+  // The same when the dashboard itself goes away under the MCP server.
+  const dir = tempDir(t), server = (await import('node:http')).createServer((req) => { req.on('data', () => {}).on('end', () => req.socket.destroy()); });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => server.close());
+  writeFileSync(join(dir, 'browser-1.json'), JSON.stringify({ port: (server.address() as { port: number }).port, secret: 'x', pid: process.pid }));
+  await assert.rejects(throughDoor(dir)('press', {}), MAYBE);
+});
+
+test('a dashboard in use by an agent stays open, and so does one that waits for the person', async (t) => {
+  let closed = 0;
+  const open = async () => demo(t, { idleMs: 400, onClose: () => { closed++; } });
+  const busy = await open(), secret = busy.door().secret;
+  for (let i = 0; i < 12; i++) { await soon(); assert.equal((await busy.send('/browser/tabs', {}, { Authorization: `Bearer ${secret}` })).status, 409); }
+  assert.equal(closed, 0);
+  for (let i = 0; i < 30 && !closed; i++) await soon();
+  assert.equal(closed, 1, 'and closes once nobody uses it');
+
+  const waits = await open(), { turn } = await byHand(waits);
+  const reading = waits.tool('read', { tab: 1 }), { id } = (await turn())!;
+  let last = turn({ result: { id, answer: { page: { ...SEARCHING.page, robot: 'waiting' } } } });
+  assert.match((await reading).data.needs_user, /robot check/);
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.equal(closed, 1, 'the person is doing a robot check');
+  const solved = waits.tool('read', { tab: 1 }), next = (await last)!;
+  last = turn({ result: { id: next.id, answer: SEARCHING } }).catch(() => undefined);
+  await solved;
+  for (let i = 0; i < 60 && closed < 2; i++) await soon();
+  assert.equal(closed, 2);
+});
+
+test('a browser that is connected to another Zephorget is told apart from one that isn’t there', async (t) => {
+  const d = await demo(t);
+  await meet(d, 'pair', (await d.newCode()).secret);
+  assert.equal(await d.state(), 'paired');
+  for (let i = 0; i < 2; i++) await d.asExtension('open', { how: 'connect', nonce: toText(random()) }); // It asks, and goes no further.
+  assert.equal(await d.state(), 'elsewhere');
+  assert.equal((await d.tool('read', { tab: 1 })).data.code, 'browser_elsewhere');
+});
+
+test('closing Zephorget asks the browser to close the agent’s tabs', async (t) => {
+  const d = await demo(t), { turn } = await byHand(d);
+  const next = turn();
+  await soon();
+  const closing = d.close();
+  const { id, command } = (await next)!;
+  assert.deepEqual(command, { do: 'close' });
+  void turn({ result: { id, answer: { done: true } } }).catch(() => {});
+  await closing;
 });

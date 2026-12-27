@@ -119,6 +119,7 @@ test('Profile: one detail at a time, private ones hidden, the rest untouched', a
 test('Settings: deleting needs the typed words, and can be backed out of', async (t) => {
   const { page } = await open(t);
   await go(page, 'Settings');
+  assert.equal(await page.getByText('Browser extension').count(), 0, 'nobody without the extension hears about it');
   await page.getByRole('switch', { name: 'Remind me when a check is due' }).check();
   await page.getByText('Saved', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Delete…' }).click();

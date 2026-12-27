@@ -23,18 +23,23 @@ declare namespace chrome {
   }
   namespace permissions { function contains(wanted: { origins: string[] }): Promise<boolean> }
   namespace tabs {
-    interface Tab { id?: number; url?: string; pendingUrl?: string; title?: string; status?: string }
+    interface Tab { id?: number; url?: string; pendingUrl?: string; title?: string; status?: string; active?: boolean; windowId?: number; discarded?: boolean }
     const onRemoved: Event<(tabId: number) => void>;
     const onReplaced: Event<(added: number, removed: number) => void>;
-    function create(options: { url: string; active?: boolean }): Promise<Tab>;
+    function create(options: { url: string; active?: boolean; windowId?: number }): Promise<Tab>;
     function get(tabId: number): Promise<Tab>;
-    function update(tabId: number, options: { url: string }): Promise<Tab | undefined>;
+    function update(tabId: number, options: { url?: string; active?: boolean; autoDiscardable?: boolean }): Promise<Tab | undefined>;
     function remove(tabId: number): Promise<void>;
     function query(filter: { active: boolean; currentWindow: boolean }): Promise<Tab[]>;
   }
+  namespace windows {
+    interface Window { id?: number; focused: boolean; tabs?: tabs.Tab[] }
+    function get(windowId: number): Promise<Window>;
+    function create(options: { url: string; focused: boolean }): Promise<Window | undefined>;
+  }
   namespace scripting {
-    type Injection = { target: { tabId: number }; injectImmediately: boolean };
-    function executeScript(what: Injection & { files: string[] }): Promise<unknown>;
+    type Injection = { target: { tabId: number; documentIds?: string[] }; injectImmediately: boolean };
+    function executeScript(what: Injection & { files: string[] }): Promise<{ documentId: string }[]>;
     function executeScript<A, R>(what: Injection & { func: (given: A) => R; args: [A] }): Promise<{ result?: Awaited<R> }[]>;
   }
 }

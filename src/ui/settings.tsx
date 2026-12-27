@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { api, type Settings } from './api.ts';
+import { api, type Settings, type View } from './api.ts';
 import { Oops, useAction, useAgent } from './parts.tsx';
 import { Pick, Row, Saved, Section, Switch } from './rows.tsx';
 import type { ScreenProps } from './screens.tsx';
@@ -21,14 +21,14 @@ function Inbox({ saved, refresh }: { saved: string; refresh: () => void }) {
 }
 
 /** Only there once the browser has our extension. Pairing itself happens on the extension's own page. */
-function Extension({ state, refresh }: { state: 'none' | 'paired' | 'connected'; refresh: () => void }) {
+function Extension({ state, refresh }: { state: View['extension']; refresh: () => void }) {
   const [code, setCode] = useState('');
   const [copied, setCopied] = useState(false);
   const { busy, error, run } = useAction(refresh);
   const get = () => void run(async () => { setCode((await api<{ code: string }>('extension/code', {})).code); setCopied(false); });
   if (state === 'connected' && code) setCode('');
   if (state === 'connected') return <Row title="Browser extension" hint="Connected." />;
-  if (!code) return <Row title="Browser extension" hint={error || (state === 'paired' ? 'Not connected right now. If it stays like this, connect it again.' : 'Installed, but not connected yet.')}><button className="btn calm" type="button" disabled={busy} onClick={get}>Get a code</button></Row>;
+  if (!code) return <Row title="Browser extension" hint={error || (state === 'elsewhere' ? 'Connected to another Zephorget that’s open, or not any more. Close the other one, or connect it again.' : state === 'paired' ? 'Not connected right now. If it stays like this, connect it again.' : 'Installed, but not connected yet.')}><button className="btn calm" type="button" disabled={busy} onClick={get}>Get a code</button></Row>;
   return (
     <div className="editor">
       <label className="field"><span>Code for the browser extension</span><input readOnly value={code} onFocus={(e) => e.target.select()} />

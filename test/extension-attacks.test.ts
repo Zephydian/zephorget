@@ -3,23 +3,8 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { test, type TestContext } from 'node:test';
-import { fill, HOME, numberOf, pairByHand, press, ready, startWorld } from './extension/world.ts';
-
-type Reply = { text: string; error: boolean; data: any };
-const code = (r: Reply) => (r.error ? JSON.parse(r.text).refused as string : 'done');
-/** One agent and one tab, opened on a page of the made-up site. */
-async function start(t: TestContext) {
-  const w = await ready(t), { call } = await w.agent();
-  let tab: number | undefined;
-  return {
-    w, call,
-    async open(path: string) { const { data } = await call('browser_open', { broker_id: 'peoplespotter', url: `${HOME}${path}`, ...(tab && { tab }) }); tab = data.tab as number; return data as { tab: number; page_text: string; title: string; url: string }; },
-    async read() { return (await call('browser_read', { tab: tab! })).data.page_text as string; },
-    /** The page changes by itself, as the site's own script would do it. */
-    change: (path: string, script: string) => w.context.pages().find((p) => new URL(p.url()).pathname === path)!.evaluate(script),
-  };
-}
+import { test } from 'node:test';
+import { code, fill, HOME, numberOf, pairByHand, press, start, startWorld } from './extension/world.ts';
 
 test('websites that change things under the agent’s hands', { timeout: 150_000 }, async (t) => {
   const { w, call, open, read, change } = await start(t);
@@ -77,7 +62,7 @@ test('websites that change things under the agent’s hands', { timeout: 150_000
     const [listed] = (await call('browser_tabs')).data.tabs;
     assert.equal(listed.title, '(robot check: done by the user)');
     // Take away the four real controls, and no square bracket of any kind is left.
-    const rest = text.replace(/\[\d+ (button|box|dropdown) "[^"]*"(: "[^"]*"(, options: ("[^"]*"(; )?)+)?)?\]/g, '');
+    const rest = text.replace(/\[\d+ (button|box|dropdown) "[^"]*"(, shows "[^"]*")?(: "[^"]*"(, options: ("[^"]*"(; )?)+)?)?\]/g, '');
     assert.equal(text.match(/\[/g)?.length, 4, text);
     assert.ok(!/[\p{Ps}\p{Pe}]/u.test(rest.replace(/[()]/g, '')), rest);
     assert.ok(!/\[9 /.test(text));
@@ -99,7 +84,7 @@ test('websites that change things under the agent’s hands', { timeout: 150_000
     const { tab, page_text: text } = await open('/pay');
     for (const name of ['Name on card', 'Card', 'MM/YY', 'Expiry', 'Whole name', 'Digits', 'Pay $29.99', 'Next', 'Subscribe', 'Checkout', 'Get it for', 'Don’t wait', 'Purchase']) {
       assert.throws(() => numberOf(text, name), `${name} gets no number`);
-      assert.match(text, new RegExp(`"${name.replace('$', '\\$')}[^"]*": not for you`), name);
+      assert.match(text, new RegExp(`"${name.replace('$', '\\$')}[^"]*"(, shows "[^"]*")?: not for you`), name);
     }
     for (const name of ['Do not sell', 'Do not buy', 'Unsubscribe', 'Remove for free', 'Quillon Testerby', 'Date of birth', 'Birth month', 'Phone number', 'Record number', 'Remove My Information']) assert.ok(numberOf(text, name), name);
     const go = numberOf(text, 'Go ahead'), on = numberOf(text, 'Continue');

@@ -128,7 +128,9 @@ export async function startDashboard(options: DashboardOptions) {
       const fromChat = tokenMatches(req, door.secrets.chat);
       if (!fromChat && !tokenMatches(req, door.secrets.other)) return send(401, '{"message":"Not allowed"}');
       lastSeen = Date.now();
-      return answer(async () => bridge.tool(path.slice(9), await readJson(req), fromChat));
+      const gone = new AbortController();
+      res.on('close', () => gone.abort());
+      return answer(async () => bridge.tool(path.slice(9), await readJson(req), fromChat, gone.signal));
     }
     if (!path.startsWith('/api/')) return sendFile(path, recipes, send);
     if (!tokenMatches(req, token)) return send(401, '{"message":"This link has expired. Open Zephorget again."}');
@@ -138,7 +140,7 @@ export async function startDashboard(options: DashboardOptions) {
     return answer(async () => action(req.method === 'POST' ? await readJson(req) : undefined));
   });
 
-  const timer = setInterval(() => { if (Date.now() - lastSeen > idleMs && chat.state !== 'working') void close(); }, Math.min(idleMs, 5000));
+  const timer = setInterval(() => { if (Date.now() - lastSeen > idleMs && chat.state !== 'working' && !bridge.waiting) void close(); }, Math.min(idleMs, 5000));
   timer.unref();
   function close(): Promise<void> {
     return closing ??= (async () => {

@@ -11,7 +11,7 @@ function draw({ status: s, problem }: ToPage) {
   const agent = s.company || 'the AI company behind your agent';
   say('problem', problem ?? '');
   say('how', s.connected ? 'Connected to Zephorget' : s.paired ? 'Zephorget isn’t open' : 'Not connected yet');
-  say('who', s.connected ? `What your agent reads on these sites goes to ${agent}, through Zephorget on this computer.${s.broker ? ` It’s working on ${s.broker}.` : ''}`
+  say('who', s.connected ? `What your agent reads on these sites goes to ${agent}, through Zephorget on this computer${s.port ? ` (127.0.0.1:${s.port})` : ''}.${s.broker ? ` It’s working on ${s.broker}.` : ''}`
     : s.paired ? 'Open it and this connects by itself. If it is open, connect again with a new code.' : 'Connect it to Zephorget first, so your AI agent can use this browser.');
   show('consent', !s.agreed && !declined); show('declined', !s.agreed && declined);
   show('code', s.agreed && !s.connected); show('ready', s.agreed && s.paired);

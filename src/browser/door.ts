@@ -3,6 +3,7 @@ import { closeSync, openSync, readdirSync, readFileSync, rmSync, statSync, write
 import { Agent, request } from 'node:http';
 import { join } from 'node:path';
 import { Refusal } from '../core/errors.ts';
+import { UNSURE } from './protocol.ts';
 
 /**
  * How the MCP server reaches the open dashboard's browser, and nothing else of it. Each open dashboard leaves a file only
@@ -38,14 +39,14 @@ export function makeDoor(dir: string) {
   };
 }
 
-export type BrowserCall = (tool: string, input: unknown) => Promise<unknown>;
+export type BrowserCall = (tool: string, input: unknown, signal?: AbortSignal) => Promise<unknown>;
 
 /** The MCP server's side. The chat names its own dashboard's file; started by hand, the newest one that is open is used. */
 export function throughDoor(dir: string, file?: string): BrowserCall {
-  return async (tool, input) => {
+  return async (tool, input, signal) => {
     const door = file ? read(file) : doors(dir).map((path) => ({ door: read(path), at: age(path) })).filter((d) => d.door).sort((a, b) => b.at - a.at)[0]?.door;
     if (!door) throw closed();
-    const { status, data } = await post(door, `/browser/${tool}`, input);
+    const { status, data } = await post(door, `/browser/${tool}`, input, signal);
     if (status === 200) return data;
     if (status === 409 && typeof data.code === 'string') throw new Refusal(data.code, String(data.message));
     if (status === 400) throw new Refusal('bad_input', 'Those details don’t fit this tool');
@@ -56,15 +57,20 @@ export function throughDoor(dir: string, file?: string): BrowserCall {
 const age = (path: string) => { try { return statSync(path).mtimeMs; } catch { return 0; } };
 const closed = () => new Refusal('dashboard_closed', 'Zephorget isn’t open, so there is no browser to use. The user needs to open it with “npx zephorget” and keep the page open.');
 
+/** Zephorget was reached and then went away. */
+const cutOff = () => new Refusal('dashboard_closed', `Zephorget was closed in the middle of that. ${UNSURE}`);
+
 /** With an agent of its own, so a proxy set for this computer never sees it. */
-function post({ port, secret }: Door, path: string, input: unknown): Promise<{ status: number; data: Record<string, unknown> }> {
+function post({ port, secret }: Door, path: string, input: unknown, signal?: AbortSignal): Promise<{ status: number; data: Record<string, unknown> }> {
   return new Promise((done, fail) => {
-    const req = request({ host: '127.0.0.1', port, path, method: 'POST', agent: new Agent(), headers: { Authorization: `Bearer ${secret}`, 'Content-Type': 'application/json' } }, (res) => {
+    let reached = false;
+    const lost = () => fail(reached ? cutOff() : closed());
+    const req = request({ host: '127.0.0.1', port, path, method: 'POST', signal, agent: new Agent(), headers: { Authorization: `Bearer ${secret}`, 'Content-Type': 'application/json' } }, (res) => {
       let text = '';
-      res.setEncoding('utf8').on('data', (c: string) => { text += c; }).on('error', () => fail(closed())).on('end', () => {
-        try { done({ status: res.statusCode!, data: JSON.parse(text) as Record<string, unknown> }); } catch { fail(closed()); }
+      res.setEncoding('utf8').on('data', (c: string) => { text += c; }).on('error', lost).on('end', () => {
+        try { done({ status: res.statusCode!, data: JSON.parse(text) as Record<string, unknown> }); } catch { lost(); }
       });
     });
-    req.on('error', () => fail(closed())).end(JSON.stringify(input));
+    req.on('socket', (socket) => socket.once('connect', () => { reached = true; })).on('error', lost).end(JSON.stringify(input));
   });
 }

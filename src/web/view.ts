@@ -23,8 +23,8 @@ export interface View {
   logos: string[];
   /** False where reminders don't exist yet. */
   can_remind: boolean;
-  /** Zephorget's own browser extension: never paired, paired but not there right now, or there. */
-  extension: 'none' | 'paired' | 'connected';
+  /** Zephorget's own browser extension: never paired, paired but not there right now, there for another Zephorget, or there for us. */
+  extension: 'none' | 'paired' | 'connected' | 'elsewhere';
 }
 
 const STALE_DAYS = 120;

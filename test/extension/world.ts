@@ -149,3 +149,18 @@ export async function pairAgain({ page, context, extension }: World) {
   await own.getByRole('button', { name: 'Connect', exact: true }).click();
   return own;
 }
+
+export type Reply = { text: string; error: boolean; data: any };
+export const code = (r: Reply) => (r.error ? JSON.parse(r.text).refused as string : 'done');
+/** One agent and one tab, opened on a page of the made-up site. */
+export async function start(t: TestContext, options: SiteOptions = {}) {
+  const w = await ready(t, options), { call } = await w.agent();
+  let tab: number | undefined;
+  return {
+    w, call,
+    async open(path: string) { const { data } = await call('browser_open', { broker_id: 'peoplespotter', url: `${HOME}${path}`, ...(tab && { tab }) }); tab = data.tab as number; return data as { tab: number; page_text: string; title: string; url: string }; },
+    async read() { return (await call('browser_read', { tab: tab! })).data.page_text as string; },
+    /** The page changes by itself, as the site's own script would do it. */
+    change: (path: string, script: string) => w.context.pages().find((p) => new URL(p.url()).pathname === path)!.evaluate(script),
+  };
+}

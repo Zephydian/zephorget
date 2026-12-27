@@ -4,7 +4,7 @@
  */
 import {
   fits, HOLD_MS, mix, PAGE_MS, proofOf, random, readCode, secretOf, sessionOf, fromText, toText,
-  type Answer, type Command, type Entry, type Envelope, type Filled, type FromDashboard, type FromExtension, type Meeting, type PageInfo, type SiteInfo, type TabInfo,
+  type After, type Answer, type Command, type Entry, type Envelope, type Filled, type FromDashboard, type FromExtension, type Meeting, type PageInfo, type SiteInfo, type TabInfo,
 } from '../browser/protocol.ts';
 import { hostAllowed } from '../core/hosts.ts';
 import type { Ask, PageAnswer, Request } from './page.ts';
@@ -12,18 +12,26 @@ import { cut, plain } from './text.ts';
 
 type Secret = Uint8Array<ArrayBuffer>;
 /** One of our tabs. `next` is its next control number: they are never used twice in a tab. */
-interface Own { id: number; broker: string; next: number; from_user: boolean }
-interface State { port: number | null; tabs: Record<string, Own>; nextTab: number; /** The last command that arrived. */ last: number; /** The site the agent used last. */ broker: string | null }
+interface Own {
+  id: number; broker: string; next: number; from_user: boolean;
+  /** The page that was there when an address was opened. It's never shown as if it were the new one. */ old?: string;
+  /** What the agent saw last, in short. */ sum?: string;
+  /** Pressed without a clear result yet, so it isn't pressed again before the agent has looked. */ pressed?: { doc: string; control: number };
+  /** The person is asked to do a robot check here. */ waiting?: boolean;
+  /** Pages already scrolled through once. */ scrolled?: string;
+}
+interface State { port: number | null; tabs: Record<string, Own>; nextTab: number; /** The last command that arrived. */ last: number; /** The site the agent used last. */ broker: string | null; /** The window the agent's tabs are in. */ window?: number }
 /** What the extension's own pages show. */
-export interface Status { agreed: boolean; paired: boolean; connected: boolean; company: string; broker: string | null }
+export interface Status { agreed: boolean; paired: boolean; connected: boolean; company: string; broker: string | null; /** Which Zephorget, when more than one is open. */ port: number | null }
 export type FromPage = { do: 'status' } | { do: 'agree' } | { do: 'pair'; code: string } | { do: 'disconnect' } | { do: 'give' };
 export type ToPage = { status: Status; problem?: string };
 
-class No extends Error { readonly code: string; constructor(code: string, message: string) { super(message); this.code = code; } }
+/** `maybe`: it had already started, so nobody can be sure that it didn't happen. */
+class No extends Error { readonly code: string; readonly maybe: boolean; constructor(code: string, message: string, maybe = false) { super(message); this.code = code; this.maybe = maybe; } }
+const STILL_LOADING = () => new No('still_loading', 'The page you opened hasn’t come yet, so there is nothing to read. Use browser_wait, and don’t open it again.');
 const MAX_TABS = 20;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const LEFT = 'This tab went to a website that isn’t this broker’s own, so it can’t be read or used there. Open the right page again with browser_open, or close the tab.';
-const UNSURE = 'so it may or may not have happened. Read the page before you do anything else.';
 
 let state: State = { port: null, tabs: {}, nextTab: 1, last: 0, broker: null };
 let company = '', connected = false;
@@ -90,8 +98,16 @@ function begin(port: number, session: { id: string; secret: Secret }) {
     connected = false;
     // A dropped connection is tried again at once. If Zephorget is gone, its page says hello next time.
     await sleep(300);
-    if (talk === mine && !await connect(port) && talk === mine) { state.port = null; await save(); await chrome.alarms.clear('connect'); }
+    for (let tries = 0; talk === mine && tries < 3; tries++) { if (await connect(port)) return; await sleep(500); }
+    if (talk === mine) await gone();
   });
+}
+
+/** Zephorget was closed. Its tabs go too, except one where the person is in the middle of a robot check: that is left to them. */
+async function gone() {
+  state.port = null;
+  await closeTabs((_, t) => !t.waiting);
+  await Promise.all([save(), chrome.alarms.clear('connect')]);
 }
 
 /** One question at a time: hand in the last result, get the next command. */
@@ -100,7 +116,7 @@ async function converse(port: number, session: { id: string; secret: Secret }, c
   for (let n = 1; current(); n++) {
     const tabs = Object.entries(state.tabs).map(([tab, t]) => ({ tab: Number(tab), broker: t.broker }));
     // Zephorget takes no more than 100 KB at once, and would hang up on us.
-    if (said.result && new TextEncoder().encode(JSON.stringify(JSON.stringify(said))).length > 90_000) said.result = { id: said.result.id, code: 'too_long', message: `The answer from this page was too long to pass on, ${UNSURE}` };
+    if (said.result && new TextEncoder().encode(JSON.stringify(JSON.stringify(said))).length > 90_000) said.result = { id: said.result.id, code: 'too_long', message: 'The answer from this page was too long to pass on.', maybe: true };
     const body = JSON.stringify({ ...said, tabs } satisfies FromExtension);
     const reply = await post(port, 'turn', { session: session.id, n, body, mac: toText(await mix(session.secret, ['extension', n, body])) }) as unknown as Envelope;
     if (reply.n !== n || !await fits(session.secret, ['dashboard', n, reply.body], reply.mac) || !current()) return;
@@ -108,7 +124,7 @@ async function converse(port: number, session: { id: string; secret: Secret }, c
     if (name !== company) { company = name; await chrome.storage.local.set({ company }); }
     said = {};
     if (command) { state.last = command.id; await save(); }
-    if (command) said.result = await perform(command.command).then((answer) => ({ id: command.id, answer }), (error: unknown) => ({ id: command.id, ...(error instanceof No ? { code: error.code, message: error.message } : { code: 'browser_error', message: `The browser couldn’t finish that, ${UNSURE}` }) }));
+    if (command) said.result = await perform(command.command).then((answer) => ({ id: command.id, answer }), (error: unknown) => ({ id: command.id, ...(error instanceof No ? { code: error.code, message: error.message, maybe: error.maybe } : { code: 'browser_error', message: 'The browser couldn’t finish that.', maybe: true }) }));
     await save(); // Also tells the browser that the worker is still busy.
     // Forget first and then say so, so that it's true.
     if (command?.command.do === 'forget') { await disconnect(); await post(port, 'turn', await sign(session, n + 1, said)).catch(() => {}); return; }
@@ -119,9 +135,9 @@ async function sign({ id, secret }: { id: string; secret: Secret }, n: number, s
   return { session: id, n, body, mac: toText(await mix(secret, ['extension', n, body])) };
 }
 
-async function closeTabs(which: (number: number) => boolean = () => true) {
+async function closeTabs(which: (number: number, tab: Own) => boolean = () => true) {
   for (const [number, t] of Object.entries(state.tabs)) {
-    if (!which(Number(number))) continue;
+    if (!which(Number(number), t)) continue;
     delete state.tabs[number];
     if (!t.from_user) await chrome.tabs.remove(t.id).catch(() => {}); // A page the person opened is theirs to close.
   }
@@ -148,20 +164,32 @@ function own(tab: number): Own {
   return found;
 }
 /** Asks the page. The page checks for itself that it's on the right site. */
-async function inPage(tab: Own, ask: Ask): Promise<PageAnswer> {
-  const domains = site(tab.broker).domains, where = { target: { tabId: tab.id }, injectImmediately: true };
-  const { url } = await chrome.tabs.get(tab.id).catch(() => { throw new No('unknown_tab', 'That tab was closed.'); });
+async function inPage(tab: Own, ask: Ask): Promise<PageAnswer & { doc: string }> {
+  const domains = site(tab.broker).domains, acts = ['press', 'fill', 'back'].includes(ask.do);
+  const now = await chrome.tabs.get(tab.id).catch(() => { throw new No('unknown_tab', 'That tab was closed.'); });
+  if (now.discarded) throw new No('tab_asleep', 'The browser put this tab to sleep, so its page is gone. Open it again with browser_open.');
+  if (now.pendingUrl && hostAllowed(now.pendingUrl, domains) && !(now.url && hostAllowed(now.url, domains))) throw STILL_LOADING();
   // The browser only tells us addresses of sites on our list, so an unknown one is never allowed.
-  if (!url || !hostAllowed(url, domains)) throw new No('left_site', LEFT);
+  if (!now.url || !hostAllowed(now.url, domains)) throw new No('left_site', LEFT);
   const work = (async () => {
-    await chrome.scripting.executeScript({ ...where, files: ['page.js'] });
-    return (await chrome.scripting.executeScript({ ...where, func: (q: Request) => globalThis.zephorgetPage?.(q), args: [{ ...ask, domains }] }))[0]?.result;
+    const [frame] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, injectImmediately: true, files: ['page.js'] });
+    const doc = frame!.documentId;
+    if (doc === tab.old) {
+      throw now.status === 'complete' && !now.pendingUrl ? new No('page_failed', 'That address didn’t open a page. The tab still shows what was there before, so that isn’t passed on. Open an address again with browser_open.')
+        : STILL_LOADING();
+    }
+    // Only this very page, even if another one is taking its place right now.
+    const [done] = await chrome.scripting.executeScript({ target: { tabId: tab.id, documentIds: [doc] }, injectImmediately: true, func: (q: Request) => globalThis.zephorgetPage?.(q), args: [{ ...ask, domains }] });
+    return done?.result && { ...done.result, doc };
   })();
-  const answer = await Promise.race([work, sleep(8000).then(() => { throw new No('page_stuck', `The page isn’t answering, ${UNSURE} It may be showing a message that only the user can close.`); })]);
-  if (!answer) throw new No('page_changed', `The page changed in the middle of that, ${UNSURE}`);
-  if (answer.code) throw new No(answer.code, answer.message ?? '');
+  const answer = await Promise.race([work, sleep(8000).then(() => { throw new No('page_stuck', 'The page isn’t answering. It may be showing a message that only the user can close.', acts); })]);
+  if (!answer) throw new No('page_changed', 'The page changed in the middle of that.', acts);
+  if (answer.code) throw new No(answer.code, answer.message ?? '', answer.code === 'page_error' && acts);
   return answer;
 }
+const look = (tab: Own, text = false) => inPage(tab, { do: 'changes', text }).catch((error: unknown) => { if (error instanceof No && ['left_site', 'unknown_tab', 'tab_asleep'].includes(error.code)) throw error; return null; });
+/** A finished page in a loading tab is the old one, about to be replaced. */
+const leaving = (now: chrome.tabs.Tab, ready?: DocumentReadyState) => !!now.pendingUrl || (now.status === 'loading' && ready === 'complete');
 
 /** Waits until the page has loaded and stopped changing, or long enough. */
 async function settle(tab: Own, ms = 12_000) {
@@ -172,31 +200,103 @@ async function settle(tab: Own, ms = 12_000) {
     const now = await chrome.tabs.get(tab.id).catch(() => { throw new No('unknown_tab', 'That tab was closed.'); });
     const complete = now.status === 'complete' && !now.pendingUrl;
     if (complete && (!now.url || !hostAllowed(now.url, site(tab.broker).domains))) throw new No('left_site', LEFT);
-    const { stamp = '', ready = 'loading' } = await inPage(tab, { do: 'changes' }).catch((): Partial<PageAnswer> => ({}));
+    const { stamp = '', ready = 'loading', doc = '' } = await inPage(tab, { do: 'changes' }).catch((): Partial<PageAnswer & { doc: string }> => ({}));
     if (complete) loaded ||= Date.now();
-    quiet = stamp && stamp === last ? quiet + 1 : 0;
-    last = stamp;
-    // Some pages never stop loading ads, and some never stop moving. A finished page in a loading tab is the old one, about to be replaced.
+    quiet = stamp && doc + stamp === last ? quiet + 1 : 0;
+    last = doc + stamp;
+    // Some pages never stop loading ads, and some never stop moving.
     if (quiet >= (complete && ready !== 'loading' ? 2 : ready === 'interactive' ? 12 : Infinity)) return;
     if (loaded && Date.now() - loaded > 4000) return;
     await sleep(200);
   }
 }
 
-async function page(number: number, extra: { part?: number; found?: boolean; problems?: string[] } = {}): Promise<Answer> {
+/** Waits for what a press or going back does: another page, something new on this one, or nothing for long enough. */
+async function outcome(tab: Own, was: { doc: string; sum?: string }): Promise<After> {
+  const start = Date.now(), past = (ms: number) => Date.now() - start > ms;
+  let last = '', quiet = 0, after: After = 'same';
+  await sleep(300);
+  while (!past(15_000)) {
+    const now = await chrome.tabs.get(tab.id).catch(() => { throw new No('unknown_tab', 'That tab was closed.'); });
+    const seen = await look(tab);
+    if (seen && seen.doc !== was.doc) { await settle(tab, 9000); return 'new'; }
+    // Nothing to see, or another page on its way: that decides it, so wait for it.
+    if (seen && !leaving(now, seen.ready)) {
+      quiet = seen.stamp === last ? quiet + 1 : 0;
+      last = seen.stamp!;
+      if (quiet >= 2 || past(4000)) {
+        after = (await look(tab, true))?.sum === was.sum ? 'same' : 'changed';
+        if (after === 'changed' ? !seen.busy || past(8000) : past(seen.busy ? 8000 : 5000)) return after;
+      }
+    }
+    await sleep(200);
+  }
+  return after;
+}
+
+/** Once down and back up, for what only loads when it comes into view. A page that keeps growing gets further each time it's read. */
+async function scrollThrough(tab: Own) {
+  const first = await inPage(tab, { do: 'scroll' });
+  for (let more = first.more, i = 0; more && i < 25; i++) { await sleep(60); more = (await inPage(tab, { do: 'scroll' })).more; }
+  await sleep(150);
+  await inPage(tab, { do: 'scroll', to: first.at });
+}
+
+async function page(number: number, extra: { part?: number; found?: boolean; problems?: string[]; after?: After; popup?: boolean } = {}): Promise<Answer> {
   const tab = own(number);
+  await show(tab);
   const read = () => inPage(tab, { do: 'read', next: tab.next, part: extra.part ?? 1 });
-  const p = await read().catch(async (error: unknown) => {
+  const full = async () => {
+    const p = await read();
+    tab.next = p.next!;
+    if (p.hidden || !p.left_out!.includes('further_down') || (extra.part ?? 1) > 1) return p;
+    await scrollThrough(tab);
+    await settle(tab, 2500);
+    return read();
+  };
+  const p = await full().catch(async (error: unknown) => {
     if (error instanceof No && error.code !== 'page_changed') throw error;
     // The page moved on while it was being read. Reading is harmless, so once more.
     await settle(tab, 5000);
-    return read().catch((e: unknown) => { throw e instanceof No ? e : new No('page_failed', 'The page didn’t load. The site may be down, or it may be blocking the browser.'); });
+    return full().catch((e: unknown) => { throw e instanceof No ? e : new No('page_failed', 'The page didn’t load. The site may be down, or it may be blocking the browser.'); });
   });
-  tab.next = p.next!;
+  const now = await chrome.tabs.get(tab.id).catch(() => null), ready = (await look(tab))?.ready;
+  const { found, problems, after, popup } = extra;
+  // Only a page something was pressed on can be on its way out. Others may be loading ads.
+  const loading = !!tab.pressed && tab.pressed.doc === p.doc && !!now && leaving(now, ready);
+  Object.assign(tab, { next: p.next!, sum: p.sum, waiting: p.robot === 'waiting' });
+  delete tab.old;
   await save();
-  const { found, problems } = extra;
-  return { page: { tab: number, url: p.url, title: p.title!, text: p.text!, part: p.part!, parts: p.parts!, robot: p.robot!, faded: !!p.faded, ...(found !== undefined && { found }), ...(problems?.length && { problems }) } satisfies PageInfo };
+  return { page: {
+    tab: number, url: p.url, title: p.title!, text: p.text!, part: p.part!, parts: p.parts!, robot: p.robot!, hidden: !!p.hidden, faded: !!p.faded, left_out: p.left_out!,
+    ...(found !== undefined && { found }), ...(problems?.length && { problems }), ...(after && { after }), ...(loading && { loading }), ...(popup && { popup }),
+  } satisfies PageInfo };
 }
+
+/** The agent's tabs share a window of their own, where they can be in front without taking the person's place. */
+async function newTab(url: string): Promise<number> {
+  const mine = state.window === undefined ? null : await chrome.windows.get(state.window).catch(() => null);
+  let id: number | undefined;
+  if (mine) ({ id } = await chrome.tabs.create({ windowId: mine.id, url, active: !mine.focused }));
+  else {
+    const made = await chrome.windows.create({ url, focused: false }).catch(() => undefined);
+    state.window = made?.id;
+    id = made?.tabs?.[0]?.id ?? (await chrome.tabs.create({ url, active: false })).id;
+  }
+  return id!;
+}
+/** Puts a tab in front in the agent's window, unless the person is using that one right now. */
+async function show(tab: Own) {
+  const now = await chrome.tabs.get(tab.id).catch(() => null);
+  if (!now || now.active || state.window === undefined || now.windowId !== state.window) return;
+  if (await chrome.windows.get(state.window).then((w) => w.focused, () => true)) return;
+  await chrome.tabs.update(tab.id, { active: true }).catch(() => {});
+  await sleep(300); // For what the page only draws in front.
+}
+/** The browser may put tabs to sleep to save memory, and everything typed there would be gone. */
+const keepAwake = (id: number) => chrome.tabs.update(id, { autoDiscardable: false }).catch(() => {});
+/** For everything that goes wrong once something has started. */
+const begun = (error: unknown): never => { throw error instanceof No ? new No(error.code, error.message, true) : new No('browser_error', 'The browser couldn’t finish that.', true); };
 
 async function perform(c: Command): Promise<Answer> {
   if (c.do === 'open') {
@@ -206,20 +306,23 @@ async function perform(c: Command): Promise<Answer> {
     if (!await chrome.permissions.contains({ origins: domains.map((d) => `https://*.${d}/*`) })) throw new No('site_off', `The user’s browser doesn’t let the Zephorget extension use ${name}. They can allow it in the extension’s settings, under site access.`);
     let number = c.tab;
     if (number !== undefined) {
-      const tab = own(number);
+      const tab = own(number), doc = (await look(tab).catch(() => null))?.doc, { url } = await chrome.tabs.get(tab.id);
+      // An address that only differs after the # stays on the same page.
+      const stays = url !== undefined && c.url.includes('#') && url.split('#')[0] === c.url.split('#')[0] && url !== c.url;
       tab.broker = c.broker;
+      if (doc && !stays) tab.old = doc;
+      delete tab.pressed; delete tab.sum;
       await save();
-      await chrome.tabs.update(tab.id, { url: c.url });
+      await chrome.tabs.update(tab.id, { url: c.url }).catch(begun);
     } else {
       if (Object.keys(state.tabs).length >= MAX_TABS) throw new No('too_many_tabs', `You already have ${MAX_TABS} tabs open. Close some with browser_close, or open the page in one of them.`);
       number = state.nextTab++;
-      const { id } = await chrome.tabs.create({ url: c.url, active: false });
-      state.tabs[number] = { id: id!, broker: c.broker, next: 1, from_user: false };
+      state.tabs[number] = { id: await newTab(c.url), broker: c.broker, next: 1, from_user: false };
     }
     state.broker = c.broker;
     await save();
-    await settle(own(number));
-    return page(number);
+    await keepAwake(own(number).id);
+    return settle(own(number), 22_000).then(() => page(number)).catch(begun);
   }
   if (c.do === 'tabs') {
     const tabs = await Promise.all(Object.entries(state.tabs).map(async ([number, t]): Promise<TabInfo | null> => {
@@ -236,41 +339,61 @@ async function perform(c: Command): Promise<Answer> {
   const tab = own(c.tab);
   state.broker = tab.broker;
   switch (c.do) {
-    case 'read': return page(c.tab, { part: c.part });
+    case 'read': {
+      const answer = await page(c.tab, { part: c.part });
+      if (!('page' in answer) || !answer.page.loading) await looked(tab);
+      return answer;
+    }
     case 'fill': return fill(tab, c.values);
     case 'press': {
-      const { problems } = await inPage(tab, { do: 'press', control: c.control });
-      await settle(tab);
-      return page(c.tab, { problems });
+      if (tab.pressed?.control === c.control && (await look(tab))?.doc === tab.pressed.doc) throw new No('pressed_already', `You pressed control ${c.control} a moment ago, and it isn’t clear yet what it did. It wasn’t pressed again. Use browser_wait first, and see what happened.`);
+      await show(tab);
+      const doc = (await look(tab))?.doc;
+      if (doc) { tab.pressed = { doc, control: c.control }; await save(); }
+      const was = await inPage(tab, { do: 'press', control: c.control }).catch((error: unknown) => { if (error instanceof No && !error.maybe) delete tab.pressed; throw error; });
+      return outcome(tab, was).then(async (after) => {
+        // The browser itself keeps a form with mistakes in it from being sent.
+        const kept = after === 'same' && !!was.problems?.length;
+        const answer = await page(c.tab, { problems: was.problems, ...(!kept && { after }), popup: was.popup && after === 'same' });
+        if ((after !== 'same' || kept) && 'page' in answer && !answer.page.loading && !(await look(tab))?.busy) await looked(tab);
+        return answer;
+      }).catch(begun);
     }
     case 'back': {
-      await inPage(tab, { do: 'back' });
-      await settle(tab);
-      return page(c.tab);
+      const was = await inPage(tab, { do: 'back' });
+      return outcome(tab, was).then((after) => page(c.tab, { after })).catch(begun);
     }
     case 'wait': {
-      const until = Date.now() + Math.min(c.seconds * 1000, PAGE_MS - 10_000);
-      const look = () => inPage(tab, c.text ? { do: 'has', text: c.text } : { do: 'changes' }).catch((e: unknown) => { if (e instanceof No && ['left_site', 'unknown_tab'].includes(e.code)) throw e; return null; });
-      const first = (await look())?.stamp;
+      const until = Date.now() + Math.min(c.seconds * 1000, PAGE_MS - 10_000), first = tab.sum;
+      await show(tab);
       let found = false;
       while (!found && Date.now() < until) {
-        const now = await look();
-        found = c.text ? !!now?.has : !!now && now.stamp !== first;
-        if (!found) await sleep(300);
+        const now = await chrome.tabs.get(tab.id).catch(() => null), seen = await look(tab, !c.text);
+        // What is on a page that is about to go doesn't count.
+        const going = !!now && !!tab.pressed && tab.pressed.doc === seen?.doc && leaving(now, seen.ready);
+        if (seen && !going) found = c.text ? !!(await inPage(tab, { do: 'has', text: c.text }).catch(() => null))?.has : seen.sum !== first;
+        if (!found) await sleep(400);
       }
       if (found) await settle(tab, 4000);
-      return page(c.tab, c.text ? { found } : {});
+      const answer = await page(c.tab, c.text ? { found } : {});
+      if (!('page' in answer) || !answer.page.loading) await looked(tab);
+      return answer;
     }
   }
 }
+/** The agent has seen how it is now, so it may press the same thing again. */
+const looked = (tab: Own) => { delete tab.pressed; return save(); };
 
 async function fill(tab: Own, values: Entry[]): Promise<Answer> {
-  const { filled = [], url } = await inPage(tab, { do: 'fill', values });
-  await sleep(200);
+  await show(tab);
+  const { filled = [], url, wait = 200 } = await inPage(tab, { do: 'fill', values });
+  await sleep(wait);
+  const { list } = await inPage(tab, { do: 'leave' }).catch(begun);
+  await sleep(150);
   const wrong = new Map(filled.filter((f) => !f.ok).map((f) => [f.control, f]));
-  const after = await inPage(tab, { do: 'holds', values: values.filter((v) => !wrong.has(v.control)) });
+  const after = await inPage(tab, { do: 'holds', values: values.filter((v) => !wrong.has(v.control)) }).catch(begun);
   const now = new Map<number, Filled>(after.filled!.map((f) => [f.control, f]));
-  return { url, filled: filled.map((f) => wrong.get(f.control) ?? now.get(f.control)!) };
+  return { url, filled: filled.map((f) => wrong.get(f.control) ?? now.get(f.control)!), ...(list && { list }) };
 }
 
 // ── The extension's own pages, and Zephorget's page ──
@@ -283,6 +406,7 @@ async function give() {
   const { name, domains } = site(state.broker);
   if (!now?.id || !now.url || !hostAllowed(now.url, domains)) throw new No('', `Your agent is working on ${name}, and this page isn’t on that site.`);
   if (!Object.values(state.tabs).some((t) => t.id === now.id)) state.tabs[state.nextTab++] = { id: now.id, broker: state.broker, next: 1, from_user: true };
+  await keepAwake(now.id);
   await save();
 }
 
@@ -296,7 +420,7 @@ async function pair(code: string) {
   begin(read.port, met);
 }
 
-const status = async (): Promise<Status> => ({ agreed: !!await kept('agreed'), paired: !!await kept('secret'), connected, company: company || (await kept<string>('company') ?? ''), broker: state.broker && SITES[state.broker] ? SITES[state.broker]!.name : null });
+const status = async (): Promise<Status> => ({ agreed: !!await kept('agreed'), paired: !!await kept('secret'), connected, company: company || (await kept<string>('company') ?? ''), broker: state.broker && SITES[state.broker] ? SITES[state.broker]!.name : null, port: connected ? state.port : null });
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   // Only our own pages. Scripts inside websites come with the website's address instead.
@@ -325,7 +449,7 @@ chrome.runtime.onMessageExternal.addListener((_, sender, reply) => {
   if (port) void started.then(() => connect(Number(port)));
 });
 
-const wake = () => void started.then(() => { if (state.port && !connected) void connect(state.port).then((ok) => { if (!ok) void chrome.alarms.clear('connect'); }); });
+const wake = () => void started.then(() => { if (state.port && !connected) void connect(state.port).then((ok) => { if (!ok && state.port) void gone(); }); });
 chrome.alarms.onAlarm.addListener(wake);
 chrome.tabs.onRemoved.addListener((id) => void started.then(() => forgetTab(id)));
 chrome.tabs.onReplaced.addListener((added, removed) => void started.then(() => { for (const t of Object.values(state.tabs)) if (t.id === removed) t.id = added; return save(); }));

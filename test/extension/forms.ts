@@ -66,6 +66,29 @@ export async function formPages(): Promise<{ more: RequestListener extends (...a
       <button onclick="fetch('/paid')">Pay $29.99 now</button> <button onclick="fetch('/paid')" aria-label="Next">Buy the report</button> <button>Subscribe</button> <a href="/terms">Checkout</a> <button>Get it for 5 USD</button> <button>Don’t wait, buy now</button> <input type="submit" value="Purchase">
       <button>Do not sell my info</button> <button>Do not buy, sell or share it</button> <a href="/terms">Unsubscribe</a> <button>Remove for free ($0.00)</button> <button id="turns" onclick="fetch('/paid')">Go ahead</button> <a href="/terms">Quillon Testerby, Faketonville. Home value $350,000</a>
       <form action="/sent"><label>Date of birth (MM/DD/YYYY) <input name="g"></label><label>Birth month (MM/YYYY) <input name="h"></label><label>Phone number <input name="i" placeholder="000-000-0000"></label><label>Record number <input name="j"></label><button>Remove My Information</button></form>`,
+    '/none': '<h1>Results</h1><p>No records found.</p>',
+    '/slow-forms': `<h1>Slow forms</h1><form action="/sent?ms=3000" method="post"><label>Name <input name="a"></label><button>Send slowly</button></form><form action="/sent?ms=20000" method="post"><button>Send very slowly</button></form>
+      <form id="late" action="/sent" method="post"><button type="button" onclick="setTimeout(() => late.submit(), 2500)">Send in a moment</button></form>
+      <div id="step"><p>Step one</p><button onclick="fetch('/slow?ms=2000').then(() => { step.innerHTML = '<p>Step two</p>'; })">Next step</button></div>
+      <button onclick="count = (globalThis.count ?? 0) + 1">Nothing to see</button> <button onclick="window.open('/terms')">Open a window</button> <button id="hides">Soon gone</button> <button onclick="location.href = 'https://elsewhere.test/x'">Go away</button>`,
+    '/cards': `<h1>Cards</h1><style>.card { display: inline-block; width: 200px }</style>${Array.from({ length: 200 }, (_, i) => `<div class="card"><b>Person Number${i}</b> <span>Age ${20 + i % 60}, lives in Someplace, has relatives</span></div>`).join('')}<div class="card"><b>Quillon Testerby</b> <span>Age 55, Faketonville</span></div>
+      <a href="/terms" aria-label="View details"><b>Quillon Testerby</b> <span>55, Faketonville</span></a> <a href="/terms">${'Has lived in many places. '.repeat(30)} Also known as Quill Testerby</a>
+      <label><input type="checkbox" aria-label="I agree"> I agree that you may sell my data to your partners</label>`,
+    '/huge': `<h1>Huge</h1><script>const all = document.createDocumentFragment(); for (let i = 0; i < 35000; i++) { const p = document.createElement('b'); p.textContent = i % 100 ? '' : 'x'; all.append(p, ' '); } document.body.append(all);</script><p>The very end</p>`,
+    '/lazy': `<h1>Lazy</h1><div style="height:3000px"></div><div id="far">Waiting</div><script>new IntersectionObserver((all, me) => { if (all.some((e) => e.isIntersecting)) { me.disconnect(); requestAnimationFrame(() => { far.textContent = 'Quillon Testerby, far down'; }); } }).observe(far);</script>`,
+    '/endless': `<h1>Endless</h1><div id="list"></div><script>let n = 0; const more = () => { for (let i = 0; i < 20; i++) { const p = document.createElement('p'); p.style.height = '100px'; p.textContent = 'Row ' + n++; list.append(p); } }; more(); addEventListener('scroll', () => { if (scrollY + innerHeight > document.body.scrollHeight - 300) more(); });</script>`,
+    '/lists': `<h1>Lists</h1><style>.pick { cursor: pointer } ul { margin: 0 }</style>
+      <label>Town <input id="town" autocomplete="off"></label><ul id="towns"></ul><p id="chose"></p>
+      <div role="combobox" aria-expanded="false"><label>County <input id="county"></label></div>
+      <div id="why" class="pick">Choose a reason</div><div id="reasons"></div>
+      <script>town.oninput = () => setTimeout(() => { towns.innerHTML = '<li>Faketonville, IL</li><li>Faketon, IN</li>'; for (const li of towns.children) { li.style.cursor = 'pointer'; li.onmousedown = () => { town.value = li.textContent; chose.textContent = 'Chose ' + li.textContent; towns.innerHTML = ''; }; } }, 250);
+        town.onblur = () => { towns.innerHTML = ''; }; why.onmousedown = () => { reasons.innerHTML = '<div class="pick r">Safety</div><div class="pick r">Privacy</div>'; for (const d of reasons.children) d.addEventListener('click', () => { why.textContent = 'Reason: ' + d.textContent; reasons.innerHTML = ''; }); };</script>`,
+    '/waits': `<h1>Waits</h1><iframe srcdoc="<p id=x></p><script>setTimeout(() => { x.textContent = 'Framed words' }, 1500)</script>" width="300" height="80"></iframe><div id="host"></div><style>#styled { display: none }</style><p id="styled">Styled words</p>
+      <script>const root = host.attachShadow({ mode: 'open' }); root.innerHTML = '<p>Nothing</p>'; const shade = () => setTimeout(() => { root.innerHTML = '<p>Shaded words</p>'; }, 1500);</script><button onclick="shade()">Shade</button> <button onclick="setTimeout(() => { styled.style.display = 'block' }, 6500)">Style</button>`,
+    '/keyed': `<h1>Keyed</h1><form action="/sent" data-sitekey="x"><label>Email <input name="email"></label><label>Birth date <input type="date" name="born"></label><label>Born <input name="born2" placeholder="MM/DD/YYYY"></label><button>Remove me</button></form>`,
+    '/asks': `<h1>Asks</h1><form action="/sent"><label>Email <input name="email"></label><p>What is 3 + 4?</p><input name="answer" aria-label="Answer"><button>Remove me</button></form>
+      <form><p>We sent a code to your email.</p><label>Passcode <input name="passcode"></label><button>Check</button></form><form><label>Your passcode <input name="p2"></label></form>`,
+    '/later': `<h1>Later</h1><a href="/terms">On</a><p id="late"></p><script>let i = 0; const t = setInterval(() => { late.append('line ' + ++i + '. '); if (i === 12) clearInterval(t); }, 200);</script>`,
     '/terms': '<h1>Terms</h1><p>These are the terms.</p>',
     '/long': `<h1>Long</h1>${Array.from({ length: 400 }, (_, i) => `<p>Line ${i} of a very long page.</p>`).join('')}`,
     '/captcha': `<h1>Remove me</h1><form action="/sent"><label>Email <input name="email"></label><div class="g-recaptcha" data-sitekey="x"><iframe src="https://www.google.com/recaptcha/api2/anchor" width="300" height="74"></iframe><textarea name="g-recaptcha-response" style="display:none"></textarea></div><label>Type the characters shown <input name="code"></label><button>Remove</button></form>`,
@@ -81,8 +104,9 @@ export async function formPages(): Promise<{ more: RequestListener extends (...a
       if (!/(^|\.)peoplespotter\.test$/.test(host)) { req.on('data', (c) => { note.body += c; }); return html('<h1>Another site</h1><p>Secret of another site</p>'); }
       if (url.pathname === '/leave') { res.writeHead(302, { Location: 'https://elsewhere.test/landed' }).end(); return true; }
       if (url.pathname === '/react.js') { res.writeHead(200, { 'Content-Type': 'text/javascript' }).end(script); return true; }
-      if (url.pathname === '/slow') { setTimeout(() => html('<h1>Slow page</h1>'), 4500); return true; }
-      if (url.pathname === '/sent') { let body = ''; req.on('data', (c) => { body += c; }).on('end', () => { note.body = body; html(`<h1>Sent</h1><p>${body.replace(/[<&]/g, ' ')}</p>`); }); return true; }
+      const ms = Number(url.searchParams.get('ms') ?? (url.pathname === '/slow' ? 4500 : 0));
+      if (url.pathname === '/slow') { setTimeout(() => html('<h1>Slow page</h1>'), ms); return true; }
+      if (url.pathname === '/sent') { let body = ''; req.on('data', (c) => { body += c; }).on('end', () => { note.body = body; setTimeout(() => html(`<h1>Sent</h1><p>${body.replace(/[<&]/g, ' ')}</p>`), ms); }); return true; }
       return pages[url.pathname] ? html(pages[url.pathname]!) : false;
     },
   };

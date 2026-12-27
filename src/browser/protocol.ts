@@ -26,16 +26,19 @@ export type Command =
 export interface OwnTab { tab: number; broker: string }
 /** `url` is missing when the tab went somewhere the extension may not look. */
 export interface TabInfo extends OwnTab { url?: string; title?: string; from_user: boolean }
-export interface PageInfo { tab: number; url: string; title: string; text: string; part: number; parts: number; /** A robot check, still waiting or already done by the person. */ robot: 'waiting' | 'done' | null; /** Some of it doesn't show while the tab is behind others. */ faded: boolean; /** For `wait`: whether the text showed up. */ found?: boolean; /** What the page says is wrong with the form. */ problems?: string[] }
+/** What isn't in the text: long pieces that were shortened, the end of a huge page, or what only loads further down. */
+export type LeftOut = 'long_text' | 'rest' | 'further_down';
+export type After = 'new' | 'changed' | 'same';
+export interface PageInfo { tab: number; url: string; title: string; text: string; part: number; parts: number; /** A robot check, still waiting or already done by the person. */ robot: 'waiting' | 'done' | null; /** The tab is behind others, so what only shows in front may be missing. */ hidden: boolean; /** Some of it is there, but doesn't show yet. */ faded: boolean; left_out: LeftOut[]; /** After a press or going back: whether this is another page, and if not, whether anything changed. */ after?: After; /** The next page hasn't come yet, so this is still the one from before. */ loading?: boolean; /** What was pressed opens a new window, and browsers block that. */ popup?: boolean; /** For `wait`: whether the text showed up. */ found?: boolean; /** What the page says is wrong with the form. */ problems?: string[] }
 export interface Filled { control: number; label: string; holds: string | boolean; ok: boolean; problem?: string }
-export type Answer = { page: PageInfo } | { filled: Filled[]; url: string } | { tabs: TabInfo[] } | { done: true };
+export type Answer = { page: PageInfo } | { filled: Filled[]; url: string; /** A list of suggestions opened under the last box. */ list?: boolean } | { tabs: TabInfo[] } | { done: true };
 
 /** The extension's half of one turn, inside a signed envelope. */
 export interface FromExtension {
   hello?: { version: string; sites: string[]; /** The last command that reached it, noted before it was carried out. */ last: number };
   /** Its tabs, so both sides always agree on whose they are. */
   tabs: OwnTab[];
-  result?: { id: number; answer: Answer } | { id: number; code: string; message: string };
+  result?: { id: number; answer: Answer } | { id: number; code: string; message: string; /** It had already started, so it may have happened. */ maybe?: boolean };
 }
 /** The dashboard's half. `company` gets what the agent reads, so the extension can name it. Empty when that isn't known. */
 export interface FromDashboard { company: string; command?: { id: number; command: Command } }
@@ -47,6 +50,8 @@ export interface Envelope { n: number; body: string; mac: string }
 export const HOLD_MS = 20_000;
 /** The extension gives up on a page before the dashboard gives up on the extension. */
 export const PAGE_MS = 30_000;
+/** For everything that went wrong after it had started. */
+export const UNSURE = 'It may have happened all the same. Don’t do it again before you have looked: use browser_read or browser_wait, or ask the user to look at the tab.';
 /** The most one page part holds, in characters. */
 export const PART_CHARS = 6000;
 
