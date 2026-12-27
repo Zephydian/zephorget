@@ -3,15 +3,19 @@ import { z } from 'zod';
 import { Refusal } from '../core/errors.ts';
 import { hostAllowed } from '../core/hosts.ts';
 import type { Recipe } from '../core/recipe.ts';
+import type { Field } from '../core/fields.ts';
 import type { Store } from '../core/store.ts';
+import { unapproved } from './approved.ts';
 import {
-  fits, fromText, HOLD_MS, makeCode, mix, PAGE_MS, proofOf, random, secretOf, sessionOf, toText,
+  fits, fromText, HOLD_MS, makeCode, mix, PAGE_MS, PART_CHARS, proofOf, random, secretOf, sessionOf, toText,
   type Answer, type Command, type FromDashboard, type FromExtension, type Meeting, type OwnTab, type PageInfo,
 } from './protocol.ts';
 
 type Secret = Uint8Array<ArrayBuffer>;
 const CODE_MS = 10 * 60_000;
 const OPENING_MS = 30_000;
+/** At once, for pairing and for connecting apart, so a flood of one can't push out the other. */
+const OPENINGS = 20;
 const PAIRING = 'browser_pairing';
 
 const tab = z.number().int().positive();
@@ -51,6 +55,8 @@ export class Bridge {
   readonly #recipes: ReadonlyMap<string, Recipe>;
   readonly #port: () => number;
   readonly #company: () => string;
+  /** An agent the chat didn't start has used the browser too, so there is more than one possible receiver. */
+  #others = false;
   #secret: Secret | null;
   #code: { secret: Secret; until: number } | null = null;
   readonly #openings = new Map<string, { meeting: Meeting; secret: Secret; until: number }>();
@@ -62,6 +68,8 @@ export class Bridge {
   #nextId = 1;
   #tabs = new Map<number, string>();
   #closed = false;
+  /** Closing or deleting everything: nothing the agent asked for may start any more. */
+  #ending = false;
 
   constructor({ store, recipes, port, company }: { store: Store; recipes: ReadonlyMap<string, Recipe>; port: () => number; company: () => string }) {
     [this.#store, this.#recipes, this.#port, this.#company] = [store, recipes, port, company];
@@ -91,7 +99,9 @@ export class Bridge {
   async #open({ how, nonce }: z.infer<typeof bodies.open>) {
     const secret = how === 'connect' ? this.#secret : this.#code && this.#code.until > Date.now() ? this.#code.secret : null;
     if (!secret) throw how === 'connect' ? new Refusal('not_paired', 'This Zephorget isn’t connected to a browser') : new Refusal('no_code', 'That code has expired. Get a new one from Zephorget.');
-    for (const [id, o] of this.#openings) if (o.until < Date.now() || this.#openings.size >= 20) this.#openings.delete(id);
+    for (const [id, o] of this.#openings) if (o.until < Date.now()) this.#openings.delete(id);
+    const same = [...this.#openings].filter(([, o]) => o.meeting.how === how); // Oldest first.
+    if (same.length >= OPENINGS) this.#openings.delete(same[0]![0]);
     const opening = randomUUID();
     const meeting: Meeting = { how, port: this.#port(), extension: nonce, dashboard: toText(random()) };
     this.#openings.set(opening, { meeting, secret, until: Date.now() + OPENING_MS });
@@ -138,7 +148,7 @@ export class Bridge {
     session.heard = Date.now();
     const job = this.#ready();
     if (job) job.sent = true;
-    const reply = JSON.stringify({ company: this.#company(), ...(job && { command: { id: job.id, command: job.command } }) } satisfies FromDashboard);
+    const reply = JSON.stringify({ company: this.#others ? '' : this.#company(), ...(job && { command: { id: job.id, command: job.command } }) } satisfies FromDashboard);
     return { n, body: reply, mac: toText(await mix(session.secret, ['dashboard', n, reply])) };
   }
 
@@ -163,8 +173,9 @@ export class Bridge {
     else { this.#job = null; job.fail(new Refusal('interrupted', `The browser stopped in the middle of that, ${UNSURE}`)); }
   }
 
-  /** One of the agent's browser tools. */
-  async tool(name: string, body: unknown): Promise<unknown> {
+  /** One of the agent's browser tools. `fromChat`: the caller is the agent of our own chat, so we know whose it is. */
+  async tool(name: string, body: unknown, fromChat = false): Promise<unknown> {
+    if (!fromChat && Object.hasOwn(inputs, name)) this.#others = true;
     switch (name) {
       case 'open': {
         const { broker_id, url, tab } = inputs.open.parse(body);
@@ -182,6 +193,8 @@ export class Bridge {
       case 'fill': {
         const { tab, values } = inputs.fill.parse(body);
         const broker = await this.#brokerOf(tab);
+        const secret = this.#unapproved(broker, [...values].sort((a, b) => a.control - b.control).flatMap((v) => (typeof v.value === 'string' ? [v.value] : [])));
+        if (secret.length) throw new Refusal('not_approved', `That holds details the user hasn’t approved for ${this.#recipes.get(broker)!.name}: ${secret.join(', ')}. Nothing was filled in. Get approved details with get_step_details. If the form can’t go on without these, call report_extra_details.`);
         const answer = await this.#ask({ do: 'fill', tab, values });
         if (!('filled' in answer)) throw oddAnswer();
         this.#sameSite(answer.url, broker);
@@ -212,6 +225,14 @@ export class Bridge {
     if (!broker) throw new Refusal('unknown_tab', 'That tab isn’t one of yours, or it was closed. See browser_tabs.');
     return broker;
   }
+  /** Details of the person in this text that weren't handed out for this broker. */
+  #unapproved(broker: string, texts: string[]): Field[] {
+    const store = this.#store;
+    if (!store.hasProfile()) return [];
+    const listings = store.listings().filter((l) => l.broker_id === broker);
+    const released = listings.flatMap((l) => { const a = store.liveApproval(l.id); return a ? a.steps.filter((s) => a.released.includes(s.id)).flatMap((s) => s.fields) : []; });
+    return unapproved(texts, store.profile(), new Set(released), listings.flatMap((l) => l.data.url ?? []));
+  }
   async #onPage(tab: number, command: Command) {
     const broker = await this.#brokerOf(tab);
     return this.#page(await this.#ask(command), broker);
@@ -226,14 +247,14 @@ export class Bridge {
     return {
       tab: p.tab, broker_id: broker, url: p.url, title: p.title,
       ...(p.robot === 'waiting' && { needs_user: ROBOT }), ...(p.robot === 'done' && { robot_check: 'The user has done it.' }),
-      ...(p.found !== undefined && { found: p.found }), ...(p.problems?.length && { form_problems: p.problems }),
-      ...(p.faded && { not_showing: FADED }), note: `${FROM_SITE} Numbers in [brackets] are controls.`, page_text: p.text, ...(p.parts > 1 && { part: p.part, parts: p.parts }),
+      ...(p.found !== undefined && { found: p.found }), ...(p.problems?.length && { form_problems: p.problems.slice(0, 11).map((x) => x.slice(0, 300)) }),
+      ...(p.faded && { not_showing: FADED }), note: `${FROM_SITE} What is in [square brackets] was added by Zephorget, and the numbers are controls. The website’s own brackets are shown as (round) ones.`, page_text: p.text.slice(0, PART_CHARS + 100), ...(p.parts > 1 && { part: p.part, parts: p.parts }),
     };
   }
 
   /** Two agents, or one that starts us twice, take turns. */
   #ask(command: Command): Promise<Answer> {
-    const mine = this.#line.then(() => this.#send(command));
+    const mine = this.#line.then(() => { if (this.#ending) throw AWAY(); return this.#send(command); });
     this.#line = mine.catch(() => {});
     return mine;
   }
@@ -266,16 +287,23 @@ export class Bridge {
     return row ? fromText(this.#store.vault.open<string>(Buffer.from(row.value as string, 'base64'), PAIRING)) : null;
   }
 
-  /** Part of "Delete everything". The saved half goes with the database; this tells the browser to drop its half too. */
-  async forget() {
+  /**
+   * Part of "Delete everything". The saved half goes with the database; this tells the browser to drop its half too.
+   * False when the browser didn't say it has, so the person has to know.
+   */
+  async forget(): Promise<boolean> {
+    this.#ending = true;
     this.#drop();
-    if (this.state === 'connected') await this.#send({ do: 'forget' }, 2000).catch(() => {});
+    const done = !this.#secret || (this.state === 'connected' && await this.#send({ do: 'forget' }, 4000).then(() => true, () => false));
+    this.#drop();
     this.#secret = this.#session = this.#code = null;
     this.#release();
+    return done;
   }
 
   /** The tabs belong to this dashboard, so they close with it. Pages the person handed over stay open. */
   async close() {
+    this.#ending = true;
     this.#drop();
     if (this.state === 'connected') await this.#send({ do: 'close' }, 3000).catch(() => {});
     this.#closed = true;

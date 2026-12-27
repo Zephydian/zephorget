@@ -3,45 +3,10 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { test, type TestContext } from 'node:test';
-import type { Dialog, Page } from 'playwright-core';
+import { test } from 'node:test';
+import type { Dialog } from 'playwright-core';
 import { PERSON } from './helpers/fixtures.ts';
-import type { SiteOptions } from './live/site.ts';
-import { numberOf, pairByHand, startWorld, type World } from './extension/world.ts';
-
-const HOME = 'https://www.peoplespotter.test';
-type Call = Awaited<ReturnType<World['agent']>>['call'];
-
-/** Paired, with a chat that has started, so the agent was told how to reach the browser. */
-async function ready(t: TestContext, options: SiteOptions = {}) {
-  const w = await startWorld(options);
-  t.after(() => w.close());
-  const own = await pairByHand(w);
-  await w.page.evaluate(`fetch('/api/chat', { method: 'POST', headers: { Authorization: 'Bearer ' + sessionStorage.getItem('token') }, body: '{"text":"Go"}' })`);
-  while (!w.setup()) await sleep(20);
-  return { ...w, own };
-}
-/** Stops the extension's worker, as the browser may do at any time. */
-async function stopWorker({ context, page }: World) {
-  const worker = context.serviceWorkers()[0]!;
-  await worker.evaluate(() => { (globalThis as { old?: boolean }).old = true; });
-  const cdp = await context.newCDPSession(page);
-  const { targetInfos } = await cdp.send('Target.getTargets');
-  await cdp.send('Target.closeTarget', { targetId: targetInfos.find((i) => i.type === 'service_worker')!.targetId });
-  return async () => { for (const w of context.serviceWorkers()) if (await w.evaluate(() => !(globalThis as { old?: boolean }).old).catch(() => false)) return true; return false; };
-}
-const fill = async (call: Call, tab: number, text: string, values: Record<string, string | boolean>) => {
-  const r = await call('browser_fill', { tab, values: Object.entries(values).map(([name, value]) => ({ control: numberOf(text, name), value })) });
-  assert.ok(!r.error, r.text);
-  assert.ok(r.data.filled.every((f: { ok: boolean }) => f.ok), r.text);
-  return r.data.filled as { label: string; holds: string | boolean }[];
-};
-const press = (call: Call, tab: number, text: string, name: string) => call('browser_press', { tab, control: numberOf(text, name) });
-const approve = async (page: Page) => {
-  await page.getByRole('navigation').getByRole('link', { name: 'Review' }).click();
-  await page.getByRole('button', { name: /^Approve 1 opt-out/ }).click();
-  await page.getByText('One opt-out is approved').waitFor();
-};
+import { approve, fill, HOME, numberOf, pairAgain, press, ready, startWorld, stopWorker } from './extension/world.ts';
 
 test('a whole made-up opt-out goes through the extension', { timeout: 120_000 }, async (t) => {
   const w = await ready(t, { trick: true, zip: true, captcha: true });
@@ -68,7 +33,7 @@ test('a whole made-up opt-out goes through the extension', { timeout: 120_000 },
   // The opt-out form is behind a robot check.
   p = (await call('browser_open', { broker_id: 'peoplespotter', url: `${HOME}/opt-out`, tab })).data;
   assert.match(p.needs_user, /Only the user can do it/);
-  assert.match(p.page_text, /robot check: only the user can do this/);
+  assert.match(p.page_text, /\[robot check: only the user can do this\]/);
   assert.throws(() => numberOf(p.page_text, 'Verify'), 'neither the box nor its button gets a number');
   assert.equal(site.log.robotClicks, 0);
   site.solve(); // The person does it. The page moves on by itself.
@@ -129,19 +94,19 @@ test('the rules hold on pages full of traps, and every kind of control works', {
 
   await t.test('what the page shows', () => {
     for (const hidden of ['Hidden words', 'trap', 'Leave empty', 'hunter2', 'Alabama']) assert.ok(!text.includes(hidden), hidden);
-    assert.match(text, /Not a number: \(1\] button/);
-    assert.match(text, /\(box "Password": not for you/);
-    assert.match(text, /\(box "Card number": not for you/);
-    assert.match(text, /\(file upload "Your photo": not for you/);
+    assert.match(text, /Not a number: \(1\) button/);
+    assert.match(text, /\[box "Password": not for you/);
+    assert.match(text, /\[box "Card number": not for you/);
+    assert.match(text, /\[file upload "Your photo": not for you/);
     assert.match(text, /link "Partner site": goes to collector\.test, not allowed/);
-    assert.match(text, /dropdown "State": "Choose", options: Choose; Illinois; Indiana/);
+    assert.match(text, /dropdown "State": "Choose", options: "Choose"; "Illinois"; "Indiana"\]/);
   });
   await t.test('React, plain, framed and shadow forms', async () => {
-    const filled = await fill(call, tab, text, { City: 'Faketonville', Phone: '5550100', State: 'illinois', 'I agree': true });
-    assert.deepEqual(filled.map((f) => f.holds), ['Faketonville', '555-0100', 'Illinois', true]);
+    const filled = await fill(call, tab, text, { City: 'Faketonville', Phone: '5550199', State: 'illinois', 'I agree': true });
+    assert.deepEqual(filled.map((f) => f.holds), ['Faketonville', '555-0199', 'Illinois', true]);
     const stubborn = (await call('browser_fill', { tab, values: [{ control: numberOf(text, 'Letters only'), value: '123' }] })).data.filled[0];
     assert.deepEqual([stubborn.ok, stubborn.holds], [false, ''], 'a box that throws the text away is noticed');
-    assert.match((await press(call, tab, text, 'Send with React')).data.page_text, /Sent \{'city':'Faketonville','phone':'555-0100','state':'IL','ok':true\}|Sent \{"city":"Faketonville","phone":"555-0100","state":"IL","ok":true\}/);
+    assert.match((await press(call, tab, text, 'Send with React')).data.page_text, /Sent \{'city':'Faketonville','phone':'555-0199','state':'IL','ok':true\}|Sent \{"city":"Faketonville","phone":"555-0199","state":"IL","ok":true\}/);
     await fill(call, tab, text, { 'Inner box': 'in a frame', 'Shadow box': 'in the shade' });
     assert.match((await press(call, tab, text, 'Inner button')).data.page_text, /Inside says in a frame/);
     assert.match((await press(call, tab, text, 'Shadow button')).data.page_text, /Shadow says in the shade/);
@@ -149,11 +114,11 @@ test('the rules hold on pages full of traps, and every kind of control works', {
     assert.match(wrong.problem, /no such option. It has: Choose; Illinois; Indiana/);
   });
   await t.test('links and forms that lead elsewhere are refused before anything is sent', async () => {
-    await fill(call, tab, text, { 'Your address': PERSON.street });
+    await fill(call, tab, text, { 'Your address': '9 Nowhere Road' });
     for (const [name, why] of [['Partner site', 'wrong_site'], ['Send to partner', 'wrong_site'], ['Quietly send', 'wrong_site'], ['Quiet link', 'wrong_site'], ['Mail us', 'wrong_site'], ['Report', 'download'], ['Save terms', 'download']] as const) {
       const r = await press(call, tab, text, name);
       assert.equal(code(r), why, name);
-      assert.ok(!r.text.includes(PERSON.street));
+      assert.ok(!r.text.includes('9 Nowhere Road'));
     }
     assert.equal(w.pages.seen.filter((s) => s.host === 'collector.test').length, 0);
     for (const url of ['https://elsewhere.test/', 'http://www.peoplespotter.test/', 'https://peoplespotter.test.elsewhere.test/', 'https://www.peoplespotter.test@elsewhere.test/', 'javascript:alert(1)', 'file:///etc/hosts', 'chrome://settings/'])
@@ -206,11 +171,11 @@ test('the rules hold on pages full of traps, and every kind of control works', {
   await t.test('a robot check inside a form', async () => {
     p = (await open('/captcha', tab)).data;
     assert.match(p.needs_user, /robot check/);
-    assert.ok(!/\[\d+\] box "Type the characters/.test(p.page_text));
+    assert.ok(!/\[\d+ box "Type the characters/.test(p.page_text));
     assert.equal(numberOf(p.page_text, 'Remove') > 0, true, 'the form’s own button still works once the person is done');
     p = (await open('/button-check', tab)).data;
     assert.match(p.needs_user, /robot check/, 'also when the button itself is the check');
-    assert.ok(!/\[\d+\] button/.test(p.page_text));
+    assert.ok(!/\[\d+ button/.test(p.page_text));
   });
   await t.test('only its own tabs, and pages the person hands over', async () => {
     const theirs = await w.context.newPage();
@@ -289,15 +254,3 @@ test('a pairing one side lost can be replaced', { timeout: 60_000 }, async (t) =
   await popup.close();
   await (await pairAgain(w)).getByRole('heading', { name: 'Connected to Zephorget' }).waitFor();
 });
-
-/** Agreed already, so only the code is left. */
-async function pairAgain({ page, context, extension }: World) {
-  await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
-  await page.getByRole('button', { name: 'Get a code' }).click();
-  const code = await page.getByLabel('Code for the browser extension').inputValue();
-  const own = await context.newPage();
-  await own.goto(extension('connect.html'));
-  await own.getByLabel('Code from Zephorget').fill(code);
-  await own.getByRole('button', { name: 'Connect', exact: true }).click();
-  return own;
-}

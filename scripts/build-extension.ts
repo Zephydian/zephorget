@@ -32,7 +32,24 @@ export function manifest(sites: Record<string, SiteInfo>, version: string) {
   };
 }
 
-export const sitesFrom = (recipes: Iterable<Recipe>): Record<string, SiteInfo> => Object.fromEntries([...recipes].filter((r) => r.tier === 'agent').map((r) => [r.id, { name: r.name, domains: r.allowed_domains }]));
+/** Places that many people or companies share. The extension would be let into all of it, such as someone's mail. */
+const SHARED = [
+  'google.com', 'gmail.com', 'googleapis.com', 'googleusercontent.com', 'withgoogle.com', 'forms.gle', 'youtube.com', 'blogspot.com', 'web.app', 'firebaseapp.com', 'appspot.com', 'run.app',
+  'microsoft.com', 'microsoftonline.com', 'live.com', 'outlook.com', 'office.com', 'office365.com', 'sharepoint.com', 'azurewebsites.net', 'windows.net', 'azureedge.net', 'bing.com',
+  'apple.com', 'icloud.com', 'yahoo.com', 'aol.com', 'proton.me', 'protonmail.com', 'zoho.com', 'gmx.com', 'mail.com', 'fastmail.com',
+  'facebook.com', 'instagram.com', 'twitter.com', 'x.com', 'linkedin.com', 'reddit.com', 'tiktok.com', 'amazon.com', 'paypal.com', 'stripe.com',
+  'amazonaws.com', 'cloudfront.net', 'cloudflare.com', 'workers.dev', 'pages.dev', 'github.com', 'github.io', 'gitlab.io', 'netlify.app', 'vercel.app', 'herokuapp.com', 'onrender.com', 'fly.dev',
+  'wordpress.com', 'wixsite.com', 'squarespace.com', 'weebly.com', 'myshopify.com', 'notion.site', 'zendesk.com', 'freshdesk.com', 'hubspot.com', 'hsforms.com', 'salesforce.com', 'force.com', 'atlassian.net',
+  'onetrust.com', 'trustarc.com', 'typeform.com', 'jotform.com', 'formstack.com', 'surveymonkey.com', 'wufoo.com', 'airtable.com', 'dropbox.com', 'docusign.net', 'docusign.com',
+];
+export function sitesFrom(recipes: Iterable<Recipe>): Record<string, SiteInfo> {
+  const sites = [...recipes].filter((r) => r.tier === 'agent');
+  for (const { id, allowed_domains } of sites) for (const domain of allowed_domains) {
+    // A domain covers everything below it, so "com" or "co.uk" is worse still.
+    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain) || /^(com?|net|org|gov|edu|ac)\.[a-z]{2}$/.test(domain) || SHARED.some((s) => domain === s || domain.endsWith(`.${s}`))) throw new Error(`${id}: ${domain} isn’t the broker’s own site, so the extension can’t be allowed into it`);
+  }
+  return Object.fromEntries(sites.map((r) => [r.id, { name: r.name, domains: r.allowed_domains }]));
+}
 
 export async function buildExtension(recipes: Iterable<Recipe>, out: string) {
   const sites = sitesFrom(recipes);

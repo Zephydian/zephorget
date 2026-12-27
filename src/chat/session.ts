@@ -46,6 +46,8 @@ export class Chat {
   constructor(options: ChatOptions) { this.#options = options; }
 
   get agent(): AgentInfo { return this.#options.driver.info; }
+  /** Who really gets the messages. Empty when that can't be known. */
+  get receiver(): string { const { info, receiver } = this.#options.driver; return receiver ? receiver() : info.company; }
 
   send(text: string) {
     this.#add('you', text);

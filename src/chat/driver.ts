@@ -38,7 +38,7 @@ export interface AgentSession {
 }
 
 /** One kind of agent. It has to limit the agent to `setup.mcp` and a browser: no command line, no files. */
-export interface Driver { readonly info: AgentInfo; start(setup: AgentSetup, events: AgentEvents): AgentSession }
+export interface Driver { readonly info: AgentInfo; /** For an agent that can be set to send its messages elsewhere. Empty when it is. */ receiver?(): string; start(setup: AgentSetup, events: AgentEvents): AgentSession }
 
 /** One plain line for each of Zephorget's own tools, the same for every agent. */
 export const didWithZephorget = (tool: string): string | null => ({

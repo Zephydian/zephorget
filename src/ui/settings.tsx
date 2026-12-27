@@ -38,13 +38,14 @@ function Extension({ state, refresh }: { state: 'none' | 'paired' | 'connected';
   );
 }
 
-function DeleteAll({ onDeleted }: { onDeleted: () => void }) {
+function DeleteAll({ onDeleted }: { onDeleted: (extensionForgotten: boolean) => void }) {
   const [typed, setTyped] = useState<string | null>(null);
-  const { busy, error, run } = useAction(onDeleted);
+  const { busy, error, run } = useAction(() => {});
+  const remove = () => void run(async () => onDeleted((await api<{ extension_forgotten: boolean }>('delete-everything', { confirm: 'delete everything' })).extension_forgotten));
   const hint = 'Removes your details, history and encryption key from this computer. It can’t be undone, and it doesn’t cancel opt-outs you’ve already sent.';
   if (typed === null) return <Row title="Delete everything" hint={hint}><button className="btn calm" type="button" onClick={() => setTyped('')}>Delete…</button></Row>;
   return (
-    <form className="editor" onSubmit={(e) => { e.preventDefault(); void run(() => api('delete-everything', { confirm: 'delete everything' })); }} onKeyDown={(e) => { if (e.key === 'Escape') setTyped(null); }}>
+    <form className="editor" onSubmit={(e) => { e.preventDefault(); remove(); }} onKeyDown={(e) => { if (e.key === 'Escape') setTyped(null); }}>
       <h3>Delete everything?</h3><p className="soft">{hint}</p>
       <label className="field"><span>Type “delete everything” to confirm</span><input autoFocus autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} /></label>
       <Oops>{error}</Oops>
@@ -53,7 +54,7 @@ function DeleteAll({ onDeleted }: { onDeleted: () => void }) {
   );
 }
 
-export function SettingsScreen({ view, refresh, extension, onDeleted }: ScreenProps & { extension: boolean; onDeleted: () => void }) {
+export function SettingsScreen({ view, refresh, extension, onDeleted }: ScreenProps & { extension: boolean; onDeleted: (extensionForgotten: boolean) => void }) {
   const { error, run } = useAction(refresh);
   const agent = useAgent().name;
   const [saved, setSaved] = useState('');

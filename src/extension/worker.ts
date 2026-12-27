@@ -19,12 +19,15 @@ export type FromPage = { do: 'status' } | { do: 'agree' } | { do: 'pair'; code: 
 export type ToPage = { status: Status; problem?: string };
 
 class No extends Error { readonly code: string; constructor(code: string, message: string) { super(message); this.code = code; } }
+const MAX_TABS = 20;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const LEFT = 'This tab went to a website that isn’t this broker’s own, so it can’t be read or used there. Open the right page again with browser_open, or close the tab.';
 const UNSURE = 'so it may or may not have happened. Read the page before you do anything else.';
 
 let state: State = { port: null, tabs: {}, nextTab: 1, last: 0, broker: null };
-let company = '', connected = false, connecting: Promise<boolean> | null = null;
+let company = '', connected = false;
+/** One attempt at a time for each place, so a page that never answers can't hold up the real one. */
+const attempts = new Map<number, Promise<boolean>>();
 /** Changes when the pairing is dropped or replaced, so an older conversation stops. */
 let talk: object | null = null;
 
@@ -45,24 +48,33 @@ async function post(port: number, what: string, body: unknown): Promise<Record<s
 }
 
 /** Both sides show they hold the secret, without sending it. Zephorget goes first, so a stranger learns nothing from us. */
-async function meet(port: number, how: Meeting['how'], secret: Secret) {
+async function meet(port: number, how: Meeting['how'], secretFor: () => Promise<Secret | null>) {
   const nonce = toText(random());
   const theirs = await post(port, 'open', { how, nonce });
   const meeting: Meeting = { how, port, extension: nonce, dashboard: String(theirs.nonce) };
+  const secret = await secretFor() ?? random(32); // Nobody can match the second one.
   if (!await fits(secret, proofOf('dashboard', meeting), String(theirs.proof))) throw new No('not_zephorget', 'That isn’t the Zephorget this code came from.');
   const { session } = await post(port, 'prove', { opening: theirs.opening, proof: toText(await mix(secret, proofOf('extension', meeting))) });
   return { id: String(session), secret: await mix(secret, sessionOf(meeting)), pairing: await mix(secret, secretOf(meeting)) };
 }
 
+/**
+ * Asks the same first question whether or not there is a pairing or a connection, so the other side can't tell which it is.
+ * Only the place we were last connected to can say that the pairing is over.
+ */
+async function attempt(port: number): Promise<boolean> {
+  try {
+    const met = await meet(port, 'connect', async () => { const saved = connected || !await kept('agreed') ? null : await kept<string>('secret'); return saved ? fromText(saved) : null; });
+    if (!connected) begin(port, met);
+  } catch (error) {
+    if (error instanceof No && error.code === 'not_paired' && port === state.port) await disconnect();
+  }
+  return connected;
+}
 function connect(port: number): Promise<boolean> {
-  return connecting ??= (async () => {
-    try {
-      const saved = await kept<string>('secret'), secret = saved ? fromText(saved) : null;
-      if (connected || !secret || !await kept('agreed')) return connected;
-      begin(port, await meet(port, 'connect', secret));
-      return true;
-    } catch { return false; } finally { connecting = null; }
-  })();
+  const now = attempts.get(port) ?? attempt(port).finally(() => attempts.delete(port));
+  attempts.set(port, now);
+  return now;
 }
 
 function begin(port: number, session: { id: string; secret: Secret }) {
@@ -85,7 +97,10 @@ function begin(port: number, session: { id: string; secret: Secret }) {
 async function converse(port: number, session: { id: string; secret: Secret }, current: () => boolean) {
   let said: Partial<FromExtension> = { hello: { version: chrome.runtime.getManifest().version, sites: Object.keys(SITES), last: state.last } };
   for (let n = 1; current(); n++) {
-    const body = JSON.stringify({ ...said, tabs: Object.entries(state.tabs).map(([tab, t]) => ({ tab: Number(tab), broker: t.broker })) } satisfies FromExtension);
+    const tabs = Object.entries(state.tabs).map(([tab, t]) => ({ tab: Number(tab), broker: t.broker }));
+    // Zephorget takes no more than 100 KB at once, and would hang up on us.
+    if (said.result && new TextEncoder().encode(JSON.stringify(JSON.stringify(said))).length > 90_000) said.result = { id: said.result.id, code: 'too_long', message: `The answer from this page was too long to pass on, ${UNSURE}` };
+    const body = JSON.stringify({ ...said, tabs } satisfies FromExtension);
     const reply = await post(port, 'turn', { session: session.id, n, body, mac: toText(await mix(session.secret, ['extension', n, body])) }) as unknown as Envelope;
     if (reply.n !== n || !await fits(session.secret, ['dashboard', n, reply.body], reply.mac) || !current()) return;
     const { command, company: name } = JSON.parse(reply.body) as FromDashboard;
@@ -94,7 +109,8 @@ async function converse(port: number, session: { id: string; secret: Secret }, c
     if (command) { state.last = command.id; await save(); }
     if (command) said.result = await perform(command.command).then((answer) => ({ id: command.id, answer }), (error: unknown) => ({ id: command.id, ...(error instanceof No ? { code: error.code, message: error.message } : { code: 'browser_error', message: `The browser couldn’t finish that, ${UNSURE}` }) }));
     await save(); // Also tells the browser that the worker is still busy.
-    if (command?.command.do === 'forget') { await post(port, 'turn', await sign(session, n + 1, said)).catch(() => {}); await disconnect(); return; }
+    // Forget first and then say so, so that it's true.
+    if (command?.command.do === 'forget') { await disconnect(); await post(port, 'turn', await sign(session, n + 1, said)).catch(() => {}); return; }
   }
 }
 async function sign({ id, secret }: { id: string; secret: Secret }, n: number, said: Partial<FromExtension>) {
@@ -102,10 +118,20 @@ async function sign({ id, secret }: { id: string; secret: Secret }, n: number, s
   return { session: id, n, body, mac: toText(await mix(secret, ['extension', n, body])) };
 }
 
+async function closeTabs(which: (number: number) => boolean = () => true) {
+  for (const [number, t] of Object.entries(state.tabs)) {
+    if (!which(Number(number))) continue;
+    delete state.tabs[number];
+    if (!t.from_user) await chrome.tabs.remove(t.id).catch(() => {}); // A page the person opened is theirs to close.
+  }
+}
+/** Forgets the pairing, and closes the agent's tabs with it. */
 async function disconnect() {
   talk = null; connected = false; company = '';
+  await chrome.storage.local.remove(['secret', 'company']);
+  await closeTabs();
   state = { ...state, port: null, tabs: {}, broker: null };
-  await Promise.all([save(), chrome.storage.local.remove(['secret', 'company']), chrome.alarms.clear('connect')]);
+  await Promise.all([save(), chrome.alarms.clear('connect')]);
 }
 
 // ── The tabs ──
@@ -167,6 +193,7 @@ async function page(number: number, extra: { part?: number; found?: boolean; pro
   });
   tab.next = p.next!;
   await save();
+  if (p.stopped) throw new No('wrong_site', 'The page tried to send a form to another website, so that was stopped.');
   const { found, problems } = extra;
   return { page: { tab: number, url: p.url, title: p.title!, text: p.text!, part: p.part!, parts: p.parts!, robot: p.robot!, faded: !!p.faded, ...(found !== undefined && { found }), ...(problems?.length && { problems }) } satisfies PageInfo };
 }
@@ -184,6 +211,7 @@ async function perform(c: Command): Promise<Answer> {
       await save();
       await chrome.tabs.update(tab.id, { url: c.url });
     } else {
+      if (Object.keys(state.tabs).length >= MAX_TABS) throw new No('too_many_tabs', `You already have ${MAX_TABS} tabs open. Close some with browser_close, or open the page in one of them.`);
       number = state.nextTab++;
       const { id } = await chrome.tabs.create({ url: c.url, active: false });
       state.tabs[number] = { id: id!, broker: c.broker, next: 1, from_user: false };
@@ -201,11 +229,7 @@ async function perform(c: Command): Promise<Answer> {
     return { tabs: tabs.filter((t) => t !== null) };
   }
   if (c.do === 'close' || c.do === 'forget') {
-    for (const [number, t] of Object.entries(state.tabs)) {
-      if (c.do === 'close' && c.tab !== undefined && c.tab !== Number(number)) continue;
-      delete state.tabs[number];
-      if (!t.from_user) await chrome.tabs.remove(t.id).catch(() => {}); // A page the person opened is theirs to close.
-    }
+    await closeTabs((number) => c.do === 'forget' || c.tab === undefined || c.tab === number);
     await save();
     return { done: true };
   }
@@ -266,7 +290,7 @@ async function pair(code: string) {
   if (!await kept('agreed')) throw new No('', 'Read and agree to the first step before connecting.');
   const read = readCode(code);
   if (!read) throw new No('', 'That doesn’t look like a code from Zephorget. Copy it again.');
-  const met = await meet(read.port, 'pair', read.secret).catch((error: unknown) => { throw error instanceof No ? error : new No('', 'Zephorget didn’t answer. Is it still open? Get a new code and try again.'); });
+  const met = await meet(read.port, 'pair', async () => read.secret).catch((error: unknown) => { throw error instanceof No ? error : new No('', 'Zephorget didn’t answer. Is it still open? Get a new code and try again.'); });
   await disconnect();
   await chrome.storage.local.set({ secret: toText(met.pairing) });
   begin(read.port, met);
@@ -292,13 +316,13 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
 });
 
 /**
- * A page on this computer says it may be Zephorget. It gets nothing but "I'm here": the only thing it can cause is one
- * attempt to connect to where it came from, which fails unless that place holds the pairing.
+ * A page on this computer says it may be Zephorget. It gets nothing but "I'm here", and one question back to where it came
+ * from. Both are the same whether or not this is connected to a Zephorget, and only the right one gets any further.
  */
 chrome.runtime.onMessageExternal.addListener((_, sender, reply) => {
   reply({ here: true });
   const port = /^http:\/\/127\.0\.0\.1:(\d+)$/.exec(sender.origin ?? '')?.[1];
-  if (port) void started.then(() => connected || connect(Number(port)));
+  if (port) void started.then(() => connect(Number(port)));
 });
 
 const wake = () => void started.then(() => { if (state.port && !connected) void connect(state.port).then((ok) => { if (!ok) void chrome.alarms.clear('connect'); }); });

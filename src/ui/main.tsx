@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { api, ApiError, greetExtension, type View } from './api.ts';
 import { Brokers } from './brokers.tsx';
@@ -21,7 +21,10 @@ function App() {
   const [extension, setExtension] = useState(false);
   const talk = useChat();
 
-  const refresh = useCallback(() => void api<View>('view').then((v) => { setView((old) => (JSON.stringify(old) === JSON.stringify(v) ? old : v)); setGate(null); if (v.extension !== 'connected') void greetExtension().then(setExtension); }, (e: ApiError) => {
+  /** Nothing is left to look at, and the last message has to stay. */
+  const deleted = useRef(false);
+  const refresh = useCallback(() => void (deleted.current ? new Promise<View>(() => {}) : api<View>('view')).then((v) => { setView((old) => (JSON.stringify(old) === JSON.stringify(v) ? old : v)); setGate(null); if (v.extension !== 'connected') void greetExtension().then(setExtension); }, (e: ApiError) => {
+    if (deleted.current) return;
     if (e.status === 401) setGate({ title: 'This link has expired', text: 'Run “npx zephorget@latest” again to get a fresh one.' });
     else if (e.status === 0) setGate({ title: 'Zephorget has stopped', text: 'Run “npx zephorget@latest” again to pick up where you left off. Nothing was lost.' });
     else setGate({ title: 'Zephorget can’t open your data', text: e.message });
@@ -63,7 +66,10 @@ function App() {
         {route.screen === 'review' && <ReviewScreen {...props} />}
         {route.screen === 'brokers' && <Brokers {...props} open={route.detail} />}
         {route.screen === 'profile' && <ProfileScreen {...props} open={route.detail} />}
-        {route.screen === 'settings' && <SettingsScreen {...props} extension={extension} onDeleted={() => setGate({ title: 'Everything is deleted', text: 'You can close this page. Run “npx zephorget@latest” to start fresh.' })} />}
+        {route.screen === 'settings' && <SettingsScreen {...props} extension={extension} onDeleted={(forgotten) => {
+          deleted.current = true;
+          setGate({ title: 'Everything is deleted', text: `${forgotten ? '' : 'One thing is left: your browser didn’t answer, so its Zephorget extension may still remember this pairing. Click its icon, open Connect and press Disconnect, or remove the extension. '}You can close this page. Run “npx zephorget@latest” to start fresh.` });
+        }} />}
       </div></main>
       {open && <ChatPanel talk={talk} view={talk.view} width={chatWidth} onWidth={resize} onClose={() => setOpen(false)} />}
     </div></Logos></AgentContext>

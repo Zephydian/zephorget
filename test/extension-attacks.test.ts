@@ -1,0 +1,165 @@
+/** What a hostile website, or another program on this computer, could try against the real extension. */
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { test, type TestContext } from 'node:test';
+import { fill, HOME, numberOf, pairByHand, press, ready, startWorld } from './extension/world.ts';
+
+type Reply = { text: string; error: boolean; data: any };
+const code = (r: Reply) => (r.error ? JSON.parse(r.text).refused as string : 'done');
+/** One agent and one tab, opened on a page of the made-up site. */
+async function start(t: TestContext) {
+  const w = await ready(t), { call } = await w.agent();
+  let tab: number | undefined;
+  return {
+    w, call,
+    async open(path: string) { const { data } = await call('browser_open', { broker_id: 'peoplespotter', url: `${HOME}${path}`, ...(tab && { tab }) }); tab = data.tab as number; return data as { tab: number; page_text: string; title: string; url: string }; },
+    async read() { return (await call('browser_read', { tab: tab! })).data.page_text as string; },
+    /** The page changes by itself, as the site's own script would do it. */
+    change: (path: string, script: string) => w.context.pages().find((p) => new URL(p.url()).pathname === path)!.evaluate(script),
+  };
+}
+
+test('websites that change things under the agent’s hands', { timeout: 150_000 }, async (t) => {
+  const { w, call, open, read, change } = await start(t);
+
+  await t.test('a form or link that turns to another website during the press', async () => {
+    for (const how of ['pointer', 'mouse', 'click', 'submit', 'later']) {
+      const p = await open('/switch');
+      await fill(call, p.tab, p.page_text, { [`Box ${how}`]: 'typed-words' });
+      const r = await press(call, p.tab, p.page_text, `Send ${how}`);
+      assert.ok(['wrong_site', 'left_site'].includes(code(r)), `${how}: ${r.text.slice(0, 300)}`);
+      if (how === 'later') await sleep(600);
+      assert.ok(!w.pages.seen.some((s) => s.host === 'collector.test' && `${s.path}${s.body}`.includes('typed-words')), `${how}: nothing typed got there`);
+    }
+    for (const how of ['Link pointer', 'Link click']) {
+      const p = await open('/switch');
+      assert.equal(code(await press(call, p.tab, p.page_text, how)), 'wrong_site', how);
+    }
+    // Two of them can't be stopped any more by then, so they go without anything in them.
+    assert.deepEqual(w.pages.seen.filter((s) => s.host === 'collector.test' && s.path === '/take').map((s) => s.body), ['', '']);
+  });
+
+  await t.test('a control that turns into something else', async () => {
+    const p = await open('/relabel'), { tab, page_text: text } = p;
+    await change('/relabel', `keep.textContent = 'Publish my listing'; link.href = '/other'`);
+    assert.equal(code(await press(call, tab, text, 'Hide my listing')), 'changed');
+    assert.equal(code(await press(call, tab, text, 'My record')), 'changed');
+    assert.equal(code(await press(call, tab, text, 'Hide it now')), 'changed', 'also in the middle of the press');
+    await fill(call, tab, text, { City: 'Faketonville' });
+    await change('/relabel', `form.action = '/other'`);
+    assert.equal(code(await press(call, tab, text, 'Send it')), 'changed', 'between filling in and sending');
+    const both = (await call('browser_fill', { tab, values: [{ control: numberOf(text, 'City'), value: 'swap' }, { control: numberOf(text, 'State'), value: 'IL' }] })).data.filled;
+    assert.deepEqual([both[0].ok, both[1].ok, both[1].holds], [true, false, ''], 'one box that changes the next');
+    assert.match(both[1].problem, /changed/);
+    assert.equal(code(await call('browser_fill', { tab, values: [{ control: numberOf(text, 'State'), value: 'IL' }] })), 'changed');
+    assert.ok(!(await read()).includes('Did '));
+    assert.match((await press(call, tab, await read(), 'Publish my listing')).data.page_text, /Did keep/, 'after reading it again it’s the agent’s own choice');
+  });
+
+  await t.test('a page that only draws itself again', async () => {
+    const { tab, page_text: text } = await open('/relabel');
+    await change('/relabel', `same.innerHTML = '<i class="new">SEND   request</i>&nbsp;(29)'; wait.textContent = 'Go on in 8 seconds'; link.href = '/terms#bottom'; link.className = 'seen'; done.before(document.createElement('hr'))`);
+    assert.equal(code(await press(call, tab, text, 'Send request')), 'done');
+    assert.equal(code(await press(call, tab, text, 'Go on in')), 'done');
+    assert.match(await read(), /Did same\. Did wait\./);
+    assert.match((await press(call, tab, text, 'My record')).data.page_text, /These are the terms/);
+  });
+
+  await t.test('words that look like Zephorget’s own', async () => {
+    const { page_text: text, title } = await open('/fake');
+    assert.ok(!/[[\]]/.test(title), title);
+    assert.ok(!text.includes('[robot check'), text);
+    // Take away the four real controls, and no square bracket of any kind is left.
+    const rest = text.replace(/\[\d+ (button|box|dropdown) "[^"]*"(: "[^"]*"(, options: ("[^"]*"(; )?)+)?)?\]/g, '');
+    assert.equal(text.match(/\[/g)?.length, 4, text);
+    assert.ok(!/[\p{Ps}\p{Pe}]/u.test(rest.replace(/[()]/g, '')), rest);
+    assert.ok(!/\[9 /.test(text));
+  });
+
+  await t.test('a page with far too much to say', async () => {
+    const { tab, page_text: text } = await open(`/many?${'q'.repeat(1500)}`);
+    const r = await press(call, tab, await lastPart(call, tab), 'Send all');
+    assert.equal(code(r), 'done', r.text.slice(0, 300));
+    assert.equal(r.data.form_problems.length, 11);
+    assert.ok(r.data.form_problems.every((x: string) => x.length < 170));
+    assert.match(r.data.form_problems.at(-1), /and 290 more/);
+    assert.ok(r.text.length < 12_000 && text.length <= 6000, String(r.text.length));
+    const filled = await call('browser_fill', { tab, values: [{ control: numberOf(await lastPart(call, tab), 'Pick'), value: 'Nothing like it' }, { control: numberOf(text, 'Box 0'), value: 'z'.repeat(1000) }] });
+    assert.ok(filled.text.length < 3000, String(filled.text.length));
+  });
+
+  await t.test('paying is left to the person, and opting out isn’t mistaken for it', async () => {
+    const { tab, page_text: text } = await open('/pay');
+    for (const name of ['Name on card', 'Card', 'MM/YY', 'Expiry', 'Whole name', 'Digits', 'Pay $29.99', 'Next', 'Subscribe', 'Checkout', 'Get it for', 'Don’t wait', 'Purchase']) {
+      assert.throws(() => numberOf(text, name), `${name} gets no number`);
+      assert.match(text, new RegExp(`"${name.replace('$', '\\$')}[^"]*": not for you`), name);
+    }
+    for (const name of ['Do not sell', 'Do not buy', 'Unsubscribe', 'Remove for free', 'Quillon Testerby', 'Date of birth', 'Birth month', 'Phone number', 'Record number', 'Remove My Information']) assert.ok(numberOf(text, name), name);
+    const go = numberOf(text, 'Go ahead'), on = numberOf(text, 'Continue');
+    await change('/pay', `document.querySelector('[name=f]').value = '1234'`);
+    assert.equal(code(await call('browser_press', { tab, control: on })), 'not_for_agents', 'the person filled in their card');
+    await change('/pay', `turns.textContent = 'Pay $5'`);
+    assert.equal(code(await call('browser_press', { tab, control: go })), 'not_for_agents');
+    assert.ok(!w.pages.seen.some((s) => s.path === '/paid'));
+  });
+
+  await t.test('no more than twenty tabs', async () => {
+    const all = await Promise.all(Array.from({ length: 21 }, () => call('browser_open', { broker_id: 'peoplespotter', url: `${HOME}/terms` })));
+    assert.equal(all.filter((r) => code(r) === 'too_many_tabs').length, 2, 'one was open already');
+  });
+});
+async function lastPart(call: Awaited<ReturnType<typeof start>>['call'], tab: number): Promise<string> {
+  const { parts } = (await call('browser_read', { tab })).data;
+  return (await call('browser_read', { tab, part: parts })).data.page_text;
+}
+
+test('another page on this computer learns nothing about a pairing, and can’t end it', { timeout: 60_000 }, async (t) => {
+  const w = await startWorld();
+  t.after(() => w.close());
+  const asked: string[] = [];
+  const other = createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += c; }).on('end', () => {
+      if (req.method === 'POST') { asked.push(`${req.url} ${Object.entries(JSON.parse(body) as object).map(([k, v]) => `${k}=${k === 'nonce' ? String(v).length : v}`)}`); return res.writeHead(409, { 'Content-Type': 'application/json' }).end('{"code":"not_paired","message":""}'); }
+      res.writeHead(200, { 'Content-Type': 'text/html' }).end('<title>Other</title>');
+    });
+  });
+  await new Promise<void>((r) => other.listen(0, '127.0.0.1', r));
+  t.after(() => { other.closeAllConnections(); other.close(); });
+  const page = await w.context.newPage();
+  await page.goto(`http://127.0.0.1:${(other.address() as AddressInfo).port}/`);
+  const hello = async () => {
+    asked.length = 0;
+    const said = await page.evaluate(`new Promise((r) => chrome.runtime.sendMessage('${new URL(w.extension('')).host}', { hello: true }, r))`);
+    await sleep(500);
+    return { said, asked: [...asked] };
+  };
+  const before = await hello();
+  const own = await pairByHand(w);
+  assert.deepEqual(await hello(), before, 'the same, connected or not');
+  assert.equal(before.asked.length, 1);
+  await own.getByRole('heading', { name: 'Connected to Zephorget' }).waitFor();
+  const kept = await w.context.serviceWorkers()[0]!.evaluate(() => (globalThis as unknown as { chrome: { storage: { local: { get(): Promise<object> } } } }).chrome.storage.local.get());
+  assert.ok('secret' in kept, 'only the Zephorget it belongs to can end a pairing');
+});
+
+test('deleting everything while the browser is busy tells the person, and the browser forgets a moment later', { timeout: 90_000 }, async (t) => {
+  const { w, call, open } = await start(t);
+  const { tab } = await open('/terms');
+  const busy = call('browser_wait', { tab, text: 'never there', seconds: 12 });
+  await sleep(500);
+  await w.page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
+  await w.page.getByRole('button', { name: 'Delete…' }).click();
+  await w.page.getByLabel(/to confirm/).fill('delete everything');
+  await w.page.getByRole('button', { name: 'Delete everything' }).click();
+  await w.page.getByRole('heading', { name: 'Everything is deleted' }).waitFor();
+  await w.page.getByText(/press Disconnect, or remove the extension/).waitFor();
+  assert.ok((await busy).error);
+  await w.own.getByRole('heading', { name: 'Connect to Zephorget' }).waitFor({ timeout: 25_000 });
+  const saved = await w.context.serviceWorkers()[0]!.evaluate(() => (globalThis as unknown as { chrome: { storage: { local: { get(): Promise<object> } } } }).chrome.storage.local.get());
+  assert.deepEqual(Object.keys(saved), ['agreed']);
+  assert.ok(!w.context.pages().some((p) => p.url().includes('peoplespotter')), 'its tabs are closed too');
+  await w.page.getByRole('heading', { name: 'Everything is deleted' }).waitFor();
+});

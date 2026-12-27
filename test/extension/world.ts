@@ -1,8 +1,11 @@
 /** A made-up site, the real dashboard, the real extension in a real browser, and the real MCP server. Nothing leaves this computer. */
+import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { TestContext } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
@@ -97,7 +100,52 @@ export async function pairByHand({ page, context, extension }: World): Promise<P
 }
 /** The number of a control, by its name, from the page as the agent got it. */
 export function numberOf(text: string, name: string): number {
-  const line = [...text.matchAll(/\[(\d+)\] \w+ "([^"]*)"/g)].find((m) => m[2]!.startsWith(name));
+  const line = [...text.matchAll(/\[(\d+)\]? \w+ "([^"]*)"/g)].find((m) => m[2]!.startsWith(name));
   if (!line) throw new Error(`No control called ${name} in:\n${text}`);
   return Number(line[1]);
+}
+export const HOME = 'https://www.peoplespotter.test';
+export type Call = Awaited<ReturnType<World['agent']>>['call'];
+
+/** Paired, with a chat that has started, so the agent was told how to reach the browser. */
+export async function ready(t: TestContext, options: SiteOptions = {}) {
+  const w = await startWorld(options);
+  t.after(() => w.close());
+  const own = await pairByHand(w);
+  await w.page.evaluate(`fetch('/api/chat', { method: 'POST', headers: { Authorization: 'Bearer ' + sessionStorage.getItem('token') }, body: '{"text":"Go"}' })`);
+  while (!w.setup()) await sleep(20);
+  return { ...w, own };
+}
+/** Stops the extension's worker, as the browser may do at any time. */
+export async function stopWorker({ context, page }: World) {
+  const worker = context.serviceWorkers()[0]!;
+  await worker.evaluate(() => { (globalThis as { old?: boolean }).old = true; });
+  const cdp = await context.newCDPSession(page);
+  const { targetInfos } = await cdp.send('Target.getTargets');
+  await cdp.send('Target.closeTarget', { targetId: targetInfos.find((i) => i.type === 'service_worker')!.targetId });
+  return async () => { for (const w of context.serviceWorkers()) if (await w.evaluate(() => !(globalThis as { old?: boolean }).old).catch(() => false)) return true; return false; };
+}
+export const fill = async (call: Call, tab: number, text: string, values: Record<string, string | boolean>) => {
+  const r = await call('browser_fill', { tab, values: Object.entries(values).map(([name, value]) => ({ control: numberOf(text, name), value })) });
+  assert.ok(!r.error, r.text);
+  assert.ok(r.data.filled.every((f: { ok: boolean }) => f.ok), r.text);
+  return r.data.filled as { label: string; holds: string | boolean }[];
+};
+export const press = (call: Call, tab: number, text: string, name: string) => call('browser_press', { tab, control: numberOf(text, name) });
+export const approve = async (page: Page) => {
+  await page.getByRole('navigation').getByRole('link', { name: 'Review' }).click();
+  await page.getByRole('button', { name: /^Approve 1 opt-out/ }).click();
+  await page.getByText('One opt-out is approved').waitFor();
+};
+
+/** Agreed already, so only the code is left. */
+export async function pairAgain({ page, context, extension }: World) {
+  await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Get a code' }).click();
+  const code = await page.getByLabel('Code for the browser extension').inputValue();
+  const own = await context.newPage();
+  await own.goto(extension('connect.html'));
+  await own.getByLabel('Code from Zephorget').fill(code);
+  await own.getByRole('button', { name: 'Connect', exact: true }).click();
+  return own;
 }

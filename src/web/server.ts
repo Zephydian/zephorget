@@ -46,8 +46,8 @@ export async function startDashboard(options: DashboardOptions) {
   const store = await openStore(dir, keychain, options.clock);
   const owner = new Owner(store, recipes);
   const door = makeDoor(dir);
-  const chat = new Chat({ dir, driver: claudeCode(), ...(options.ownBrowser && { browser: () => door.file }), ...options.chat });
-  const bridge = new Bridge({ store, recipes, port: () => (server.address() as AddressInfo).port, /** Started by hand, the MCP server could belong to any agent, so nobody is named then. */ company: () => (options.ownBrowser ? chat.agent.company : '') });
+  const chat = new Chat({ dir, driver: claudeCode(), ...(options.ownBrowser && { browser: () => door.files.chat ?? null }), ...options.chat });
+  const bridge = new Bridge({ store, recipes, port: () => (server.address() as AddressInfo).port, /** Started by hand, the MCP server could belong to any agent, so nobody is named then. */ company: () => (options.ownBrowser ? chat.receiver : '') });
   const reminders = options.reminders ?? new Reminders(dir);
   // Keeps the schedule working after an update moved Node or Zephorget.
   if (store.settings().reminders === 'on') await reminders.turnOn(recipes).catch(() => owner.saveSettings({ reminders: 'off' }));
@@ -86,12 +86,13 @@ export async function startDashboard(options: DashboardOptions) {
       z.strictObject({ confirm: z.literal('delete everything') }).parse(b);
       chat.stop();
       door.close();
-      await bridge.forget();
+      const forgotten = await bridge.forget();
       await reminders.turnOff();
       store.close();
       await deleteEverything(dir, keychain);
-      setTimeout(() => void close(), 500);
-      return {};
+      // A browser that was busy asks again soon, and then hears that the pairing is over.
+      setTimeout(() => void close(), forgotten ? 500 : 35_000).unref();
+      return { extension_forgotten: forgotten };
     },
   };
 
@@ -124,9 +125,10 @@ export async function startDashboard(options: DashboardOptions) {
     if (path.startsWith('/browser/')) {
       // For the agent's MCP server. No page has any business here, not even ours.
       if (origin || req.method !== 'POST') return send(403, '{"message":"Not allowed"}');
-      if (!tokenMatches(req, door.secret)) return send(401, '{"message":"Not allowed"}');
+      const fromChat = tokenMatches(req, door.secrets.chat);
+      if (!fromChat && !tokenMatches(req, door.secrets.other)) return send(401, '{"message":"Not allowed"}');
       lastSeen = Date.now();
-      return answer(async () => bridge.tool(path.slice(9), await readJson(req)));
+      return answer(async () => bridge.tool(path.slice(9), await readJson(req), fromChat));
     }
     if (!path.startsWith('/api/')) return sendFile(path, recipes, send);
     if (!tokenMatches(req, token)) return send(401, '{"message":"This link has expired. Open Zephorget again."}');

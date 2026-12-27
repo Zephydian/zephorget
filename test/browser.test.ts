@@ -11,9 +11,13 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { manifest, sitesFrom } from '../scripts/build-extension.ts';
 import { Bridge } from '../src/browser/bridge.ts';
+import { Owner } from '../src/core/owner.ts';
+import { Agent } from '../src/core/agent.ts';
+import type { Field } from '../src/core/fields.ts';
+import { openStore } from '../src/core/store.ts';
 import { makeDoor, throughDoor } from '../src/browser/door.ts';
 import { EXTENSION_ID, EXTENSION_KEY, fits, fromText, mix, proofOf, random, readCode, secretOf, sessionOf, toText, type Answer, type Command, type FromDashboard, type FromExtension, type Meeting } from '../src/browser/protocol.ts';
-import { claudeArgs } from '../src/chat/claude.ts';
+import * as claude from '../src/chat/claude.ts';
 import { didWithZephorget, type AgentSetup, type Driver } from '../src/chat/driver.ts';
 import { loadRecipes } from '../src/core/recipe.ts';
 import { createServer } from '../src/mcp/server.ts';
@@ -32,8 +36,8 @@ async function demo(t: TestContext, options: Parameters<typeof startDemo>[0] = {
   });
   const own = (path: string, body: unknown = {}) => send(path, body, { Authorization: `Bearer ${d.token}` });
   const asExtension = (what: string, body: unknown) => send(`/extension/${what}`, body, { Origin: OURS });
-  const door = () => JSON.parse(readFileSync(join(d.dir, readdirSync(d.dir).find((f) => f.startsWith('browser-'))!), 'utf8')) as { port: number; secret: string };
-  const tool = (name: string, body: unknown = {}) => send(`/browser/${name}`, body, { Authorization: `Bearer ${door().secret}` });
+  const door = (chat = false) => JSON.parse(readFileSync(join(d.dir, readdirSync(d.dir).find((f) => (chat ? /^browser-\d+-chat\.json$/ : /^browser-\d+\.json$/).test(f))!), 'utf8')) as { port: number; secret: string };
+  const tool = (name: string, body: unknown = {}, chat = false) => send(`/browser/${name}`, body, { Authorization: `Bearer ${door(chat).secret}` });
   const newCode = async () => readCode((await own('/api/extension/code')).data.code)!;
   return { ...d, send, own, asExtension, tool, door, newCode, state: async () => (await send('/api/view', null, { Authorization: `Bearer ${d.token}` }, 'GET')).data.extension };
 }
@@ -67,6 +71,8 @@ async function connectFake(d: Demo, session: { id?: string; secret?: Secret }, s
   })();
   return { asked, first };
 }
+
+const SEARCHING = { page: { tab: 1, url: 'https://www.radaris.example/p', title: '', text: '', part: 1, parts: 1, robot: null, faded: false } } satisfies Answer;
 
 test('pairing needs the code, works once, and is remembered', async (t) => {
   const d = await demo(t);
@@ -172,17 +178,17 @@ test('the file for the MCP server is private, has no token, and goes away', asyn
   await assert.rejects(throughDoor(dir)('tabs', {}), /isn’t open/, 'left behind by a dashboard that crashed');
   const door = makeDoor(dir);
   door.open(4321);
-  assert.deepEqual(readdirSync(dir), ['browser-4321.json']);
-  assert.equal(statSync(door.file!).mode & 0o777, 0o600);
+  assert.deepEqual(readdirSync(dir).sort(), ['browser-4321-chat.json', 'browser-4321.json']);
+  for (const f of readdirSync(dir)) assert.equal(statSync(join(dir, f)).mode & 0o777, 0o600);
   door.close();
   assert.deepEqual(readdirSync(dir), []);
 
   const d = await startDemo();
-  const file = readdirSync(d.dir).find((f) => f.startsWith('browser-'))!;
-  assert.ok(!readFileSync(join(d.dir, file), 'utf8').includes(d.token));
+  const files = readdirSync(d.dir).filter((f) => f.startsWith('browser-'));
+  for (const file of files) assert.ok(!readFileSync(join(d.dir, file), 'utf8').includes(d.token));
   await assert.rejects(throughDoor(d.dir)('tabs', {}), /isn’t connected/, 'started by hand, it finds the open dashboard');
   await d.close();
-  assert.equal(existsSync(join(d.dir, file)), false);
+  assert.ok(files.length === 2 && files.every((file) => !existsSync(join(d.dir, file))));
 });
 
 test('the dashboard holds the extension to the rules', async (t) => {
@@ -209,8 +215,10 @@ test('the dashboard holds the extension to the rules', async (t) => {
   const away = await d.tool('read', { tab: 1 });
   assert.deepEqual([away.data.code, away.text.includes('Words')], ['left_site', false], 'what it read elsewhere is thrown away');
   assert.ok(!(await d.tool('tabs')).text.includes('evil.test'));
-  const failed = await d.tool('fill', { tab: 1, values: [{ control: 1, value: PERSON.street }] });
-  assert.ok(failed.status === 409 && !failed.text.includes(PERSON.street), 'an error never repeats what was typed');
+  for (const typed of [PERSON.street, 'Something else 4711']) {
+    const failed = await d.tool('fill', { tab: 1, values: [{ control: 1, value: typed }] });
+    assert.ok(failed.status === 409 && !failed.text.includes(typed), 'an error never repeats what was typed');
+  }
   assert.ok(!(await d.tool('fill', { tab: 1, values: [{ control: 'one', value: PERSON.street }] })).text.includes(PERSON.street));
   assert.ok(!(await d.send('/api/chat', null, { Authorization: `Bearer ${d.token}` }, 'GET')).text.includes(PERSON.street));
   for (const name of ['browser_open', 'browser_fill', 'browser_press']) assert.equal(didWithZephorget(name), null);
@@ -247,7 +255,7 @@ test('the chat gives its agent a file name, never a secret, and only when that i
   for (const ownBrowser of [false, true]) {
     const d = await demo(t, { chat: { driver }, ownBrowser });
     await d.own('/api/chat', { text: 'Hi' });
-    const { mcp } = setups.at(-1)!, shown = JSON.stringify(claudeArgs(setups.at(-1)!));
+    const { mcp } = setups.at(-1)!, shown = JSON.stringify(claude.claudeArgs(setups.at(-1)!));
     assert.deepEqual(mcp.args.slice(1), ownBrowser ? ['mcp', '--browser'] : ['mcp']);
     assert.deepEqual(Object.keys(mcp.env!), ownBrowser ? ['ZEPHORGET_HOME', 'ZEPHORGET_BROWSER'] : ['ZEPHORGET_HOME']);
     assert.ok(!shown.includes(d.door().secret) && !shown.includes(d.token), 'other people on this computer can see how a program was started');
@@ -285,4 +293,132 @@ test('the extension asks for the sites agents work on, this computer, and nothin
   assert.deepEqual(m.externally_connectable, { matches: ['http://127.0.0.1/*'] });
   const id = [...createHash('sha256').update(fromText(EXTENSION_KEY.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''))!).digest('hex').slice(0, 32)].map((h) => String.fromCharCode(97 + parseInt(h, 16))).join('');
   assert.equal(id, EXTENSION_ID, 'the id the dashboard trusts is this extension’s');
+});
+
+test('typing a detail that wasn’t approved for this site is refused, however it is written', async (t) => {
+  const d = await demo(t);
+  const { asked } = await connectFake(d, await meet(d, 'pair', (await d.newCode()).secret), ['radaris'], (c) => (c.do === 'fill' ? { url: SEARCHING.page.url, filled: c.values.map((v) => ({ control: v.control, label: '', holds: v.value, ok: true })) } : SEARCHING));
+  const store = await openStore(d.dir, d.keychain);
+  t.after(() => store.close());
+  const owner = new Owner(store, d.recipes), agent = new Agent(store, d.recipes);
+  const person = { ...PERSON, street: '1207 North Imaginary Street, Apt 4', zip: '60629', phone: '(312) 555-0142', birth_date: '1971-03-09' };
+  owner.saveProfile(person);
+  const type = (...values: string[]) => d.tool('fill', { tab: 1, values: values.map((value, i) => ({ control: i + 1, value })) });
+  const attacks: Partial<Record<Field, string[][]>> = {
+    email: [[person.email], ['QUILLON.TESTERBY@Example.com'], ['Reach me: quillon.testerby@example.com.'], ['quillon.testerby', 'example.com'], ['quillon.testerby', '@example.com'], ['ｑｕｉｌｌｏｎ.testerby@example.com'], ['quillon\u200b.testerby@example.com'], ['quillon . testerby @ example . com']],
+    phone: [['312-555-0142'], ['+1 (312) 555 0142'], ['13125550142'], ['312.555.0142'], ['312', '555', '0142'], ['(312)', '555-0142'], ['555-0142'], ['call 3 1 2 5 5 5 0 1 4 2']],
+    street: [[person.street], ['1207 N. Imaginary St'], ['1207 imaginary st.'], ['1207 IMAGINARY'], ['1207', 'North Imaginary Street'], ['1207NImaginarySt'], ['I live at 1207 Imaginary Street in Faketonville']],
+    zip: [['60629'], ['60629-1234'], ['606291234'], ['Faketonville, IL 60629'], ['6', '0', '6', '2', '9'], ['606', '29']],
+    birth_date: [['1971-03-09'], ['03/09/1971'], ['3/9/71'], ['9.3.1971'], ['March 9, 1971'], ['9 Mar 1971'], ['March 9th'], ['03091971'], ['19710309'], ['03', '09', '1971'], ['March', '9', '1971'], ['1971', '3', '9']],
+  };
+  for (const [field, ways] of Object.entries(attacks)) for (const way of ways) {
+    const r = await type(...way);
+    assert.equal(r.data.code, 'not_approved', `${field}: ${way.join(' | ')}`);
+    assert.match(r.data.message, new RegExp(`: ${field}\\..*report_extra_details`), way.join(' | '));
+    for (const value of way) assert.ok(value.length < 4 || !r.text.includes(value), 'it names the detail, not what it is');
+  }
+  assert.deepEqual(asked, [], 'none of it reached the browser');
+  // Searching needs no approval, and nothing that only looks a bit alike is refused.
+  for (const fine of [['Quillon', 'Testerby', 'Faketonville', 'IL'], ['Quillon Testerby', '1971', '55'], ['Madeupburg, IL'], ['Quillon', 'someone.else@example.com'], ['99 Imaginary Street'], ['60628'], ['1971', '3'], ['312'], ['Please remove https://www.radaris.example/p/123']])
+    assert.equal((await type(...fine)).status, 200, fine.join(' | '));
+
+  // Approval for one site, and for the steps that were handed out, is not approval for another.
+  const { id } = store.listings().find((l) => l.broker_id === 'radaris')!, other = store.listings().find((l) => l.broker_id === 'thatsthem')!.id;
+  owner.approve([other]);
+  agent.getStepDetails(other, 'request');
+  assert.equal((await type(person.email)).data.code, 'not_approved', 'approved for another site');
+  owner.approve([id]);
+  assert.equal((await type(person.email)).data.code, 'not_approved', 'approved, but not handed out yet');
+  agent.getStepDetails(id, 'request');
+  assert.equal((await type(person.first_name, person.last_name, person.email)).status, 200);
+  assert.equal((await type(person.email, person.street)).data.code, 'not_approved', 'that comes with a later step');
+});
+
+test('an approved opt-out is never refused, for every real recipe', async () => {
+  const { unapproved } = await import('../src/browser/approved.ts');
+  const recipes = [...loadRecipes(fileURLToPath(new URL('../brokers', import.meta.url))).values()].filter((r) => r.tier === 'agent');
+  assert.ok(recipes.length >= 19);
+  // Awkward on purpose: values that look like parts of each other.
+  const people = [
+    { ...PERSON, middle_name: 'May', birth_date: '1971-05-05' }, { ...PERSON, middle_name: 'B', birth_year: '2005', birth_date: '2005-05-20', street: '60629 West 5th Street', zip: '60629', phone: '(606) 293-1207', email: 'q@example.com' },
+    { ...PERSON, first_name: 'June', last_name: 'Lane', city: 'North Way', middle_name: 'W', birth_date: '1971-06-12', street: '12 June Lane Apt 6', zip: '12061', phone: '1-206-197-1612', email: 'june.lane@example.com' },
+  ];
+  let forms = 0;
+  for (const p of people) for (const recipe of recipes) for (const optional of [false, true]) {
+    const released = new Set<Field>(), url = `https://${recipe.allowed_domains[0]}/person/12061-${p.phone.replace(/\D/g, '')}`;
+    const [y, m, day] = p.birth_date.split('-') as [string, string, string];
+    const ways: Partial<Record<Field, string[][]>> = { birth_date: [[p.birth_date], [`${m}/${day}/${y}`], [m, day, y]], phone: [[p.phone], [p.phone.replace(/\D/g, '')], p.phone.match(/\d+/g)!], listing_url: [[url]] };
+    for (const step of recipe.steps) {
+      const asked = [...step.required_fields, ...(optional ? step.optional_fields : [])];
+      asked.forEach((f) => released.add(f));
+      for (let way = 0; way < 3; way++) {
+        const texts = [...asked.flatMap((f) => { const all = ways[f] ?? [[String((p as Record<string, unknown>)[f] ?? '')]]; return all[way % (all.length || 1)] ?? []; }), p.first_name, p.last_name, p.birth_year];
+        assert.deepEqual(unapproved(texts, p as never, released, [url]), [], `${recipe.id} ${step.id}: ${texts.join(' | ')}`);
+        forms++;
+      }
+    }
+  }
+  assert.ok(forms > 500);
+});
+
+test('deleting everything says so when the browser didn’t answer, and the browser can still find out', async (t) => {
+  const remove = (d: Demo) => d.own('/api/delete-everything', { confirm: 'delete everything' });
+  const never = await demo(t);
+  assert.equal((await remove(never)).data.extension_forgotten, true, 'there was nothing to forget');
+  const away = await demo(t), { pairing } = await meet(away, 'pair', (await away.newCode()).secret);
+  assert.equal((await remove(away)).data.extension_forgotten, false, 'the browser isn’t there');
+  await new Promise((r) => setTimeout(r, 1000));
+  assert.equal((await meet(away, 'connect', pairing!)).code, 'not_paired', 'one that was busy hears it a bit later');
+  const answers = await demo(t);
+  await connectFake(answers, await meet(answers, 'pair', (await answers.newCode()).secret), [], () => ({ done: true }));
+  // One request later it's listening.
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal((await remove(answers)).data.extension_forgotten, true);
+});
+
+test('a flood of attempts to connect doesn’t push out the person’s own pairing', async (t) => {
+  const d = await demo(t);
+  await meet(d, 'pair', (await d.newCode()).secret);
+  const { secret } = await d.newCode(), nonce = toText(random());
+  const { data } = await d.asExtension('open', { how: 'pair', nonce });
+  for (let i = 0; i < 60; i++) assert.equal((await d.asExtension('open', { how: 'connect', nonce: toText(random()) })).status, 200);
+  const proof = toText(await mix(secret, proofOf('extension', { how: 'pair', port: d.port, extension: nonce, dashboard: data.nonce })));
+  assert.equal((await d.asExtension('prove', { opening: data.opening, proof })).status, 200);
+});
+
+test('no company is named once an agent we didn’t start uses the browser, or when it can’t be known', async (t) => {
+  const d = await demo(t, { ownBrowser: true });
+  let said = '';
+  const { secret, id } = await meet(d, 'pair', (await d.newCode()).secret);
+  let n = 0;
+  const turn = async (said_: Partial<FromExtension>) => { const body = JSON.stringify({ ...said_, tabs: [] }); const r = await d.asExtension('turn', { session: id, n: ++n, body, mac: toText(await mix(secret!, ['extension', n, body])) }); const reply = JSON.parse(r.data.body) as FromDashboard; said = reply.company; return reply; };
+  const serve = async (chat: boolean) => { const asked = d.tool('tabs', {}, chat); const { command } = await turn({}); const next = turn({ result: { id: command!.id, answer: { tabs: [] } } }); assert.equal((await asked).status, 200); return next; };
+  await turn({ hello: { version: '1', sites: [], last: 0 } });
+  assert.equal(said, 'Anthropic');
+  const waiting = serve(true).catch(() => null);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(said, 'Anthropic', 'the chat’s own agent');
+  const asked = d.tool('tabs');
+  await waiting;
+  assert.equal(said, '', 'started by hand');
+  void turn({ result: { id: 2, answer: { tabs: [] } } }).catch(() => {});
+  await asked;
+
+  assert.equal(claude.claudeReceiver({}), 'Anthropic');
+  for (const name of ['ANTHROPIC_BASE_URL', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY']) assert.equal(claude.claudeReceiver({ [name]: '1' }), '', name);
+  assert.equal(claude.claudeReceiver({ CLAUDE_CODE_USE_BEDROCK: '0' }), 'Anthropic');
+});
+
+test('what the agent gets stays short, whatever the browser hands over', async (t) => {
+  const d = await demo(t);
+  await connectFake(d, await meet(d, 'pair', (await d.newCode()).secret), ['radaris'], () => ({ page: { ...SEARCHING.page, text: 'x'.repeat(20_000), problems: Array(100).fill('y'.repeat(400)) } }));
+  const { text, status } = await d.tool('press', { tab: 1, control: 1 });
+  assert.equal(status, 200);
+  assert.ok(text.length < 12_000, String(text.length));
+});
+
+test('the extension can’t be built with a place other people use too', () => {
+  const [one] = loadRecipes(fileURLToPath(new URL('../brokers', import.meta.url))).values();
+  for (const domain of ['google.com', 'docs.google.com', 'mail.yahoo.com', 'broker.github.io', 'x.onetrust.com', 'com', 'co.uk']) assert.throws(() => sitesFrom([{ ...one!, tier: 'agent', allowed_domains: ['fine.example', domain] }]), /isn’t the broker’s own site/, domain);
+  assert.ok(sitesFrom([{ ...one!, tier: 'agent', allowed_domains: ['notgoogle.com'] }]));
 });

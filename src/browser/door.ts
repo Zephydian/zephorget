@@ -7,32 +7,34 @@ import { Refusal } from '../core/errors.ts';
 /**
  * How the MCP server reaches the open dashboard's browser, and nothing else of it. Each open dashboard leaves a file only
  * this person can read, with its port and a secret that works for the browser tools alone. The dashboard's own token is never in it.
+ * The chat's agent gets a file and secret of its own, so the dashboard knows whose agent is asking.
  */
 interface Door { port: number; secret: string; pid: number }
-const NAME = /^browser-\d+\.json$/;
+const NAME = /^browser-\d+\.json$/, ANY = /^browser-\d+(-chat)?\.json$/;
 
 const running = (pid: number) => { try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; } };
 function read(file: string): Door | null {
   try { const door = JSON.parse(readFileSync(file, 'utf8')) as Door; return running(door.pid) ? door : null; } catch { return null; }
 }
-const doors = (dir: string) => { try { return readdirSync(dir).filter((f) => NAME.test(f)).map((f) => join(dir, f)); } catch { return []; } };
+const doors = (dir: string, name = NAME) => { try { return readdirSync(dir).filter((f) => name.test(f)).map((f) => join(dir, f)); } catch { return []; } };
 
 /** The dashboard's side. The secret has to exist before anyone can connect, so it is made first and saved once the port is known. */
 export function makeDoor(dir: string) {
-  const secret = randomBytes(32).toString('base64url');
-  let file: string | null = null;
+  const secrets = { chat: randomBytes(32).toString('base64url'), other: randomBytes(32).toString('base64url') };
+  const files: { chat?: string; other?: string } = {};
   return {
-    secret,
-    get file() { return file; },
+    secrets, files,
     open(port: number) {
-      for (const old of doors(dir)) if (!read(old)) rmSync(old, { force: true }); // Left behind by a dashboard that crashed.
-      const path = join(dir, `browser-${port}.json`);
-      rmSync(path, { force: true });
-      const fd = openSync(path, 'wx', 0o600); // A new file, so nobody else's permissions are on it.
-      try { writeSync(fd, JSON.stringify({ port, secret, pid: process.pid } satisfies Door)); } finally { closeSync(fd); }
-      file = path;
+      for (const old of doors(dir, ANY)) if (!read(old)) rmSync(old, { force: true }); // Left behind by a dashboard that crashed.
+      for (const who of ['chat', 'other'] as const) {
+        const path = join(dir, `browser-${port}${who === 'chat' ? '-chat' : ''}.json`);
+        rmSync(path, { force: true });
+        const fd = openSync(path, 'wx', 0o600); // A new file, so nobody else's permissions are on it.
+        try { writeSync(fd, JSON.stringify({ port, secret: secrets[who], pid: process.pid } satisfies Door)); } finally { closeSync(fd); }
+        files[who] = path;
+      }
     },
-    close() { if (file) rmSync(file, { force: true }); file = null; },
+    close() { for (const who of ['chat', 'other'] as const) { if (files[who]) rmSync(files[who], { force: true }); delete files[who]; } },
   };
 }
 
