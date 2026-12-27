@@ -17,8 +17,10 @@ steps:
   kind: form
   instructions: Choose "Suppress My Public Records Profile", not the account options. Type the details instead of pasting
     them, because the boxes block pasting. Work out the age from the birth year and, if one of two ages is possible, ask
-    the user. Continue, and enter the email on the next page. It emails a code. The user enters it and does any human
-    check. If it then shows records, pick only the one that is the user. If it asks for an ID, stop.
+    the user. Continue, and enter the email on the next page. It emails a code,
+    which goes on the page after that. The user does any human check that has not passed by itself. On "Select Data for
+    Removal", press Remove only on the record that is the user. It then emails a second message with a link that works for
+    60 minutes. Open it. It is accepted when the page says "Verification Complete". If it asks for an ID, stop.
   required_fields:
   - first_name
   - last_name
