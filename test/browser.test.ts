@@ -341,10 +341,12 @@ test('typing a detail that wasn’t approved for this site is refused, however i
 async function typing(t: TestContext) {
   const d = await demo(t);
   let doc = 'one';
+  const site = { landed: '', late: false };
   const page = (url: string) => ({ page: { ...SEARCHING.page, doc, url } });
   const { asked } = await connectFake(d, await meet(d, 'pair', (await d.newCode()).secret), ['radaris'], (c) => {
     if (c.do === 'open' && !c.url.includes('#')) doc = `page ${asked.length}`;
-    if (c.do !== 'fill') return page(c.do === 'open' ? c.url : SEARCHING.page.url);
+    if (c.do === 'open' && site.late) return { code: 'still_loading', message: 'Not there yet' };
+    if (c.do !== 'fill') return page(c.do === 'open' ? c.url : site.landed || SEARCHING.page.url);
     return { url: SEARCHING.page.url, doc, filled: c.values.map((v) => ({ control: v.control, label: '', holds: v.value, ok: true })) };
   });
   const store = await openStore(d.dir, d.keychain);
@@ -355,7 +357,7 @@ async function typing(t: TestContext) {
   /** One call, with the number of each box. */
   const type = async (...values: [number, string][]) => { const r = await d.tool('fill', { tab: 1, values: values.map(([control, value]) => ({ control, value })) }); return r.data.code ?? 'typed'; };
   const open = async (address: string, tab?: number) => { const r = await d.tool('open', { broker_id: 'radaris', url: `https://www.radaris.example${address}`, tab }); return (r.data.code ?? 'opened') as string; };
-  return { d, asked, store, owner, agent, person, type, open, next: (name: string) => { doc = name; return d.tool('read', { tab: 1 }); } };
+  return { d, site, asked, store, owner, agent, person, type, open, next: (name: string) => { doc = name; return d.tool('read', { tab: 1 }); } };
 }
 
 test('details typed a piece at a time are refused, and an approved form in pieces isn’t', async (t) => {
@@ -411,7 +413,7 @@ test('an approved phone number and birth date can go in three boxes each, one at
 });
 
 test('an address with details in it isn’t opened, however they are written', async (t) => {
-  const { d, asked, store, owner, person, open, type } = await typing(t);
+  const { d, site, asked, store, owner, person, open, type } = await typing(t);
   const attacks = [
     '/find?phone=312-555-0142', '/find?p=3125550142', '/find?a=555&b=0142', '/find?a=606&b=29', '/find?email=quillon.testerby%40example.com', '/find?email=quillon.testerby%2540example.com', '/find?q=quillon.testerby@example.com',
     '/find?zip=60629', '/find?street=1207+Imaginary+Street', '/find?street=1207%20N%20Imaginary%20St', '/1207-imaginary-street', '/1207/Imaginary/St', '/%31%32%30%37-imaginary', '/find?born=03%2F09%2F1971', '/born/1971/03/09', '/born-march-9',
@@ -429,9 +431,22 @@ test('an address with details in it isn’t opened, however they are written', a
   assert.equal(await open('/find?a=555', 1), 'opened');
   assert.equal(await type([1, '0142']), 'not_approved');
 
+  site.late = true;
+  assert.equal(await open('/find?a=555', 1), 'still_loading');
+  await d.tool('read', { tab: 1 });
+  assert.equal(await type([1, '0142']), 'not_approved', 'also when the page came later');
+  site.late = false;
+  // Each of these goes one folder further, always in a new tab.
+  for (const [address, result] of [['/312', 'opened'], ['/312/555', 'opened'], ['/312/555/0142', 'not_approved'], ['/606', 'opened'], ['/606/29', 'not_approved']] as const) assert.equal(await open(address), result, address);
+
   // The site's own addresses can have details in them. They are fine once the browser has been there, or the person approved them.
   const listed = '/p/1207-imaginary-street-60629';
   assert.equal(await open(listed), 'not_approved');
+  site.landed = `https://www.radaris.example${listed}-2`;
+  await d.tool('read', { tab: 1 });
+  site.landed = '';
+  assert.equal(await open(`${listed}-2`), 'opened', 'a link on the site led there before');
+  assert.equal(await open(`${listed}-2/more`), 'not_approved');
   const { id } = store.addListing('radaris', { url: `https://www.radaris.example${listed}?id=7`, shown: 'Quillon Testerby, 55', reason: 'x' }, 'strong', { status: 'found', phase: 'opt_out', attempts: 0 });
   assert.equal(await open(listed), 'not_approved', 'writing it down as a listing isn’t enough');
   owner.approve([id]);

@@ -122,18 +122,21 @@ function besides(el: Element): string {
   while (at.parentElement && tag(at.parentElement) !== 'form' && all(at.parentElement, 'input, select, textarea').length === 1) at = at.parentElement;
   return tidy((at as HTMLElement).innerText ?? '');
 }
-/** Whether choosing this costs money. */
-export const costs = (text: string) => PRICE.test(tidy(text)) || (tidy(text).length <= SHORT_LABEL && BUYS.test(tidy(text).replace(REFUSES, ' ')));
+export const hasPrice = (text: string) => PRICE.test(tidy(text));
+/** For what is pressed. "I made a purchase" can be a good reason to choose, so for choices only a price counts. */
+const costs = (text: string) => hasPrice(text) || (tidy(text).length <= SHORT_LABEL && BUYS.test(tidy(text).replace(REFUSES, ' ')));
 const pricedChoice = (el: Element, kind: Kind) =>
-  (kind === 'checkbox' || kind === 'choice') && [nameOf(el, kind), alsoShows(el, kind), besides(el)].some((x) => x.length < 120 && costs(x));
+  (kind === 'checkbox' || kind === 'choice') && [nameOf(el, kind), alsoShows(el, kind), besides(el)].some((x) => x.length < 120 && hasPrice(x));
 /** A form that is ready to pay: a card is filled in, or something with a price is chosen. Sites like to choose that beforehand. */
 const readyToPay = (form: Element) => fields(form).some((f) => {
   const kind = kindOf(f)!, value = holds(f, kind);
   if (kind === 'box') return !!value && cardBox(f, kind);
-  return kind === 'dropdown' ? costs(String(value)) : !!value && pricedChoice(f, kind);
+  return kind === 'dropdown' ? hasPrice(String(value)) : !!value && pricedChoice(f, kind);
 });
 /** Paying, or signing up for something that costs money. Looks at all it says, so a hidden name can't cover up what is on it. */
 export function buys(el: Element, kind: Kind): boolean {
+  // Unticking one that the site ticked beforehand costs nothing.
+  if (kind === 'checkbox' && (el as HTMLInputElement).checked) return false;
   if (kind === 'checkbox' || kind === 'choice') return pricedChoice(el, kind);
   if (kind !== 'button' && kind !== 'link') return false;
   const value = tag(el) === 'input' ? (el as HTMLInputElement).value : '';
@@ -184,6 +187,8 @@ export function checkWay(el: HTMLElement, kind: Kind, domains: string[]) {
 }
 /** This long after the agent did something, or the person pressed something, what the page does counts as theirs. */
 const THEIRS_MS = 5000;
+/** What a person presses to send a form. */
+const PRESSED = 'button, input[type="submit"], input[type="image"], input[type="button"], a, [role="button"]';
 const guarded = new WeakSet<Document>();
 /**
  * From the first time we look at a page until it's gone, nothing the page does to a form can send it to another website.
@@ -196,7 +201,7 @@ export function guard(domains: string[], doc: Document = document) {
   guarded.add(doc);
   let last: SubmitEvent | null = null, person: { form: Element | null; at: number } | null = null;
   const away = (form: Element, button: Element | null) => {
-    if (person?.form === form && performance.now() - person.at < THEIRS_MS) return false;
+    if (person?.form === form && person.at > memory.acted && performance.now() - person.at < THEIRS_MS) return false;
     return !hostAllowed(actionOf(form, button), domains);
   };
   const agents = () => performance.now() - memory.acted < THEIRS_MS;
@@ -206,7 +211,8 @@ export function guard(domains: string[], doc: Document = document) {
 
   for (const type of ['click', 'keydown']) view.addEventListener(type, (e) => {
     const el = e.target as Element;
-    if (e.isTrusted && el?.nodeType === 1) person = { form: around(el, 'form'), at: performance.now() };
+    if (!e.isTrusted || el?.nodeType !== 1) return;
+    if (type === 'click' ? around(el, PRESSED) : (e as KeyboardEvent).key === 'Enter') person = { form: around(el, 'form'), at: performance.now() };
   }, { capture: true });
   const sending = (e: Event) => {
     last = e as SubmitEvent;

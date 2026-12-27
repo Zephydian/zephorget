@@ -4,7 +4,7 @@ import type { Locked } from '../page.ts';
 import { cut, plain, tidy } from '../text.ts';
 import { memory, No } from './state.ts';
 import { all, around, attr, fields, holds, kindOf, LIST, looksLike, nameOf, same, seen, sized, tag, usable, type Kind } from './dom.ts';
-import { buys, checkWay, costs, ELSEWHERE, offLimits, robot } from './rules.ts';
+import { buys, checkWay, ELSEWHERE, hasPrice, offLimits, robot } from './rules.ts';
 import { FORMATS, sumOf } from './reading.ts';
 
 const turnedOff = (el: Element) => (el as HTMLButtonElement).disabled || attr(el, 'aria-disabled') === 'true';
@@ -99,7 +99,7 @@ function fillOne(control: number, value: string | boolean, el: HTMLElement, kind
   if (typeof value === 'boolean') return no('This one needs text.');
   if (kind === 'dropdown') {
     const select = el as unknown as HTMLSelectElement, picked = option(select, value);
-    if (picked && costs(picked.text)) return no('That option costs money, so only the user can choose it.');
+    if (picked && hasPrice(picked.text)) return no('That option costs money, so only the user can choose it.');
     if (!picked) return no(`It has no such option. It has: ${cut([...select.options].map((o) => plain(o.text)).filter(Boolean).join('; '), 500)}`);
     setValue(el, picked.value);
     leave(el);

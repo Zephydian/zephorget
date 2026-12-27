@@ -25,12 +25,12 @@ test('an address that takes very long to answer', { timeout: 90_000 }, async (t)
   assert.match((await call('browser_wait', { tab, seconds: 20 })).data.page_text, /Slow page/);
 });
 
-test('something that turns forever doesn’t keep a page unfinished forever', { timeout: 90_000 }, async (t) => {
-  const { call, open } = await start(t);
-  const page = await open('/searching?forever') as { tab: number; incomplete?: string };
-  assert.match(page.incomplete!, /still working/);
-  await sleep(24_000);
-  assert.equal((await call('browser_read', { tab: page.tab })).data.incomplete, undefined);
+test('a page that is still at it after a long time never passes for finished', { timeout: 90_000 }, async (t) => {
+  const { call } = await start(t);
+  const pages: { tab: number }[] = [];
+  for (const path of ['/searching?forever', '/p-works-style?forever']) pages.push((await call('browser_open', { broker_id: 'peoplespotter', url: `${HOME}${path}` })).data);
+  await sleep(25_000);
+  for (const { tab } of pages) assert.match((await call('browser_read', { tab })).data.incomplete, /still working.*tell the user you aren’t sure/);
 });
 
 test('the browser wakes the extension up again by itself', { timeout: 90_000 }, async (t) => {

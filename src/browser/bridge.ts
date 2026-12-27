@@ -88,6 +88,8 @@ export class Bridge {
   readonly #person = new Map<number, number>();
   /** Details can be cut in pieces and typed one at a time, so all of them count until another page opens. */
   readonly #said = new Map<number, Said>();
+  /** What is in the address that was opened last. It goes with that page, which may come later. Without `tab` it's in a new one. */
+  #coming: { tab?: number; parts: Said['all'] } | null = null;
   /** For each broker, the addresses its tabs have been on. The site knows those, whatever is in them. */
   readonly #visited = new Map<string, Set<string>>();
   readonly #openings = new Map<string, { meeting: Meeting; secret: Secret; until: number }>();
@@ -220,14 +222,14 @@ export class Bridge {
         if (recipe.tier !== 'agent') throw new Refusal('manual_broker', `The user handles ${recipe.name} by hand`);
         if (!hostAllowed(url, recipe.allowed_domains)) throw new Refusal('wrong_site', `That address isn’t on ${recipe.name}’s own site, so it wasn’t opened. Allowed: ${recipe.allowed_domains.join(', ')}`);
         if (tab !== undefined) await this.#brokerOf(tab);
-        const parts = partsOfAddress(url, this.#knownTo(broker_id)).map((text, i) => ({ control: i - 1000, text }));
+        const partsNow = (visited?: Set<string>) => partsOfAddress(url, this.#approvedLinks(broker_id), visited).map((text, i) => ({ control: i - 1000, text }));
         const answer = await this.#ask({ do: 'open', broker: broker_id, url, tab }, gone, async () => {
-          const secret = this.#givesAway(broker_id, tab === undefined ? undefined : this.#said.get(tab), parts);
+          const secret = this.#givesAway(broker_id, tab === undefined ? undefined : this.#said.get(tab), partsNow(this.#visited.get(broker_id)));
           if (secret.length) throw new Refusal('not_approved', `That address holds details the user hasn’t approved for ${recipe.name}: ${secret.join(', ')}. It wasn’t opened. Use the site’s own search or links instead.`);
+          // Also what the site knew already counts together with what is typed there.
+          this.#coming = { tab, parts: partsNow() };
         });
-        const page = this.#page(answer, broker_id, true);
-        this.#said.get(page.tab)!.all.push(...parts);
-        return page;
+        return this.#page(answer, broker_id, true);
       }
       case 'read': { const { tab, part } = inputs.read.parse(body); return this.#onPage(tab, { do: 'read', tab, part }, gone); }
       case 'press': { const { tab, control } = inputs.press.parse(body); return this.#onPage(tab, { do: 'press', tab, control }, gone); }
@@ -275,10 +277,10 @@ export class Bridge {
     if (!broker) throw new Refusal('unknown_tab', 'That tab isn’t one of yours, or it was closed. See browser_tabs.');
     return broker;
   }
-  /** Addresses that give the site nothing new: where its tabs have been, and listings the person approved. */
-  #knownTo(broker: string): string[] {
-    const store = this.#store, listings = store.hasProfile() ? store.listings().filter((l) => l.broker_id === broker && store.wasApproved(l.id)) : [];
-    return [...this.#visited.get(broker) ?? [], ...listings.flatMap((l) => l.data.url ?? [])];
+  /** Listings the person approved. Their addresses often have the name of a street in them. */
+  #approvedLinks(broker: string): string[] {
+    const store = this.#store;
+    return store.hasProfile() ? store.listings().filter((l) => l.broker_id === broker && store.wasApproved(l.id)).flatMap((l) => l.data.url ?? []) : [];
   }
   /** What `more` gives away, by itself or together with what is on the page already. */
   #givesAway(broker: string, said: Said | undefined, more: Said['all']): Field[] {
@@ -295,7 +297,7 @@ export class Bridge {
     if (!store.hasProfile()) return [];
     const listings = store.listings().filter((l) => l.broker_id === broker);
     const released = listings.flatMap((l) => { const a = store.liveApproval(l.id); return a ? a.steps.filter((s) => a.released.includes(s.id)).flatMap((s) => s.fields) : []; });
-    return unapproved(texts, store.profile(), new Set(released), this.#knownTo(broker));
+    return unapproved(texts, store.profile(), new Set(released), this.#approvedLinks(broker));
   }
   async #onPage(tab: number, command: Command, gone?: AbortSignal) {
     let broker = '';
@@ -310,7 +312,9 @@ export class Bridge {
     if (!('page' in answer)) throw oddAnswer(acted);
     const p: PageInfo = answer.page;
     this.#sameSite(p.url, broker, acted);
-    if (this.#said.get(p.tab)?.doc !== p.doc) this.#said.set(p.tab, { doc: p.doc, all: [] });
+    const said = this.#said.get(p.tab), coming = this.#coming && (this.#coming.tab ?? (said ? -1 : p.tab)) === p.tab ? this.#coming.parts : [];
+    if (coming.length) this.#coming = null;
+    this.#said.set(p.tab, { doc: p.doc, all: [...(said?.doc === p.doc ? said.all : []), ...coming] });
     if (!p.url.endsWith('…')) this.#visited.set(broker, (this.#visited.get(broker) ?? new Set()).add(p.url));
     if (p.robot !== 'waiting') this.#person.delete(p.tab);
     else if (!this.#person.has(p.tab)) this.#person.set(p.tab, Date.now());

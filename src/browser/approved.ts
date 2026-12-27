@@ -68,10 +68,13 @@ const bare = (url: string) => clean(decoded(URL.canParse(url) ? new URL(url).hre
 const bothWays = (links: string[]) => [...new Set(links.flatMap((l) => [bare(l), bare(l.replace(/[?#].*$/, ''))]))].filter((l) => l.length > 3).sort((a, b) => b.length - a.length);
 /**
  * Everything in an address that could tell the site something: the name of the server, the folders, and the names and values
- * at the end. One of `links` in it doesn't count.
+ * at the end. One of `links` at its start doesn't count, and neither does an address in `visited`. Only the whole one, or a
+ * number could be put together by going one folder further each time.
  */
-export function partsOfAddress(url: string, links: string[] = []): string[] {
-  const whole = bare(url), link = bothWays(links).find((l) => whole.startsWith(l) && /^([/?#]|$)/.test(whole.slice(l.length)));
+export function partsOfAddress(url: string, links: string[] = [], visited: Iterable<string> = []): string[] {
+  const whole = bare(url);
+  for (const v of visited) if (bare(v) === whole) return [];
+  const link = bothWays(links).find((l) => whole.startsWith(l) && /^([/?#]|$)/.test(whole.slice(l.length)));
   const [, path = '', rest = ''] = /^([^?#]*)(.*)$/s.exec(link ? whole.slice(link.length) : whole) ?? [];
   const pairs = rest.split(/[?#&;/]/).map((p) => /^([^=]*)=?(.*)$/s.exec(p)!);
   return [...path.split('/'), ...pairs.map((p) => p[1]!), ...pairs.map((p) => p[2]!)].filter((p) => p.trim());
@@ -79,7 +82,7 @@ export function partsOfAddress(url: string, links: string[] = []): string[] {
 
 /**
  * Which of the person's details are in the text for one page without having been released for this site.
- * Values that were released are taken out first, so a house number can't pass for a ZIP code. `links` are addresses the site knows already.
+ * Values that were released are taken out first, so a house number can't pass for a ZIP code. `links` are the listings there that they approved.
  */
 export function unapproved(texts: string[], person: Profile, released: ReadonlySet<Field>, links: string[] = []): Field[] {
   const closed = GUARDED.filter((f) => person[f] && !released.has(f));

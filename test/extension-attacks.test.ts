@@ -149,6 +149,13 @@ test('websites that change things under the agent’s hands', { timeout: 150_000
     assert.equal(code(await press(call, plan.tab, plan.page_text, 'Confirm')), 'not_for_agents', 'the one with a price is chosen');
     await fill(call, plan.tab, plan.page_text, { 'Free removal': true });
     assert.match((await press(call, plan.tab, plan.page_text, 'Confirm')).data.page_text, /plan=free/);
+    // Only a price makes a choice cost something, and what the site ticked beforehand can be unticked.
+    const opt = await open('/p-false');
+    assert.throws(() => numberOf(opt.page_text, 'Opt out'), 'an extra with a price is ticked');
+    await fill(call, opt.tab, opt.page_text, { 'Add monitoring': false, Reason: 'I made a purchase', 'I want to buy': true });
+    const now = (await call('browser_read', { tab: opt.tab })).data.page_text;
+    assert.match(now, /"Add monitoring for \$9": not for you/);
+    assert.match((await press(call, opt.tab, now, 'Opt out')).data.page_text, /news=on why=I\+made\+a\+purchase how=buy/);
   });
   await t.test('real prices and payments still are, also when they were chosen beforehand', async () => {
     const { tab, page_text: text } = await open('/p-prices');

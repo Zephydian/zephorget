@@ -16,8 +16,8 @@ export function sumOf(lines: string[]): string {
 
 // ── Still working on something? ──
 
-/** What only looks like it's working counts for a few still seconds. What really moves or says so counts for longer, but not forever. */
-const FEW_MS = 3000, LONG_MS = 30_000;
+/** What only looks like it's working counts for a few still seconds. What moves or says so counts for as long as it does. */
+const FEW_MS = 3000;
 /** "Searching…" or "Please wait". Only in something short, because longer texts are about something else. */
 const WORKING = /\b(load|search|process|fetch|check|gather|prepar|scann?|look)ing\b|\bplease wait\b|\b(one|just a) moment\b/i;
 /** It turns, or moves in some other way. That changes nothing in the page itself. */
@@ -35,11 +35,10 @@ function works(el: HTMLElement): boolean {
   const now = performance.now(), value = attr(el, 'aria-valuenow'), known = memory.spinners.get(el) ?? { since: now, value, moved: -Infinity };
   if (known.value !== value) Object.assign(known, { value, moved: now });
   memory.spinners.set(el, known);
-  const shows = now - known.since;
-  if (shows < LONG_MS && (el.matches('.spinner') || saysSo(el))) return true;
+  if (el.matches('.spinner') || saysSo(el)) return true;
   // "Step 2 of 3" is a progress bar too.
   if (value) return now - known.moved < FEW_MS;
-  return shows < FEW_MS || (shows < LONG_MS && (now - memory.changedAt < FEW_MS || moves(el)));
+  return now - known.since < FEW_MS || now - memory.changedAt < FEW_MS || moves(el);
 }
 /** The page shows that it's working on something. Looks at all of them, because each has its own time. */
 export const spins = () =>
