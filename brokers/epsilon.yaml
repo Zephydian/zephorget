@@ -1,16 +1,30 @@
 id: epsilon
 name: Epsilon
-tier: manual
+tier: agent
+lookup: none
 search_url: https://www.epsilon.com/
 optout_url: https://legal.epsilon.com/dsr/
 allowed_domains:
 - epsilon.com
 states: all
-last_tested: null
-link_checked: '2026-12-17'
+last_tested: '2026-12-27'
+accepted_on: '2026-12-27'
+link_checked: '2026-12-26'
 steps:
-- id: step_1
+- id: request
   kind: form
-  instructions: Pick the United States and your state, choose Do Not Sell or Share and Delete, fill in your details and send
-    it.
-notes: A large marketing data company.
+  instructions: Choose United States, then the Do Not Sell request, then Consumer. Fill in the email, name and address, and
+    submit once. When the page confirms it, start a new request and do the same for the Do Not Share request. It is accepted
+    when both say "Request Received Successfully". If it says a request failed bot detection, do not try again. Ask the user to send it by hand or
+    call +1-866-267-3861.
+  required_fields:
+  - email
+  - first_name
+  - last_name
+  - street
+  - city
+  - state
+  - zip
+  attestation: You are the person this request is about.
+notes: A large marketing data company. This stops the sale and sharing of your details. It does not delete them. To delete them, send
+  the Delete request on the same page yourself, and confirm it from the email that follows. It also uses a cookie in your browser, so repeat it in any other browser you use.
