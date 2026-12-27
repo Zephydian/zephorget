@@ -90,6 +90,19 @@ test('a confirmation email gets to the agent, and nothing else in the mailbox do
     assert.deepEqual((await call('browser_tabs')).data.tabs.filter((x: { tab: number }) => x.tab === tab).length, 1);
   });
 
+  await t.test('a site the extension wasn’t built for', async () => {
+    const other = agent.recordSearch('newcomer', 'listed', [{ shown: 'Quillon Testerby, 55', reason: 'Same', match: 'strong' }])[0]!.listing_id;
+    owner.approve([other]);
+    agent.getStepDetails(other, 'request');
+    agent.recordSubmission(other, 'waiting_for_email', 'Sent');
+    fresh(genuine());
+    const before = gmail.asked.length, r = await call('get_confirmation_email', { listing_id: other });
+    answers.push(r.text);
+    assert.equal(code(r), 'mail_left_out', r.text);
+    assert.match(r.text, /open it themselves/);
+    assert.equal(gmail.asked.length, before, 'Gmail wasn’t opened');
+  });
+
   await t.test('forged, unsigned and old messages', async () => {
     const at = Date.now() + 60_000;
     const cases: [string, Mail[], string][] = [

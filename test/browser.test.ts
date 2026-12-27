@@ -614,6 +614,24 @@ test('looking for an email changes nothing about what was typed or opened before
   }
 });
 
+test('no emails are looked for on sites the extension leaves alone', async (t) => {
+  const { d, asked, store, owner, agent } = await typing(t);
+  const { id } = store.addListing('spokeo', { url: 'https://www.spokeo.example/p/1', shown: 'Quillon Testerby, 55', reason: 'x' }, 'strong', { status: 'found', phase: 'opt_out', attempts: 0 });
+  owner.approve([id]);
+  agent.getStepDetails(id, 'request');
+  agent.recordSubmission(id, 'waiting_for_email', 'Sent');
+  const { data } = await d.tool('mail', { listing_id: id });
+  assert.equal(data.code, 'mail_left_out');
+  assert.match(data.message, /can’t be used for Spokeo.*Ask the user to look for the email and open it themselves/);
+  assert.deepEqual(asked, [], 'the browser never heard of it');
+
+  const recipes = loadRecipes(fileURLToPath(new URL('../brokers', import.meta.url))), sites = sitesFrom(recipes.values());
+  for (const left of LEFT_OUT) assert.ok(recipes.has(left) && !Object.hasOwn(sites, left), left);
+  for (const [site, { emails }] of Object.entries(sites)) assert.deepEqual(emails, recipes.get(site)!.email_domains);
+  // Every site with a step for an email says where that comes from.
+  for (const r of recipes.values()) if (sites[r.id] && r.steps.some((s) => s.kind === 'email_link')) assert.ok(sites[r.id]!.emails.length, r.id);
+});
+
 test('whether an email is still wanted is only answered to the paired browser, and only for what it’s doing', async (t) => {
   const d = await demo(t), s = await meet(d, 'pair', (await d.newCode()).secret), nonce = toText(random());
   const ask = async (secret: Secret, parts: (string | number)[], more = {}) => (await d.asExtension('wanted', { session: s.id, job: 1, nonce, mac: toText(await mix(secret, parts)), ...more })).data.code;

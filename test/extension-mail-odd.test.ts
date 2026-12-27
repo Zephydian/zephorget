@@ -86,4 +86,12 @@ test('the script for the mail page works only there, and gives away nothing abou
   const ids = await page.evaluate(`[...document.querySelectorAll('[data-legacy-last-message-id]')].map((e) => e.dataset.legacyLastMessageId)`) as string[];
   assert.ok(ids.length > 1 && !ids.some((id) => stamp.includes(id)));
   assert.deepEqual(gmail.fetched, [], 'looking at the list fetches nothing');
+
+  // The script for the sites refuses the mail page, whatever list of sites it's given.
+  await page.evaluate(readFileSync(join(w.dir, 'extension/page.js'), 'utf8'));
+  for (const domains of [[SITE], ['mail.google.com'], ['google.com']]) for (const q of [{ do: 'read', next: 1, part: 1 }, { do: 'changes', text: true }, { do: 'has', text: 'Finish' }, { do: 'press', control: 1, locked: [] }, { do: 'back' }]) {
+    const { code: why, ...rest } = await page.evaluate(`zephorgetPage(${JSON.stringify({ ...q, domains })})`) as { code?: string; url: string; message: string };
+    assert.equal(why, 'left_site', `${q.do} with ${domains.join()}`);
+    assert.deepEqual([rest.url, Object.keys(rest).sort()], ['', ['message', 'url']]);
+  }
 });
