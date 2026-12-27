@@ -21,7 +21,8 @@ steps:
     the user. Continue, and enter the email on the next page. It emails a code,
     which goes on the page after that. The user does any human check that has not passed by itself. On "Select Data for
     Removal", press Remove only on the record that is the user. It then emails a second message with a link that works for
-    60 minutes. Open it. It is accepted when the page says "Verification Complete". If it asks for an ID, stop.
+    60 minutes. Open it. It is accepted when the page says "Verification Complete". If it says it
+    could not find any results, there is no record to remove, so tell the user that. If it asks for an ID, stop.
   required_fields:
   - first_name
   - last_name
