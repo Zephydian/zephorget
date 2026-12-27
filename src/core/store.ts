@@ -291,6 +291,11 @@ export class Store {
     return { ...(row as unknown as Approval), steps: JSON.parse(row.steps as string), released: JSON.parse(row.released as string) };
   }
 
+  /** The person has looked at this listing and approved it at least once, also if that is over now. */
+  wasApproved(listingId: string): boolean {
+    return !!this.db.prepare('SELECT 1 FROM approvals WHERE listing_id = ?').get(listingId);
+  }
+
   /** Ties an approval to this broker, listing, recipe and these exact values. */
   approvalDigest(recipe: Recipe, listing: Listing, steps: GrantedStep[]): string {
     const values = steps.map((s) => [s.id, s.fields.map((f) => [f, this.value(f, listing) ?? null])]);

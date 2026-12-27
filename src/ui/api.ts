@@ -1,3 +1,4 @@
+import { EXTENSION_ID } from '../browser/protocol.ts';
 import type { AgentInfo } from '../chat/driver.ts';
 import type { ChatMessage, ChatState, ChatTask } from '../chat/session.ts';
 import type { Profile } from '../core/fields.ts';
@@ -33,4 +34,10 @@ export async function api<T = unknown>(path: string, body?: unknown): Promise<T>
   const data = await response.json() as { message?: string; fields?: Record<string, string> };
   if (!response.ok) throw new ApiError(response.status, data.message ?? 'Something went wrong', data.fields);
   return data as T;
+}
+
+/** Tells our browser extension, if it's there, that Zephorget is open here. It finds out by itself whether that's true. */
+export function greetExtension(): Promise<boolean> {
+  const { runtime } = (globalThis as { chrome?: { runtime?: { lastError?: unknown; sendMessage?(id: string, message: unknown, reply: (answer?: { here?: boolean }) => void): void } } }).chrome ?? {};
+  return new Promise((done) => { if (runtime?.sendMessage) runtime.sendMessage(EXTENSION_ID, { hello: true }, (answer) => { void runtime.lastError; done(answer?.here === true); }); else done(false); });
 }

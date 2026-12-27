@@ -16,9 +16,14 @@ export function claudeArgs({ mcp, instructions }: Pick<AgentSetup, 'mcp' | 'inst
   ];
 }
 
+/** These send Claude Code's messages through another company, or to an address of the person's own. */
+const ELSEWHERE = ['CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_BEDROCK_BASE_URL', 'ANTHROPIC_VERTEX_BASE_URL'];
+export const claudeReceiver = (env: NodeJS.ProcessEnv = process.env) => (ELSEWHERE.some((name) => env[name] && env[name] !== '0' && env[name] !== 'false') ? '' : 'Anthropic');
+
 /** The person's own Claude Code, with its Chrome extension for the browser. */
 export const claudeCode = ({ command = 'claude', commandArgs = [], onLine }: ClaudeOptions = {}): Driver => ({
   info: { name: 'Claude', app: 'Claude Code', company: 'Anthropic', install: 'Install Claude Code to use the chat', sign_in: 'Open a terminal, run “claude” and sign in' },
+  receiver: () => claudeReceiver(),
   start(setup, events) {
     const child = spawn(command, [...commandArgs, ...claudeArgs(setup)], { cwd: setup.cwd, stdio: 'pipe' });
     let rest = '';

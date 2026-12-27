@@ -3,6 +3,9 @@ import { join } from 'node:path';
 import { parse } from 'yaml';
 import { z } from 'zod';
 import { FIELDS, isField, type Field } from './fields.ts';
+import { hostAllowed } from './hosts.ts';
+
+export { hostAllowed };
 
 const domain = z.string().regex(/^(?!-)[a-z0-9-]+(\.[a-z0-9-]+)+$/, 'Use a plain lowercase domain, such as example.com');
 const url = z.url({ protocol: /^https$/ });
@@ -83,13 +86,6 @@ export type Badge = 'confirmed' | 'tested' | 'untested' | 'manual';
 export function badge(r: Pick<Recipe, 'tier' | 'accepted_on' | 'confirmed_on'>): Badge {
   if (r.tier === 'manual') return 'manual';
   return r.confirmed_on ? 'confirmed' : r.accepted_on ? 'tested' : 'untested';
-}
-
-/** Exact host or a subdomain of an allowed domain, https only. */
-export function hostAllowed(link: string, domains: readonly string[]): boolean {
-  if (!URL.canParse(link)) return false;
-  const u = new URL(link);
-  return u.protocol === 'https:' && domains.some((d) => u.hostname === d || u.hostname.endsWith(`.${d}`));
 }
 
 export function parseRecipe(source: string, label = 'recipe'): Recipe {

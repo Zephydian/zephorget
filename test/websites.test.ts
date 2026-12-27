@@ -47,10 +47,11 @@ test('P6-2 a new broker, a removed one and an unreadable one are flagged', (t) =
 });
 
 test('P6-2 changing the check itself is flagged', (t) => {
-  const { status, stdout } = check(t, (write) => { write('.github/workflows/websites.yml', 'off'); write('src/core/recipe.ts', ''); });
+  const { status, stdout } = check(t, (write) => { write('.github/workflows/websites.yml', 'off'); write('src/core/recipe.ts', ''); write('src/core/hosts.ts', ''); });
   assert.equal(status, 1);
   assert.match(stdout, /websites\.yml": part of the safety checks/);
   assert.match(stdout, /recipe\.ts": part of the safety checks/);
+  assert.match(stdout, /hosts\.ts": part of the safety checks/);
 });
 
 test('P6-2 text in a pull request cannot pass for a command in the log', (t) => {

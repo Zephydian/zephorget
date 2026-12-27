@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
+import { throughDoor } from './browser/door.ts';
 import { Agent } from './core/agent.ts';
 import { Refusal } from './core/errors.ts';
 import { osKeychain } from './core/keychain.ts';
@@ -36,7 +37,9 @@ async function main(command: string | undefined) {
         agent = undefined; // Try again next time, for example after setup.
         throw error;
       }));
-      await createServer(connect, version).connect(new StdioServerTransport());
+      // Off unless asked for: today's agents bring a browser of their own.
+      const browser = process.argv[3] === '--browser' ? throughDoor(defaultDir(), process.env.ZEPHORGET_BROWSER) : undefined;
+      await createServer(connect, version, browser).connect(new StdioServerTransport());
       return;
     }
     case 'proof': {

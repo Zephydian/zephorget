@@ -8,7 +8,7 @@ Found a security problem? Follow [SECURITY.md](SECURITY.md) instead.
 
 ## Setting up
 
-You need Node.js 22.18 or newer, and Chrome or Brave for the browser tests.
+You need Node.js 22.18 or newer, and Chrome or Brave for the browser tests. The extension test needs a Chromium that can load extensions, which `npx playwright-core install chromium --no-shell` downloads.
 
 ```sh
 npm ci

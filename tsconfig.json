@@ -25,6 +25,7 @@
     "test"
   ],
   "exclude": [
-    "src/ui"
+    "src/ui",
+    "src/extension"
   ]
 }

@@ -1,7 +1,9 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { ZodError, z } from 'zod';
+import type { BrowserCall } from '../browser/door.ts';
 import type { Agent } from '../core/agent.ts';
 import { Refusal } from '../core/errors.ts';
+import { addBrowserTools, BROWSER_RULES } from './browser.ts';
 
 const RULES = `Zephorget helps one person remove their own details from people-search sites. You do the browsing; Zephorget keeps the recipes, approvals and progress.
 - Only act for the person in the stored profile. Never search for anyone else.
@@ -21,13 +23,16 @@ const checked = z.enum(['listed', 'not_listed', 'blocked', 'denied']).describe('
 const readOnly = { readOnlyHint: true, openWorldHint: false };
 const writes = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
 
-/** `connect` opens the store on first use, so the server can start, and explain itself, before setup. */
-export function createServer(connect: () => Promise<Agent>, version: string): McpServer {
-  const server = new McpServer({ name: 'zephorget', version }, { instructions: RULES });
+/**
+ * `connect` opens the store on first use, so the server can start, and explain itself, before setup.
+ * With `browser`, the agent also gets Zephorget's own browser tools.
+ */
+export function createServer(connect: () => Promise<Agent>, version: string, browser?: BrowserCall): McpServer {
+  const server = new McpServer({ name: 'zephorget', version }, { instructions: browser ? RULES + BROWSER_RULES : RULES });
 
-  const reply = async (work: (agent: Agent) => unknown) => {
+  const answer = async (work: () => Promise<unknown>) => {
     try {
-      return { content: [{ type: 'text' as const, text: JSON.stringify(work(await connect()), null, 2) }] };
+      return { content: [{ type: 'text' as const, text: JSON.stringify(await work(), null, 2) }] };
     } catch (error) {
       // Unexpected errors could contain personal details, so only their type is shown.
       const message = error instanceof Refusal ? { refused: error.code, message: error.message }
@@ -35,6 +40,7 @@ export function createServer(connect: () => Promise<Agent>, version: string): Mc
       return { isError: true, content: [{ type: 'text' as const, text: JSON.stringify(message) }] };
     }
   };
+  const reply = (work: (agent: Agent) => unknown) => answer(async () => work(await connect()));
 
   server.registerTool('get_pending_actions', {
     description: 'Start here. Shows submissions in progress, approved opt-outs, checks that are due, brokers to search, and what is waiting for the user.',
@@ -91,6 +97,8 @@ export function createServer(connect: () => Promise<Agent>, version: string): Mc
     description: 'After an opt-out, record whether the listing still shows up in a new search, or that the site wrote back refusing it. Zephorget decides what that means for its status.',
     inputSchema: z.strictObject({ listing_id, seen: checked, note }), annotations: writes,
   }, ({ listing_id, seen, note }) => reply((a) => a.recordCheck(listing_id, seen, note)));
+
+  if (browser) addBrowserTools(server, browser, answer);
 
   return server;
 }
