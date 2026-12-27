@@ -58,7 +58,7 @@ async function meet(d: Pick<Demo, 'asExtension' | 'port'>, how: Meeting['how'], 
   return { status: proven.status, trusted, proof, opened: opened.data, meeting, id: proven.data.session as string, secret: await mix(secret, sessionOf(meeting)), pairing: await mix(secret, secretOf(meeting)) };
 }
 /** A stand-in that says whatever `answer` tells it to. */
-async function connectFake(d: Demo, session: { id?: string; secret?: Secret }, sites: string[], answer: (c: Command) => Answer | { code: string; message: string }) {
+async function connectFake(d: Demo, session: { id?: string; secret?: Secret }, sites: string[], answer: (c: Command) => Answer | { code: string; message: string; maybe?: boolean }) {
   const asked: Command[] = [];
   let n = 0;
   const envelope = async (said: Partial<FromExtension>, tabs: FromExtension['tabs']) => { const body = JSON.stringify({ ...said, tabs }); return { session: session.id, n: ++n, body, mac: toText(await mix(session.secret!, ['extension', n, body])) }; };
@@ -343,10 +343,11 @@ test('typing a detail that wasn’t approved for this site is refused, however i
 async function typing(t: TestContext) {
   const d = await demo(t);
   let doc = 'one';
-  const site = { landed: '', late: false, email: null as MailInfo | null };
+  const site = { landed: '', late: false, email: null as MailInfo | null, fails: null as { code: string; message: string; maybe?: boolean } | null };
   const page = (url: string) => ({ page: { ...SEARCHING.page, doc, url } });
   const { asked } = await connectFake(d, await meet(d, 'pair', (await d.newCode()).secret), ['radaris'], (c) => {
     if (c.do === 'open' && !c.url.includes('#')) doc = `page ${asked.length}`;
+    if (c.do === 'open' && site.fails) return site.fails;
     if (c.do === 'open' && site.late) return { code: 'still_loading', message: 'Not there yet' };
     if (c.do === 'mail') return site.email ? { mail: site.email } : { code: 'mail_nothing', message: 'Nothing' };
     if (c.do !== 'fill') return page(c.do === 'open' ? c.url : site.landed || SEARCHING.page.url);
@@ -581,6 +582,20 @@ test('a link from the site’s own email opens with everything in it, and with n
   // What was in the link says nothing about what may be typed there, and doesn't get in the way of the rest.
   assert.equal(await type([1, 'Faketonville']), 'typed');
   for (const value of [person.email, person.zip, '312-555-0142']) assert.equal(await type([2, value]), 'not_approved', value);
+  await get(`/finish?zip=${person.zip}&c=19`);
+  assert.equal(await open(`/finish?zip=${person.zip}&c=19`, 1), 'opened');
+  assert.equal(await type([1, '60']), 'typed');
+  assert.equal(await type([2, '62'], [3, '9']), 'not_approved', 'in pieces neither');
+
+  // Only when it surely wasn't opened can it be tried again.
+  await get('/finish?c=21', '/finish?c=22');
+  site.fails = { code: 'too_many_tabs', message: 'Too many' };
+  assert.equal(await open('/finish?c=21'), 'too_many_tabs');
+  site.fails = { code: 'page_failed', message: 'It didn’t load', maybe: true };
+  assert.equal(await open('/finish?c=22', 1), 'page_failed');
+  site.fails = null;
+  assert.equal(await open('/finish?c=21', 1), 'opened');
+  assert.equal(await open('/finish?c=22', 1), 'link_used');
 
   // A refused or failed opening leaves the link as it was, and nothing behind in the tab.
   await get('/finish?a=60&c=20');
