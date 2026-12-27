@@ -2,7 +2,7 @@ id: cyberbackgroundchecks
 name: Cyber Background Checks
 tier: manual
 search_url: https://www.cyberbackgroundchecks.com/
-optout_url: https://www.cyberbackgroundchecks.com/removal
+optout_url: https://privacy.cyberbackgroundchecks.com/optout
 allowed_domains:
 - cyberbackgroundchecks.com
 states: privacy_law_states

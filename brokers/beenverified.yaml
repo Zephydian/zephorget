@@ -1,8 +1,8 @@
 id: beenverified
 name: BeenVerified
 tier: manual
-search_url: https://www.beenverified.com/app/optout/search
-optout_url: https://www.beenverified.com/app/optout/search
+search_url: https://www.beenverified.com/svc/optout/search/
+optout_url: https://www.beenverified.com/svc/optout/search/
 allowed_domains:
 - beenverified.com
 states: unknown

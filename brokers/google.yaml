@@ -5,7 +5,7 @@ search_url: https://www.google.com/
 optout_url: https://myactivity.google.com/results-about-you
 allowed_domains:
 - google.com
-states: all
+states: unknown
 last_tested: null
 link_checked: '2026-12-17'
 steps:

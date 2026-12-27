@@ -7,7 +7,7 @@ allowed_domains:
 - thatsthem.com
 email_domains:
 - thatsthem.com
-states: unknown
+states: all
 processing_days: 3
 last_tested: '2026-12-18'
 accepted_on: '2026-12-18'
@@ -30,4 +30,5 @@ steps:
   optional_fields: []
   attestation: You are asking ThatsThem to remove your own details.
 notes: 'Search results may open in a new tab while the old tab is sent to another site: use the new tab. A listing can show
-  a wrong current address with the right phone numbers. Says removal takes 72 hours and sends an email when done.'
+  a wrong current address with the right phone numbers. Says removal takes 72 hours and sends an email when done. Run
+  by Spokeo, whose privacy policy says this opt-out is open to everyone "regardless of state of origin".'

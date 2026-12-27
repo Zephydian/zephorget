@@ -5,7 +5,7 @@ search_url: https://consumer.risk.lexisnexis.com/
 optout_url: https://consumer.risk.lexisnexis.com/optrequest
 allowed_domains:
 - lexisnexis.com
-states: all
+states: unknown
 last_tested: null
 link_checked: '2026-12-17'
 steps:

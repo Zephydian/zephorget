@@ -5,7 +5,7 @@ search_url: https://www.data-axle.com/
 optout_url: https://www.data-axle.com/privacy-rights-request/
 allowed_domains:
 - data-axle.com
-states: all
+states: unknown
 last_tested: null
 link_checked: '2026-12-17'
 steps:
@@ -15,4 +15,5 @@ steps:
 - id: step_2
   kind: form
   instructions: Send it again with the opt-out of sale choice if you want both.
-notes: Data Axle may contact you to check it's you.
+notes: Data Axle may ask for proof that it's you, such as an ID. You decide whether to give it. It may use the email and phone you
+  enter for its own marketing.

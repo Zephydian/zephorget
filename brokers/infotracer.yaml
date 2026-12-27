@@ -2,13 +2,13 @@ id: infotracer
 name: InfoTracer
 tier: manual
 search_url: https://infotracer.com/
-optout_url: https://infotracer.com/optout/
+optout_url: https://infotracer.com/do-not-sell-share-my-personal-information/
 allowed_domains:
 - infotracer.com
 states: unknown
 last_tested: null
-link_checked: '2026-12-17'
+link_checked: '2026-12-26'
 steps:
 - id: step_1
   kind: form
-  instructions: On the Your Privacy Choices page, find the Do Not Sell or Share section and send the request it links to.
+  instructions: Enter your name and state, pick the records that are you, and send. Send one request for each record.

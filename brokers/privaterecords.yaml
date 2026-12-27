@@ -8,7 +8,7 @@ allowed_domains:
 - privaterecords.net
 email_domains:
 - privaterecords.net
-states: all
+states: unknown
 processing_days: 45
 last_tested: '2026-12-18'
 accepted_on: '2026-12-18'
@@ -35,5 +35,5 @@ steps:
   single_use_link: true
   instructions: Find the newest email from privaterecords.net about the removal and open its link once. Nothing is removed
     until it is clicked. It is accepted when the page says the request was confirmed.
-notes: No state limit. Stops results for the person in new searches, existing reports and later records. Answers within 10
+notes: Doesn't say which states it covers. Stops results for the person in new searches, existing reports and later records. Answers within 10
   business days and finishes within 45 days.
