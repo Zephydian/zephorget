@@ -16,7 +16,7 @@ interface Own {
   id: number; broker: string; next: number; from_user: boolean;
   /** The page that was there when an address was opened. It's never shown as if it were the new one. */ old?: string;
   /** What the agent saw last, in short. */ sum?: string;
-  /** Pressed without a clear result yet, so it isn't pressed again before the agent has looked. */ pressed?: { doc: string; control: number };
+  /** Pressed without a clear result yet, so it isn't pressed again before the agent has looked. */ pressed?: { doc: string; control: number; changed?: boolean };
   /** The person is asked to do a robot check here. */ waiting?: boolean;
   /** Pages already scrolled through once. */ scrolled?: string;
 }
@@ -346,7 +346,7 @@ async function perform(c: Command): Promise<Answer> {
     }
     case 'fill': return fill(tab, c.values);
     case 'press': {
-      if (tab.pressed?.control === c.control && (await look(tab))?.doc === tab.pressed.doc) throw new No('pressed_already', `You pressed control ${c.control} a moment ago, and it isn’t clear yet what it did. It wasn’t pressed again. Use browser_wait first, and see what happened.`);
+      if (tab.pressed?.control === c.control && (await look(tab))?.doc === tab.pressed.doc) throw new No('pressed_already', `You pressed control ${c.control} a moment ago, and it isn’t clear yet what it did. It wasn’t pressed again. Look first, with browser_wait or browser_read.`);
       await show(tab);
       const doc = (await look(tab))?.doc;
       if (doc) { tab.pressed = { doc, control: c.control }; await save(); }
@@ -355,7 +355,8 @@ async function perform(c: Command): Promise<Answer> {
         // The browser itself keeps a form with mistakes in it from being sent.
         const kept = after === 'same' && !!was.problems?.length;
         const answer = await page(c.tab, { problems: was.problems, ...(!kept && { after }), popup: was.popup && after === 'same' });
-        if ((after !== 'same' || kept) && 'page' in answer && !answer.page.loading && !(await look(tab))?.busy) await looked(tab);
+        if (after === 'new' || kept) await looked(tab);
+        else if (after === 'changed' && tab.pressed) { tab.pressed.changed = true; await save(); }
         return answer;
       }).catch(begun);
     }
@@ -387,6 +388,7 @@ const looked = (tab: Own) => { delete tab.pressed; return save(); };
 async function fill(tab: Own, values: Entry[]): Promise<Answer> {
   await show(tab);
   const { filled = [], url, wait = 200 } = await inPage(tab, { do: 'fill', values });
+  if (tab.pressed?.changed) await looked(tab); // On to the next step of the same page.
   await sleep(wait);
   const { list } = await inPage(tab, { do: 'leave' }).catch(begun);
   await sleep(150);

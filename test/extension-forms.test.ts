@@ -24,6 +24,11 @@ test('what a press did, or may have done', { timeout: 120_000 }, async (t) => {
       assert.match(r.data.page_text, result, name);
       assert.equal(/same page/.test(r.data.not_sure ?? ''), name === 'Next step', name);
     }
+    const { tab, page_text } = await open('/slow-forms');
+    await press(call, tab, page_text, 'Count');
+    assert.equal(code(await press(call, tab, page_text, 'Count')), 'pressed_already', 'something changed, and that may be all there is to see');
+    await fill(call, tab, page_text, { Name: 'x' });
+    assert.match((await press(call, tab, page_text, 'Count')).data.page_text, /Counted 2/);
     assert.equal(sent(), 2);
   });
   await t.test('nothing to see: it says so, and won’t press again before looking', async () => {
