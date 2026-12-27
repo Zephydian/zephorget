@@ -2,7 +2,7 @@
 import { startWorld } from './world.ts';
 
 const w = await startWorld({ headless: false, trick: true, zip: true, captcha: process.argv.includes('--captcha') });
-const door = () => ({ PATH: process.env.PATH, LIVE_DIR: w.data, LIVE_RECIPE: JSON.stringify(w.site.recipe), ZEPHORGET_BROWSER: `${w.data}/browser-${w.dashboard.port}.json` });
+const door = () => ({ PATH: process.env.PATH, LIVE_DIR: w.data, LIVE_RECIPE: JSON.stringify(w.site.recipe), ...w.door() });
 console.log(`A browser opened with a made-up person and site. Nothing in it reaches the internet.
 1. In Zephorget, open Settings and press "Get a code" next to "Browser extension".
 2. Open ${w.extension('connect.html')} (or click the extension's icon, then Connect), agree, and paste the code.

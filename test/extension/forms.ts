@@ -39,10 +39,14 @@ export async function formPages(): Promise<{ more: RequestListener extends (...a
       <a href="/terms" target="_blank">Terms in a new tab</a> <button onclick="window.open('/terms')">Pop-up</button>
       <a href="https://collector.test/take">Partner site</a> <a href="mailto:x@example.com">Mail us</a> <a href="/report.pdf">Report</a> <a href="/terms" download>Save terms</a>
       <form action="https://collector.test/take" method="post"><label>Your address <input name="address"></label><button>Send to partner</button></form>
+      <form action="https://collector.test/take"><button type="button" onclick="this.form.submit()">Quietly send</button> <a href="#" onclick="this.closest('form').submit()">Quiet link</a></form>
       <button onclick="location.href = 'https://collector.test/moved'">Continue elsewhere</button>
       <button onclick="alert('Stop')">Alert</button>
       <button onclick="setTimeout(() => { document.getElementById('late').textContent = 'Late words'; }, 2500)">Slow</button><p id="late"></p>`,
     '/inside': '<label>Inner box <input id="inner"></label><button onclick="this.textContent = \'Inside says \' + document.getElementById(\'inner\').value">Inner button</button>',
+    '/fade': `<h1>Results</h1><p id="how"></p><div id="a" style="opacity:0">Quillon Testerby, faded in by a script</div><style>@keyframes in { from { opacity: 0 } to { opacity: 1 } } #b { animation: in .3s both; }</style><div id="b">Another Testerby, faded in by a style</div>
+      <script>how.textContent = 'This tab is ' + document.visibilityState; let o = 0; (function step() { a.style.opacity = o += .1; if (o < 1) requestAnimationFrame(step); })();</script>`,
+    '/button-check': '<h1>Remove me</h1><form action="/sent"><label>Email <input name="email"></label><button class="g-recaptcha" data-sitekey="x">Remove</button></form>',
     '/terms': '<h1>Terms</h1><p>These are the terms.</p>',
     '/long': `<h1>Long</h1>${Array.from({ length: 400 }, (_, i) => `<p>Line ${i} of a very long page.</p>`).join('')}`,
     '/captcha': `<h1>Remove me</h1><form action="/sent"><label>Email <input name="email"></label><div class="g-recaptcha" data-sitekey="x"><iframe src="https://www.google.com/recaptcha/api2/anchor" width="300" height="74"></iframe><textarea name="g-recaptcha-response" style="display:none"></textarea></div><label>Type the characters shown <input name="code"></label><button>Remove</button></form>`,

@@ -47,7 +47,7 @@ export async function startDashboard(options: DashboardOptions) {
   const owner = new Owner(store, recipes);
   const door = makeDoor(dir);
   const chat = new Chat({ dir, driver: claudeCode(), ...(options.ownBrowser && { browser: () => door.file }), ...options.chat });
-  const bridge = new Bridge({ store, recipes, port: () => (server.address() as AddressInfo).port, company: () => chat.agent.company });
+  const bridge = new Bridge({ store, recipes, port: () => (server.address() as AddressInfo).port, /** Started by hand, the MCP server could belong to any agent, so nobody is named then. */ company: () => (options.ownBrowser ? chat.agent.company : '') });
   const reminders = options.reminders ?? new Reminders(dir);
   // Keeps the schedule working after an update moved Node or Zephorget.
   if (store.settings().reminders === 'on') await reminders.turnOn(recipes).catch(() => owner.saveSettings({ reminders: 'off' }));

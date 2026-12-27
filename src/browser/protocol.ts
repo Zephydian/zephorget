@@ -26,7 +26,7 @@ export type Command =
 export interface OwnTab { tab: number; broker: string }
 /** `url` is missing when the tab went somewhere the extension may not look. */
 export interface TabInfo extends OwnTab { url?: string; title?: string; from_user: boolean }
-export interface PageInfo { tab: number; url: string; title: string; text: string; part: number; parts: number; /** A robot check, still waiting or already done by the person. */ robot: 'waiting' | 'done' | null; /** For `wait`: whether the text showed up. */ found?: boolean; /** What the page says is wrong with the form. */ problems?: string[] }
+export interface PageInfo { tab: number; url: string; title: string; text: string; part: number; parts: number; /** A robot check, still waiting or already done by the person. */ robot: 'waiting' | 'done' | null; /** Some of it doesn't show while the tab is behind others. */ faded: boolean; /** For `wait`: whether the text showed up. */ found?: boolean; /** What the page says is wrong with the form. */ problems?: string[] }
 export interface Filled { control: number; label: string; holds: string | boolean; ok: boolean; problem?: string }
 export type Answer = { page: PageInfo } | { filled: Filled[]; url: string } | { tabs: TabInfo[] } | { done: true };
 
@@ -37,7 +37,7 @@ export interface FromExtension {
   tabs: OwnTab[];
   result?: { id: number; answer: Answer } | { id: number; code: string; message: string };
 }
-/** The dashboard's half. `company` gets what the agent reads, so the extension can name it. */
+/** The dashboard's half. `company` gets what the agent reads, so the extension can name it. Empty when that isn't known. */
 export interface FromDashboard { company: string; command?: { id: number; command: Command } }
 
 /** A signed message. `n` goes up by one each time, so an old one can't be sent again. */

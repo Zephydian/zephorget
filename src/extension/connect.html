@@ -18,16 +18,16 @@
     <div class="acts"><button id="agree">I agree</button><button id="later" class="calm">Not now</button></div>
   </section>
   <section id="declined" hidden><h1>Nothing was connected</h1><p>Nothing was read or sent. You can close this page, or come back to it from the Zephorget icon.</p></section>
+  <section id="ready" hidden>
+    <h1 id="how"></h1>
+    <p id="who"></p>
+    <div class="acts"><button id="disconnect" class="calm">Disconnect</button></div>
+  </section>
   <section id="code" hidden>
     <h1>Connect to Zephorget</h1>
     <ol><li>Open Zephorget, then Settings.</li><li>Next to “Browser extension”, press “Get a code” and copy it.</li><li>Paste it here.</li></ol>
     <form><label for="typed">Code from Zephorget</label><input id="typed" autocomplete="off" spellcheck="false" required><button>Connect</button></form>
     <p class="small">Only use a code from the Zephorget page you opened yourself.</p>
-  </section>
-  <section id="ready" hidden>
-    <h1 id="how"></h1>
-    <p id="who"></p>
-    <div class="acts"><button id="disconnect" class="calm">Disconnect</button></div>
   </section>
   <p id="problem" role="alert"></p>
 </main>

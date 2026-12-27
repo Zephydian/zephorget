@@ -12,10 +12,10 @@ function draw({ status: s, problem }: ToPage) {
   say('problem', problem ?? '');
   say('how', s.connected ? 'Connected to Zephorget' : s.paired ? 'Zephorget isn’t open' : 'Not connected yet');
   say('who', s.connected ? `What your agent reads on these sites goes to ${agent}, through Zephorget on this computer.${s.broker ? ` It’s working on ${s.broker}.` : ''}`
-    : s.paired ? 'Open Zephorget and this connects by itself.' : 'Connect it to Zephorget first, so your AI agent can use this browser.');
+    : s.paired ? 'Open it and this connects by itself. If it is open, connect again with a new code.' : 'Connect it to Zephorget first, so your AI agent can use this browser.');
   show('consent', !s.agreed && !declined); show('declined', !s.agreed && declined);
-  show('code', s.agreed && !s.paired); show('ready', s.agreed && s.paired);
-  show('give', s.connected && !!s.broker); say('open', s.paired ? 'Settings' : 'Connect');
+  show('code', s.agreed && !s.connected); show('ready', s.agreed && s.paired);
+  show('give', s.connected && !!s.broker); say('open', s.connected ? 'Settings' : 'Connect');
   show('connect', true); show('popup', true);
 }
 const act = async (message: FromPage) => { const answer = await ask(message); draw(answer); return !answer.problem; };

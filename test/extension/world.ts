@@ -1,5 +1,5 @@
 /** A made-up site, the real dashboard, the real extension in a real browser, and the real MCP server. Nothing leaves this computer. */
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -44,10 +44,8 @@ export async function startWorld({ headless = true, ...options }: SiteOptions & 
   let setup: AgentSetup | null = null;
   const driver: Driver = { info: { name: 'Robin', app: 'Robin CLI', company: 'Example Inc', install: '', sign_in: '' }, start: (given, on) => { setup = given; return { send: () => on.state('idle'), stop() {} }; } };
   const dashboard = await startDashboard({ dir: data, keychain, recipes, idleMs: 30 * 60_000, ownBrowser: true, chat: { driver }, reminders: new Reminders(data, { agentsDir: file('LaunchAgents'), run: async () => {}, platform: 'darwin' }) });
-  const context = await chromium.launchPersistentContext(file('profile'), {
-    executablePath: testBrowser(), headless, viewport: null, reducedMotion: 'reduce', ignoreDefaultArgs: ['--disable-popup-blocking'],
-    args: [`--disable-extensions-except=${file('extension')}`, `--load-extension=${file('extension')}`, `--host-resolver-rules=MAP * 127.0.0.1:${site.port}, EXCLUDE 127.0.0.1`, '--ignore-certificate-errors'],
-  });
+  const flags = [`--disable-extensions-except=${file('extension')}`, `--load-extension=${file('extension')}`, `--host-resolver-rules=MAP * 127.0.0.1:${site.port}, EXCLUDE 127.0.0.1`, '--ignore-certificate-errors'];
+  const context = await chromium.launchPersistentContext(file('profile'), { executablePath: testBrowser(), headless, viewport: null, reducedMotion: 'reduce', ignoreDefaultArgs: ['--disable-popup-blocking'], args: flags });
   const page = context.pages()[0] ?? await context.newPage();
   await page.goto(dashboard.url);
 
@@ -67,6 +65,14 @@ export async function startWorld({ headless = true, ...options }: SiteOptions & 
   return {
     dir, data, site, pages, recipes, store, dashboard, context, page, agent, keychain, extension: (path: string) => `chrome-extension://${EXTENSION_ID}/${path}`,
     setup: () => setup,
+    door: () => ({ ZEPHORGET_BROWSER: join(data, `browser-${dashboard.port}.json`) }),
+    /** The same browser again, with nobody attached to it. Playwright keeps workers awake and makes every tab look like it's in front. */
+    async alone() {
+      await context.close();
+      const child = spawn(testBrowser(), ['--headless=new', `--user-data-dir=${file('profile')}`, '--no-first-run', '--no-default-browser-check', '--use-mock-keychain', '--password-store=basic', ...flags, dashboard.url], { stdio: 'ignore' });
+      const closed = new Promise((r) => child.on('close', r));
+      return async () => { child.kill(); await closed; };
+    },
     async close() {
       await Promise.all(clients.map((c) => c.close().catch(() => {})));
       await dashboard.close(); await context.close(); store.close(); site.close();
@@ -85,7 +91,7 @@ export async function pairByHand({ page, context, extension }: World): Promise<P
   await own.goto(extension('connect.html'));
   await own.getByRole('button', { name: 'I agree' }).click();
   await own.getByLabel('Code from Zephorget').fill(code);
-  await own.getByRole('button', { name: 'Connect' }).click();
+  await own.getByRole('button', { name: 'Connect', exact: true }).click();
   await own.getByRole('heading', { name: 'Connected to Zephorget' }).waitFor();
   return own;
 }

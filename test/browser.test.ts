@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test, type TestContext } from 'node:test';
 import { Client } from '@modelcontextprotocol/client';
+import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { manifest, sitesFrom } from '../scripts/build-extension.ts';
 import { Bridge } from '../src/browser/bridge.ts';
@@ -189,7 +190,7 @@ test('the dashboard holds the extension to the rules', async (t) => {
   const paired = await meet(d, 'pair', (await d.newCode()).secret);
   let where = 'https://www.radaris.example/p';
   const { asked } = await connectFake(d, paired, ['radaris', 'mylife'], (c) => c.do === 'fill' ? { code: 'browser_error', message: 'It stopped' } : c.do === 'tabs' ? { tabs: [{ tab: 1, broker: 'radaris', url: where, title: 'Hi', from_user: false }] }
-    : { page: { tab: 1, url: where, title: 'Results', text: 'Words from the site', part: 1, parts: 1, robot: 'waiting' } });
+    : { page: { tab: 1, url: where, title: 'Results', text: 'Words from the site', part: 1, parts: 1, robot: 'waiting', faded: false } });
   assert.equal(await d.state(), 'connected');
   const refused = async (name: string, body: unknown) => (await d.tool(name, body)).data.code;
   for (const url of ['https://evil.test/', 'http://radaris.example/', 'https://radaris.example.evil.test/', 'https://spokeo.example/', 'javascript:alert(1)']) assert.equal(await refused('open', { broker_id: 'radaris', url }), 'wrong_site', url);
@@ -250,6 +251,27 @@ test('the chat gives its agent a file name, never a secret, and only when that i
     assert.deepEqual(mcp.args.slice(1), ownBrowser ? ['mcp', '--browser'] : ['mcp']);
     assert.deepEqual(Object.keys(mcp.env!), ownBrowser ? ['ZEPHORGET_HOME', 'ZEPHORGET_BROWSER'] : ['ZEPHORGET_HOME']);
     assert.ok(!shown.includes(d.door().secret) && !shown.includes(d.token), 'other people on this computer can see how a program was started');
+  }
+});
+
+test('nobody is named as the receiver unless it is the chat’s own agent', async (t) => {
+  for (const [ownBrowser, company] of [[false, ''], [true, 'Anthropic']] as const) {
+    const d = await demo(t, { ownBrowser });
+    const { first } = await connectFake(d, await meet(d, 'pair', (await d.newCode()).secret), [], () => ({ done: true }));
+    assert.equal((JSON.parse(first.data.body) as FromDashboard).company, company);
+  }
+});
+
+test('the real command offers the browser tools only with --browser', async (t) => {
+  for (const flags of [[], ['--browser']]) {
+    const client = new Client({ name: 'test', version: '0' });
+    t.after(() => client.close());
+    await client.connect(new StdioClientTransport({ command: process.execPath, args: [fileURLToPath(new URL('../src/cli.ts', import.meta.url)), 'mcp', ...flags], env: { ZEPHORGET_HOME: tempDir(t) } }));
+    const tools = (await client.listTools()).tools.filter((x) => x.name.startsWith('browser_'));
+    assert.equal(tools.length, flags.length ? 8 : 0);
+    if (!flags.length) continue;
+    const { content } = await client.callTool({ name: 'browser_tabs', arguments: {} });
+    assert.equal(JSON.parse((content as { text: string }[])[0]!.text).refused, 'dashboard_closed');
   }
 });
 

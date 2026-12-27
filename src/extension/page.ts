@@ -11,13 +11,13 @@ export type Ask =
 export type Request = Ask & { domains: string[] };
 export type PageAnswer = { url: string } & Partial<{
   code: string; message: string; stamp: string; ready: DocumentReadyState; next: number;
-  title: string; text: string; part: number; parts: number; robot: 'waiting' | 'done' | null; filled: Filled[]; problems: string[]; has: boolean;
+  title: string; text: string; part: number; parts: number; robot: 'waiting' | 'done' | null; faded: boolean; filled: Filled[]; problems: string[]; has: boolean;
 }>;
 type Kind = 'box' | 'dropdown' | 'checkbox' | 'choice' | 'button' | 'link';
 class No extends Error { readonly code: string; constructor(code: string, message: string) { super(message); this.code = code; } }
 
 const numbers = new WeakMap<Element, number>(), controls = new Map<number, WeakRef<HTMLElement>>();
-let changes = 0;
+let changes = 0, highest = 0;
 new MutationObserver((all) => { changes += all.length; }).observe(document, { subtree: true, childList: true, characterData: true, attributeFilter: ['class', 'hidden', 'disabled', 'open'] });
 
 // A form's boxes can be named after its own functions and hide them, so those are always called this way.
@@ -104,7 +104,7 @@ const holds = (el: Element, kind: Kind): string | boolean => kind === 'checkbox'
 /** The whole page as lines of text. */
 function readPage(next: number, domains: string[]) {
   const lines: string[] = [];
-  let line = '', visited = 0, waiting = false, done = false;
+  let line = '', visited = 0, waiting = false, done = false, faded = false;
   const end = () => { if (!/^[-#]?$/.test(line.trim())) lines.push(line.trim()); line = ''; };
   const add = (text: string) => { if (text) line += `${line && !line.endsWith(' ') ? ' ' : ''}${text}`; };
   const quote = (text: string, max: number) => `"${cut(text, max).replace(/"/g, '\'')}"`;
@@ -117,10 +117,12 @@ function readPage(next: number, domains: string[]) {
   }
   function control(el: HTMLElement, kind: Kind) {
     const name = nameOf(el, kind), required = (el as HTMLInputElement).required || attr(el, 'aria-required') === 'true';
+    // Some sites make the button itself the check, and it only starts once pressed.
+    if (kind === 'button' && el.matches(WIDGET)) { robotLine(el, kind); return add(`(the check is the button ${quote(name, 100)})`); }
     if (robot(el, kind)) return kind === 'button' ? add(`(button ${quote(name, 100)}: part of the robot check)`) : robotLine(el, kind);
     if (offLimits(el, kind)) return add(`(${(el as HTMLInputElement).type === 'file' ? 'file upload' : 'box'} ${quote(name, 200)}${required ? ', required' : ''}: not for you, only the user can fill this in)`);
     let n = numbers.get(el);
-    if (!n) { n = next++; numbers.set(el, n); controls.set(n, new WeakRef(el)); }
+    if (!n) { n = highest = next++; numbers.set(el, n); controls.set(n, new WeakRef(el)); }
     const now = holds(el, kind), off = (el as HTMLInputElement).disabled || attr(el, 'aria-disabled') === 'true';
     let state = '';
     if (kind === 'box') state = now ? `: ${quote(plain(String(now)), 300)}` : ': empty';
@@ -143,7 +145,11 @@ function readPage(next: number, domains: string[]) {
     if (['script', 'style', 'noscript', 'template', 'svg', 'head', 'option', 'object', 'embed'].includes(name)) return;
     const kind = kindOf(el);
     if (kind) { if (usable(el, kind)) { if (['box', 'dropdown', 'checkbox', 'choice'].includes(kind)) end(); control(el, kind); if (kind !== 'link') end(); } return; }
-    if (!seen(el)) return;
+    if (!seen(el)) {
+      // Pages often fade things in, and that waits until the tab is in front. Say it's there, but leave its controls alone.
+      if (document.hidden && el.checkVisibility({ visibilityProperty: true }) && plain(el.innerText ?? '')) { faded = true; end(); lines.push(`(not showing yet: ${cut(plain(el.innerText), 3000)})`); }
+      return;
+    }
     if (name === 'iframe') {
       const inner = (el as HTMLIFrameElement).contentDocument, src = attr(el, 'src'), box = el.getBoundingClientRect();
       if (WIDGET_FRAME.test(src) || around(el, WIDGET)) { if (!around(el, '.grecaptcha-badge') && box.width > 20 && box.height > 20 && !lines.at(-1)?.startsWith('(robot check')) robotLine(el, null); return; }
@@ -164,7 +170,7 @@ function readPage(next: number, domains: string[]) {
   if (document.body) walk(document.body);
   end();
   if (CHALLENGE.test(document.title)) waiting = true;
-  return { lines, next, robot: waiting ? 'waiting' as const : done ? 'done' as const : null };
+  return { lines, next, robot: waiting ? 'waiting' as const : done ? 'done' as const : null, faded };
 }
 
 function find(n: number): { el: HTMLElement; kind: Kind } {
@@ -245,13 +251,15 @@ function press(n: number, domains: string[]): string[] {
     if (!/^_?(self|top|parent)?$/i.test(link.target || base())) link.target = '_self';
   }
   const button = around(el, 'button, input') as HTMLButtonElement | null;
-  const form = button && ['submit', 'image'].includes(button.type) ? button.form : null;
+  const sends = !!button && ['submit', 'image'].includes(button.type);
+  // Other buttons, and links that go nowhere, often send the form they are in from a script.
+  const form = sends ? button.form : kind === 'button' || link && /^(#|javascript:)/i.test(attr(link, 'href').trim()) ? around(el, 'form') as HTMLFormElement | null : null;
   const problems: string[] = [];
   if (form) {
-    const action = attr(button!, 'formaction') || attr(form, 'action');
+    const action = (sends && attr(button, 'formaction')) || attr(form, 'action');
     if (!domainsOK(new URL(action || form.ownerDocument.URL, form.baseURI).href.replace(/^about:(blank|srcdoc).*/, location.href), domains)) throw new No('wrong_site', 'That form sends its details to another website, so it wasn’t sent.');
-    if (!/^_?(self|top|parent)?$/i.test(attr(button!, 'formtarget') || attr(form, 'target') || base())) { button!.removeAttribute('formtarget'); Element.prototype.setAttribute.call(form, 'target', '_self'); }
-    if (!form.hasAttribute('novalidate')) for (const f of fields(form) as HTMLInputElement[]) if (f.willValidate && !f.validity.valid) problems.push(`${cut(nameOf(f, kindOf(f)!), 120)}: ${plain(f.validationMessage)}`);
+    if (!/^_?(self|top|parent)?$/i.test((sends && attr(button, 'formtarget')) || attr(form, 'target') || base())) { button?.removeAttribute('formtarget'); Element.prototype.setAttribute.call(form, 'target', '_self'); }
+    if (sends && !form.hasAttribute('novalidate')) for (const f of fields(form) as HTMLInputElement[]) if (f.willValidate && !f.validity.valid) problems.push(`${cut(nameOf(f, kindOf(f)!), 120)}: ${plain(f.validationMessage)}`);
   }
   el.scrollIntoView({ block: 'center', behavior: 'instant' });
   const at = el.getBoundingClientRect(), spot = { ...opts, view: el.ownerDocument.defaultView, clientX: at.x + at.width / 2, clientY: at.y + at.height / 2, button: 0, detail: 1 };
@@ -272,11 +280,11 @@ function answer(q: Request): PageAnswer {
       case 'changes': return { url, stamp: `${performance.timeOrigin}:${changes}`, ready: document.readyState };
       case 'has': return { url, has: tidy(document.body?.innerText ?? '').toLowerCase().includes(tidy(q.text).toLowerCase()) };
       case 'read': {
-        const { lines, next, robot } = readPage(q.next, q.domains);
+        const { lines, next, robot, faded } = readPage(Math.max(q.next, highest + 1), q.domains);
         const parts: string[] = [''];
         for (const line of lines.map((l) => cut(l, PART_CHARS))) { if (parts.at(-1)!.length + line.length > PART_CHARS) parts.push(''); parts[parts.length - 1] += `${line}\n`; }
         const part = Math.min(q.part, parts.length);
-        return { url: cut(url, 500), title: cut(plain(document.title), 200), text: parts[part - 1]!.trim(), part, parts: parts.length, next, robot };
+        return { url: cut(url, 500), title: cut(plain(document.title), 200), text: parts[part - 1]!.trim(), part, parts: parts.length, next, robot, faded };
       }
       case 'fill': return { url, filled: fill(q.values) };
       case 'holds': return { url, filled: check(q.values) };

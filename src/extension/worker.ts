@@ -3,7 +3,7 @@
  * in `Command`, and checks every one against its own list of sites. The browser may stop it at any time, so whatever has to last is saved.
  */
 import {
-  fits, mix, PAGE_MS, proofOf, random, readCode, secretOf, sessionOf, fromText, toText,
+  fits, HOLD_MS, mix, PAGE_MS, proofOf, random, readCode, secretOf, sessionOf, fromText, toText,
   type Answer, type Command, type Entry, type Envelope, type Filled, type FromDashboard, type FromExtension, type Meeting, type PageInfo, type SiteInfo, type TabInfo,
 } from '../browser/protocol.ts';
 import { hostAllowed } from '../core/hosts.ts';
@@ -38,7 +38,7 @@ const kept = async <T>(key: 'agreed' | 'secret' | 'company') => (await chrome.st
 // ── Talking to Zephorget ──
 
 async function post(port: number, what: string, body: unknown): Promise<Record<string, unknown>> {
-  const response = await fetch(`http://127.0.0.1:${port}/extension/${what}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), credentials: 'omit', redirect: 'error', cache: 'no-store' });
+  const response = await fetch(`http://127.0.0.1:${port}/extension/${what}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), credentials: 'omit', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(what === 'turn' ? HOLD_MS + 10_000 : 5000) });
   const data = await response.json() as Record<string, unknown>;
   if (!response.ok) throw new No(String(data.code), String(data.message));
   return data;
@@ -168,7 +168,7 @@ async function page(number: number, extra: { part?: number; found?: boolean; pro
   tab.next = p.next!;
   await save();
   const { found, problems } = extra;
-  return { page: { tab: number, url: p.url, title: p.title!, text: p.text!, part: p.part!, parts: p.parts!, robot: p.robot!, ...(found !== undefined && { found }), ...(problems?.length && { problems }) } satisfies PageInfo };
+  return { page: { tab: number, url: p.url, title: p.title!, text: p.text!, part: p.part!, parts: p.parts!, robot: p.robot!, faded: !!p.faded, ...(found !== undefined && { found }), ...(problems?.length && { problems }) } satisfies PageInfo };
 }
 
 async function perform(c: Command): Promise<Answer> {

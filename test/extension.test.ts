@@ -150,7 +150,7 @@ test('the rules hold on pages full of traps, and every kind of control works', {
   });
   await t.test('links and forms that lead elsewhere are refused before anything is sent', async () => {
     await fill(call, tab, text, { 'Your address': PERSON.street });
-    for (const [name, why] of [['Partner site', 'wrong_site'], ['Send to partner', 'wrong_site'], ['Mail us', 'wrong_site'], ['Report', 'download'], ['Save terms', 'download']] as const) {
+    for (const [name, why] of [['Partner site', 'wrong_site'], ['Send to partner', 'wrong_site'], ['Quietly send', 'wrong_site'], ['Quiet link', 'wrong_site'], ['Mail us', 'wrong_site'], ['Report', 'download'], ['Save terms', 'download']] as const) {
       const r = await press(call, tab, text, name);
       assert.equal(code(r), why, name);
       assert.ok(!r.text.includes(PERSON.street));
@@ -208,6 +208,9 @@ test('the rules hold on pages full of traps, and every kind of control works', {
     assert.match(p.needs_user, /robot check/);
     assert.ok(!/\[\d+\] box "Type the characters/.test(p.page_text));
     assert.equal(numberOf(p.page_text, 'Remove') > 0, true, 'the form’s own button still works once the person is done');
+    p = (await open('/button-check', tab)).data;
+    assert.match(p.needs_user, /robot check/, 'also when the button itself is the check');
+    assert.ok(!/\[\d+\] button/.test(p.page_text));
   });
   await t.test('only its own tabs, and pages the person hands over', async () => {
     const theirs = await w.context.newPage();
@@ -258,7 +261,7 @@ test('nothing happens before the person agrees, a page can’t take part, and de
   await own.getByRole('button', { name: 'I agree' }).waitFor();
   await own.getByRole('button', { name: 'I agree' }).click();
   await own.getByLabel('Code from Zephorget').fill('AAAA');
-  await own.getByRole('button', { name: 'Connect' }).click();
+  await own.getByRole('button', { name: 'Connect', exact: true }).click();
   await own.getByText('That doesn’t look like a code').waitFor();
   await own.close();
 
@@ -271,6 +274,22 @@ test('nothing happens before the person agrees, a page can’t take part, and de
   assert.deepEqual(Object.keys(saved), ['agreed']);
   assert.deepEqual(readdirSync(w.data).filter((f) => !['chat', 'LaunchAgents'].includes(f)), []);
 });
+
+test('a pairing one side lost can be replaced', { timeout: 60_000 }, async (t) => {
+  const w = await ready(t);
+  // The extension still holds a pairing, and this Zephorget doesn't know it, as after "Delete everything" with the browser closed.
+  const worker = w.context.serviceWorkers()[0]!;
+  await worker.evaluate(() => (globalThis as unknown as { chrome: { storage: { local: { set(x: object): Promise<void> } } } }).chrome.storage.local.set({ secret: 'A'.repeat(43) }));
+  await stopWorker(w);
+  await w.page.getByText('Not connected right now').waitFor();
+  await w.own.close();
+  const popup = await w.context.newPage();
+  await popup.goto(w.extension('popup.html'));
+  await popup.getByRole('button', { name: 'Connect', exact: true }).waitFor();
+  await popup.close();
+  await (await pairAgain(w)).getByRole('heading', { name: 'Connected to Zephorget' }).waitFor();
+});
+
 /** Agreed already, so only the code is left. */
 async function pairAgain({ page, context, extension }: World) {
   await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
@@ -279,6 +298,6 @@ async function pairAgain({ page, context, extension }: World) {
   const own = await context.newPage();
   await own.goto(extension('connect.html'));
   await own.getByLabel('Code from Zephorget').fill(code);
-  await own.getByRole('button', { name: 'Connect' }).click();
+  await own.getByRole('button', { name: 'Connect', exact: true }).click();
   return own;
 }
