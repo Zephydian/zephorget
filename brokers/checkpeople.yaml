@@ -10,6 +10,7 @@ email_domains:
 states: unknown
 last_tested: '2026-12-18'
 accepted_on: '2026-12-18'
+confirmed_on: '2026-12-26'
 link_checked: '2026-12-18'
 steps:
 - id: request
@@ -39,4 +40,5 @@ steps:
   - city
   attestation: You are the person in the record, and the details are accurate.
 notes: Its search may send you to another site. The Suppression Center covers people search sites owned by CheckPeople. Tested
-  by a volunteer by hand (reported 2026-12-18); in our own run the Suppression Center found no record.
+  by a volunteer by hand (reported 2026-12-18), and the removal confirmed by a volunteer (reported 2026-12-26); in our
+  own run the Suppression Center found no record.

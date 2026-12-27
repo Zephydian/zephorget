@@ -41,6 +41,12 @@ const TRIAL: Record<string, string> = {
   addresssearch: '2026-12-18',
 };
 
+/**
+ * Confirmed without a "removed" event in Zephorget's record. Each one is a decision by the maintainer.
+ * whitepages, checkpeople: a volunteer confirmed the removal, reported on this date.
+ */
+const CONFIRMED: Record<string, string> = { whitepages: '2026-12-26', checkpeople: '2026-12-26' };
+
 /** Recipes that claim more than the record shows. Empty means every badge is earned. */
 export function unearned(recipes: Iterable<Recipe>, proof: ReadonlyMap<string, Proof>): string[] {
   const problems: string[] = [];
@@ -48,7 +54,8 @@ export function unearned(recipes: Iterable<Recipe>, proof: ReadonlyMap<string, P
     const p = proof.get(r.id);
     const accepted = [p?.accepted_on, TRIAL[r.id]].filter((d): d is string => !!d).sort()[0];
     if (r.accepted_on && !(accepted && accepted <= r.accepted_on)) problems.push(`${r.id}: no accepted opt-out on or before ${r.accepted_on}`);
-    if (r.confirmed_on && !(p?.confirmed_on && p.confirmed_on <= r.confirmed_on)) problems.push(`${r.id}: no confirmed removal on or before ${r.confirmed_on}`);
+    const confirmed = [p?.confirmed_on, CONFIRMED[r.id]].filter((d): d is string => !!d).sort()[0];
+    if (r.confirmed_on && !(confirmed && confirmed <= r.confirmed_on)) problems.push(`${r.id}: no confirmed removal on or before ${r.confirmed_on}`);
   }
   return problems;
 }
