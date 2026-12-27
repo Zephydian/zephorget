@@ -42,8 +42,10 @@ const SHARED = [
   'wordpress.com', 'wixsite.com', 'squarespace.com', 'weebly.com', 'myshopify.com', 'notion.site', 'zendesk.com', 'freshdesk.com', 'hubspot.com', 'hsforms.com', 'salesforce.com', 'force.com', 'atlassian.net',
   'onetrust.com', 'trustarc.com', 'typeform.com', 'jotform.com', 'formstack.com', 'surveymonkey.com', 'wufoo.com', 'airtable.com', 'dropbox.com', 'docusign.net', 'docusign.com',
 ];
+/** Sites whose opt-out form is on such a shared place. The extension leaves them alone until it can be let into only their form. */
+export const LEFT_OUT = ['claritas', 'liveramp'];
 export function sitesFrom(recipes: Iterable<Recipe>): Record<string, SiteInfo> {
-  const sites = [...recipes].filter((r) => r.tier === 'agent');
+  const sites = [...recipes].filter((r) => r.tier === 'agent' && !LEFT_OUT.includes(r.id));
   for (const { id, allowed_domains } of sites) for (const domain of allowed_domains) {
     // A domain covers everything below it, so "com" or "co.uk" is worse still.
     if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain) || /^(com?|net|org|gov|edu|ac)\.[a-z]{2}$/.test(domain) || SHARED.some((s) => domain === s || domain.endsWith(`.${s}`))) throw new Error(`${id}: ${domain} isn’t the broker’s own site, so the extension can’t be allowed into it`);

@@ -9,7 +9,7 @@ import { test, type TestContext } from 'node:test';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
-import { manifest, sitesFrom } from '../scripts/build-extension.ts';
+import { LEFT_OUT, manifest, sitesFrom } from '../scripts/build-extension.ts';
 import { Bridge } from '../src/browser/bridge.ts';
 import { Owner } from '../src/core/owner.ts';
 import { Agent } from '../src/core/agent.ts';
@@ -289,7 +289,7 @@ test('the real command offers the browser tools only with --browser', async (t) 
 test('the extension asks for the sites agents work on, this computer, and nothing else', () => {
   const recipes = loadRecipes(fileURLToPath(new URL('../brokers', import.meta.url)));
   const m = manifest(sitesFrom(recipes.values()), '1.0.0');
-  const allowed = [...recipes.values()].filter((r) => r.tier === 'agent').flatMap((r) => r.allowed_domains);
+  const allowed = [...recipes.values()].filter((r) => r.tier === 'agent' && !LEFT_OUT.includes(r.id)).flatMap((r) => r.allowed_domains);
   assert.deepEqual(new Set(m.host_permissions), new Set([...allowed.map((d) => `https://*.${d}/*`), 'http://127.0.0.1/*']));
   assert.deepEqual(m.permissions, ['scripting', 'storage', 'alarms']);
   assert.ok(!('optional_host_permissions' in m) && !('content_scripts' in m) && !('web_accessible_resources' in m));
@@ -542,6 +542,7 @@ test('the extension can’t be built with a place other people use too', () => {
   const [one] = loadRecipes(fileURLToPath(new URL('../brokers', import.meta.url))).values();
   for (const domain of ['google.com', 'docs.google.com', 'mail.yahoo.com', 'broker.github.io', 'x.onetrust.com', 'com', 'co.uk']) assert.throws(() => sitesFrom([{ ...one!, tier: 'agent', allowed_domains: ['fine.example', domain] }]), /isn’t the broker’s own site/, domain);
   assert.ok(sitesFrom([{ ...one!, tier: 'agent', allowed_domains: ['notgoogle.com'] }]));
+  assert.deepEqual(sitesFrom([{ ...one!, id: LEFT_OUT[0]!, tier: 'agent', allowed_domains: ['x.onetrust.com'] }]), {}, 'left out, instead of let into everyone’s forms');
 });
 
 test('a fill that had to wait is checked against the site its tab is on by then', async (t) => {

@@ -349,7 +349,7 @@ export class Bridge {
   }
   async #send(command: Command, gone?: AbortSignal, timeoutMs = PAGE_MS + 15_000): Promise<Answer> {
     const sites = await this.#connected();
-    if (command.do === 'open' && !sites.has(command.broker)) throw new Refusal('extension_too_old', `The browser extension doesn’t know ${this.#recipes.get(command.broker)?.name ?? 'this site'} yet. It needs an update first, so leave this site for now and tell the user.`);
+    if (command.do === 'open' && !sites.has(command.broker)) throw new Refusal('extension_too_old', `The browser extension can’t be used for ${this.#recipes.get(command.broker)?.name ?? 'this site'} yet. A newer version may be able to. Leave this site for now and tell the user.`);
     if (gone?.aborted) throw CANCELLED();
     let timer: NodeJS.Timeout | undefined, cancel: (() => void) | undefined;
     return new Promise<Answer>((done, fail) => {
