@@ -1,6 +1,7 @@
 id: information
 name: Information.com
 tier: agent
+lookup: none
 search_url: https://information.com/
 optout_url: https://information.com/opt-out/
 allowed_domains:
@@ -35,4 +36,5 @@ steps:
   - city
   - birth_year
   attestation: You are the person in the record.
-notes: Says a request takes 5 to 7 days to take effect.
+notes: Its search shows a long quiz instead of a listing, so Zephorget can’t look you up first.
+  Says a request takes 5 to 7 days to take effect.
