@@ -236,10 +236,13 @@ async function outcome(tab: Own, was: { doc: string; sum?: string }): Promise<Af
   return after;
 }
 
-/** Once down and back up, for what only loads when it comes into view. A page that keeps growing gets further each time it's read. */
+/**
+ * Once down and back up, for what only loads when it comes into view. A page that keeps growing gets further each time it's read.
+ * Without the browser drawing it there is no point, so it stops there.
+ */
 async function scrollThrough(tab: Own) {
   const first = await inPage(tab, { do: 'scroll' });
-  for (let more = first.more, i = 0; more && i < 25; i++) { await sleep(60); more = (await inPage(tab, { do: 'scroll' })).more; }
+  for (let now = first, i = 0; now.more && now.drawn && i < 25; i++) { await sleep(30); now = await inPage(tab, { do: 'scroll' }); }
   await sleep(150);
   await inPage(tab, { do: 'scroll', to: first.at });
 }
@@ -252,7 +255,8 @@ async function page(number: number, extra: { part?: number; found?: boolean; pro
     // Not while a list of suggestions is open, because scrolling can close it.
     const now = await inPage(tab, { do: 'changes' });
     if (now.further && !now.hidden && !now.typing && (extra.part ?? 1) === 1) { await scrollThrough(tab); await settle(tab, 2500); }
-    return read();
+    const { drawn } = await inPage(tab, { do: 'drawn' }), answer = await read();
+    return { ...answer, hidden: answer.hidden || !drawn };
   };
   const p = await full().catch(async (error: unknown) => {
     if (error instanceof No && error.code !== 'page_changed') throw error;

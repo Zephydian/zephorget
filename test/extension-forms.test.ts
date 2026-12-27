@@ -44,7 +44,16 @@ test('everything on a page gets to the agent, or it hears what is missing', { ti
     }, '/terms');
     assert.match((await call('browser_read', { tab })).data.incomplete, /behind others.*Don’t decide that something isn’t there/);
   });
+  await t.test('a window the browser stopped drawing gets one too, though the page thinks it shows', async () => {
+    const { tab } = await open('/none');
+    await w.context.serviceWorkers()[0]!.evaluate(async (path) => {
+      const { chrome } = globalThis as unknown as Chrome;
+      for (const x of await chrome.tabs.query({})) if (x.url?.endsWith(path)) await chrome.scripting.executeScript({ target: { tabId: x.id }, func: () => { Object.assign(globalThis, { requestAnimationFrame: () => 0 }); } });
+    }, '/none');
+    assert.match((await call('browser_read', { tab })).data.incomplete, /its window is covered/);
+  });
   await t.test('its tabs have a window of their own, and stay awake', async () => {
+    await open('/terms');
     const all = await w.context.serviceWorkers()[0]!.evaluate(async () => (await (globalThis as unknown as Chrome).chrome.tabs.query({})).map((x: any) => ({ window: x.windowId, url: x.url, active: x.active, sleeps: x.autoDiscardable }))) as { window: number; url?: string; active: boolean; sleeps: boolean }[];
     const theirs = all.find((x) => x.url?.startsWith('http://127.0.0.1'))!, ours = all.filter((x) => x.url?.includes('peoplespotter'));
     assert.ok(ours.length > 0 && ours.every((x) => x.window !== theirs.window && !x.sleeps));

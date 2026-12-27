@@ -9,12 +9,12 @@ import { cut, plain, tidy } from './text.ts';
 export type Ask =
   /** `text`: also says what the page looks like, for noticing what a counter of changes can't. */
   | { do: 'changes'; text?: boolean } | { do: 'read'; next: number; part: number } | { do: 'fill'; values: Entry[] } | { do: 'leave' } | { do: 'holds'; values: Entry[] }
-  | { do: 'press'; control: number } | { do: 'back' } | { do: 'has'; text: string } | { do: 'scroll'; to?: number };
+  | { do: 'press'; control: number } | { do: 'back' } | { do: 'has'; text: string } | { do: 'scroll'; to?: number } | { do: 'drawn' };
 export type Request = Ask & { domains: string[] };
 export type PageAnswer = { url: string } & Partial<{
   code: string; message: string; stamp: string; ready: DocumentReadyState; /** It shows that it's working on something. */ spins: boolean; /** The same, or what was pressed went off. */ busy: boolean; /** There is more to scroll to. */ further: boolean; /** A list of suggestions may be open. */ typing: boolean; hidden: boolean; next: number; /** The whole text, made short. */ sum: string;
   title: string; text: string; part: number; parts: number; robot: 'waiting' | 'done' | null; faded: boolean; left_out: LeftOut[];
-  filled: Filled[]; /** How long a list of suggestions may take. */ wait: number; list: boolean; problems: string[]; popup: boolean; has: boolean; more: boolean; at: number;
+  filled: Filled[]; /** How long a list of suggestions may take. */ wait: number; list: boolean; problems: string[]; popup: boolean; has: boolean; more: boolean; at: number; /** The browser is really drawing this page. */ drawn: boolean;
 }>;
 type Kind = 'box' | 'dropdown' | 'checkbox' | 'choice' | 'button' | 'link';
 class No extends Error { readonly code: string; constructor(code: string, message: string) { super(message); this.code = code; } }
@@ -442,7 +442,13 @@ function press(n: number, domains: string[]): { problems: string[]; popup: boole
 }
 const base = () => { const b = document.querySelector('base[target]'); return b ? attr(b, 'target') : ''; };
 
-function answer(q: Request): PageAnswer {
+/**
+ * Whether the browser draws this page. A window that is covered by others is left alone after a moment, while the page still
+ * counts as visible. What waits for being drawn never comes then.
+ */
+const drawn = () => new Promise<boolean>((done) => { requestAnimationFrame(() => requestAnimationFrame(() => done(true))); setTimeout(() => done(false), 700); });
+
+function answer(q: Request): PageAnswer | Promise<PageAnswer> {
   const url = location.href;
   // Checked here too: the page may have changed since the worker looked, and the browser lets us into every site on the list.
   if (!domainsOK(url, q.domains)) return { url: '', code: 'left_site', message: 'This tab is no longer on this broker’s own site, so nothing was read or done. Open the right page again with browser_open.' };
@@ -459,7 +465,7 @@ function answer(q: Request): PageAnswer {
         if (!root || q.to !== undefined) { root?.scrollTo({ top: q.to ?? 0, behavior: 'instant' }); return { url, at, more: false }; }
         reached = Math.min(reached + innerHeight * 0.9, root.scrollHeight - innerHeight);
         root.scrollTo({ top: reached, behavior: 'instant' });
-        return { url, at, more: !atEnd() };
+        return drawn().then((drawn) => ({ url, at, more: !atEnd(), drawn }));
       }
       case 'read': {
         // Before anything counts as seen, because the agent gets this answer instead of the page.
@@ -485,6 +491,7 @@ function answer(q: Request): PageAnswer {
         return { url, list };
       }
       case 'holds': return { url: cut(url, 500), filled: check(q.values) };
+      case 'drawn': return drawn().then((drawn) => ({ url, drawn }));
       case 'press': { const sum = sumOf(lookNow(q.domains).lines); return { url, sum, ...press(q.control, q.domains) }; }
       case 'back': { const sum = sumOf(lookNow(q.domains).lines); history.back(); return { url, sum }; }
     }
@@ -494,5 +501,5 @@ function answer(q: Request): PageAnswer {
   }
 }
 
-declare global { var zephorgetPage: ((q: Request) => PageAnswer) | undefined }
+declare global { var zephorgetPage: typeof answer | undefined }
 globalThis.zephorgetPage ??= answer;
