@@ -315,7 +315,7 @@ export class Bridge {
     if (p.robot !== 'waiting') this.#person.delete(p.tab);
     else if (!this.#person.has(p.tab)) this.#person.set(p.tab, Date.now());
     const missing = [
-      ...(p.parts > 1 ? [`This is part ${p.part} of ${p.parts}. Read the others too, with browser_read.`] : []), ...(p.hidden ? [HIDDEN] : []), ...(p.faded ? [FADED] : []),
+      ...(p.part < p.parts ? [`This is part ${p.part} of ${p.parts}. Read part ${p.part + 1} next, with browser_read.`] : []), ...(p.hidden ? [HIDDEN] : []), ...(p.faded ? [FADED] : []),
       ...(p.left_out ?? []).flatMap((x) => (Object.hasOwn(LEFT_OUT, x) ? [LEFT_OUT[x]] : [])),
     ];
     const news = p.loading ? AFTER.loading : p.after && Object.hasOwn(AFTER, p.after) ? AFTER[p.after as keyof typeof AFTER] : null;

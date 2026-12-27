@@ -16,7 +16,7 @@ test('everything on a page gets to the agent, or it hears what is missing', { ti
   };
   await t.test('cards, long links and hidden words', async () => {
     const { text, incomplete } = await whole('/cards');
-    assert.match(incomplete!, /part 1 of \d.*Read the others/);
+    assert.match(incomplete!, /part 1 of \d.*Read part 2 next/);
     assert.match(text, /^Quillon Testerby Age 55, Faketonville$/m, 'one card on a line of its own, and none lost');
     for (let i = 0; i < 200; i++) assert.ok(text.includes(`Person Number${i} `), String(i));
     assert.match(text, /link "View details", shows "Quillon Testerby 55, Faketonville"/);

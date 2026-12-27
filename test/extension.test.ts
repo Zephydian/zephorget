@@ -155,7 +155,9 @@ test('the rules hold on pages full of traps, and every kind of control works', {
     assert.match(p.page_text, /Slow page/);
     p = (await open('/long', tab)).data;
     assert.ok(p.parts > 1 && p.page_text.length <= 6000);
-    assert.match((await call('browser_read', { tab, part: p.parts })).data.page_text, /Line 399/);
+    const last = (await call('browser_read', { tab, part: p.parts })).data;
+    assert.match(last.page_text, /Line 399/);
+    assert.equal(last.incomplete, undefined, 'nothing comes after the last part');
     p = (await open('/forms', tab)).data;
     await press(call, tab, p.page_text, 'Slow');
     p = (await call('browser_wait', { tab, text: 'late words', seconds: 6 })).data;
