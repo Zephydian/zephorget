@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { api, ApiError, greetExtension, type View } from './api.ts';
 import { Brokers } from './brokers.tsx';
-import { ChatPanel, useChat } from './chat.tsx';
+import { AgentWindow, ChatPanel, useChat } from './chat.tsx';
 import { AgentContext, Hero, Icon, Logos, Wordmark, type IconName } from './parts.tsx';
 import { ProfileScreen } from './profile.tsx';
 import { Home, ReviewScreen } from './screens.tsx';
@@ -62,6 +62,7 @@ function App() {
       </div>
       <main><div className="page">
         <div className="top"><h1>{title}</h1>{route.screen === 'home' && searched && <p>Last search {day(searched)}</p>}<button className="btn talkto" type="button" onClick={() => { setOpen(true); setTimeout(() => document.getElementById('say')?.focus()); }}>Talk to {talk.view.agent.name}</button></div>
+        {view.agent_tabs && !open && <AgentWindow />}
         {route.screen === 'home' && <Home {...props} />}
         {route.screen === 'review' && <ReviewScreen {...props} />}
         {route.screen === 'brokers' && <Brokers {...props} open={route.detail} />}
@@ -71,7 +72,7 @@ function App() {
           setGate({ title: 'Everything is deleted', text: `${forgotten ? '' : 'One thing is left: your browser didn’t say that everything is gone there, so its Zephorget extension may still remember this pairing, and may still be allowed to use Gmail if you turned that on. Click its icon and open Connect. Press Disconnect and “Turn off for Gmail” if you see them there, or remove the extension. '}You can close this page. Run “npx zephorget@latest” to start fresh.` });
         }} />}
       </div></main>
-      {open && <ChatPanel talk={talk} view={talk.view} width={chatWidth} onWidth={resize} onClose={() => setOpen(false)} />}
+      {open && <ChatPanel talk={talk} view={talk.view} away={view.agent_tabs} width={chatWidth} onWidth={resize} onClose={() => setOpen(false)} />}
     </div></Logos></AgentContext>
   );
 }

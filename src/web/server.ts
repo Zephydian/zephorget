@@ -60,7 +60,7 @@ export async function startDashboard(options: DashboardOptions) {
     'GET /api/view': () => {
       // Sites with no public search are offered on the Review screen once there are details to send.
       if (store.hasProfile()) owner.offerUnsearched();
-      return { ...buildView(store, owner, recipes), logos, can_remind: reminders.supported, extension: bridge.state };
+      return { ...buildView(store, owner, recipes), logos, can_remind: reminders.supported, extension: bridge.state, agent_tabs: bridge.hasTabs };
     },
     'GET /api/chat': () => ({ state: chat.state, messages: chat.messages, agent: chat.agent }),
     'POST /api/chat': (b) => { chat.send(bodies.chat.parse(b).text); return {}; },
@@ -81,6 +81,7 @@ export async function startDashboard(options: DashboardOptions) {
       const { broker_id, outcome, url } = bodies.search.parse(b);
       return owner.recordSearch(broker_id, outcome, outcome === 'listed' ? [{ url, shown: 'Added by hand', reason: 'You said this is you', match: 'strong' }] : []);
     },
+    'POST /api/extension/show': () => { bridge.show(); return {}; },
     'POST /api/extension/code': () => ({ code: bridge.newCode() }),
     'POST /api/delete-everything': async (b) => {
       z.strictObject({ confirm: z.literal('delete everything') }).parse(b);

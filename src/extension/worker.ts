@@ -28,7 +28,7 @@ interface Own {
   /** What was pressed on this page. */ pressed?: { doc: string; all: Pressed[] };
   /** The person is asked to do a robot check here. */ waiting?: boolean;
 }
-interface State { port: number | null; tabs: Record<string, Own>; nextTab: number; /** The last command that arrived. */ last: number; /** The site the agent used last. */ broker: string | null; /** The window the agent's tabs are in. */ window?: number }
+interface State { port: number | null; tabs: Record<string, Own>; nextTab: number; /** The last command that arrived. */ last: number; /** The site the agent used last. */ broker: string | null; /** The window the agent's tabs are in, and the group that marks them there. */ window?: number; group?: number }
 /** What the extension's own pages show. */
 export interface Status { agreed: boolean; paired: boolean; connected: boolean; company: string; broker: string | null; /** Which Zephorget, when more than one is open. */ port: number | null; /** It may use the person's mail, whether or not it's connected. */ mail: boolean }
 export type FromPage = { do: 'status' } | { do: 'agree' } | { do: 'pair'; code: string } | { do: 'disconnect' } | { do: 'give' } | { do: 'mail_off' } | { do: 'mail_check'; box: number; domain: string; unread: boolean };
@@ -54,6 +54,8 @@ const LEFT = 'This tab went to a website that isn’t this broker’s own, so it
 
 let state: State = { port: null, tabs: {}, nextTab: 1, last: 0, broker: null };
 let company = '', connected = false;
+/** The conversation we're in, for a question outside of its turns. */
+let session: { id: string; secret: Secret } | null = null;
 /** One attempt at a time for each place, so a page that never answers can't hold up the real one. */
 const attempts = new Map<number, Promise<boolean>>();
 /** Changes when the pairing is dropped or replaced, so an older conversation stops. */
@@ -107,14 +109,15 @@ function connect(port: number): Promise<boolean> {
   return now;
 }
 
-function begin(port: number, session: { id: string; secret: Secret }) {
+function begin(port: number, met: { id: string; secret: Secret }) {
   const mine = talk = {};
+  session = met;
   connected = true;
   state.port = port;
   void save();
   // Wakes the worker up again if the browser stops it while Zephorget is open.
   void chrome.alarms.create('connect', { periodInMinutes: 0.5 });
-  void converse(port, session, () => talk === mine).catch(() => {}).then(async () => {
+  void converse(port, met, () => talk === mine).catch(() => {}).then(async () => {
     if (talk !== mine) return;
     connected = false;
     // A dropped connection is tried again at once. If Zephorget is gone, its page says hello next time.
@@ -142,8 +145,9 @@ async function converse(port: number, session: { id: string; secret: Secret }, c
     const body = JSON.stringify({ ...said, tabs } satisfies FromExtension);
     const reply = await post(port, 'turn', { session: session.id, n, body, mac: toText(await mix(session.secret, ['extension', n, body])) }) as unknown as Envelope;
     if (reply.n !== n || !await fits(session.secret, ['dashboard', n, reply.body], reply.mac) || !current()) return;
-    const { command, company: name } = JSON.parse(reply.body) as FromDashboard;
+    const { command, company: name, show: asked } = JSON.parse(reply.body) as FromDashboard;
     if (name !== company) { company = name; await chrome.storage.local.set({ company }); }
+    if (asked) await toFront();
     said = {};
     if (command) { state.last = command.id; await save(); }
     if (command) said.result = await perform(command.command, () => wanted(port, session, command.id)).then((answer) => ({ id: command.id, answer }), (error: unknown) => ({ id: command.id, ...(error instanceof No ? { code: error.code, message: error.message, maybe: error.maybe } : { code: 'browser_error', message: 'The browser couldn’t finish that.', maybe: true }) }));
@@ -345,7 +349,33 @@ async function newTab(url: string): Promise<number> {
     state.window = made?.id;
     id = made?.tabs?.[0]?.id ?? (await chrome.tabs.create({ url, active: false })).id;
   }
+  await mark(id!).catch(() => {}); // Only looks: the work goes on without it.
   return id!;
+}
+/** Puts the tab in the group with our name and color, so the person sees whose it is. */
+async function mark(id: number) {
+  if (state.window === undefined) return;
+  const there = state.group !== undefined && await chrome.tabGroups.get(state.group).then((g) => g.windowId === state.window, () => false);
+  const group = await chrome.tabs.group({ tabIds: [id], ...(there ? { groupId: state.group! } : { createProperties: { windowId: state.window } }) });
+  state.group = group;
+  await chrome.tabGroups.update(group, { title: 'Zephorget', color: 'yellow' });
+}
+/** The person wants to see what the agent is doing: first a page that waits for them, then whichever of ours is in front, then the newest. */
+async function toFront() {
+  const all = (await Promise.all(Object.values(state.tabs).map(async (t) => ({ t, now: await chrome.tabs.get(t.id).catch(() => null) })))).filter((x) => x.now);
+  const pick = all.findLast((x) => x.t.waiting) ?? all.find((x) => x.now!.active && x.now!.windowId === state.window) ?? all.at(-1);
+  const id = pick?.now!.windowId ?? state.window;
+  if (pick && !pick.now!.active) await chrome.tabs.update(pick.t.id, { active: true }).catch(() => {});
+  if (id === undefined) return;
+  const minimized = await chrome.windows.get(id).then((w) => w.state === 'minimized', () => false);
+  await chrome.windows.update(id, { focused: true, ...(minimized && { state: 'normal' as const }) }).catch(() => {});
+}
+/** Our Zephorget's page says something while we may be busy. Whether the person really asked is up to Zephorget, and it signs its yes. */
+async function askShow(port: number) {
+  if (!session) return;
+  const nonce = toText(random()), { id, secret } = session;
+  const { mac } = await post(port, 'show', { session: id, nonce, mac: toText(await mix(secret, ['show', nonce])) });
+  if (await fits(secret, ['yes, show', nonce], String(mac))) await toFront();
 }
 /** Puts a tab in front in the agent's window, unless the person is using that one right now. */
 async function show(tab: Own) {
@@ -538,7 +568,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
 chrome.runtime.onMessageExternal.addListener((_, sender, reply) => {
   reply({ here: true });
   const port = /^http:\/\/127\.0\.0\.1:(\d+)$/.exec(sender.origin ?? '')?.[1];
-  if (port) void started.then(() => connect(Number(port)));
+  if (port) void started.then(async () => { if (connected && Number(port) === state.port) await askShow(state.port).catch(() => {}); else await connect(Number(port)); });
 });
 
 const wake = () => void started.then(finish).then(() => { if (state.port && !connected) void connect(state.port).then((ok) => { if (!ok && state.port) void gone(); }); });

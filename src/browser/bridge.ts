@@ -37,6 +37,7 @@ const bodies = {
   prove: z.strictObject({ opening: z.uuid(), proof: z.string().max(64) }),
   turn: z.strictObject({ session: z.uuid(), n: z.number().int(), body: z.string(), mac: z.string().max(64) }),
   wanted: z.strictObject({ session: z.uuid(), job: z.number().int(), nonce: z.string().min(16).max(64), mac: z.string().max(64) }),
+  show: z.strictObject({ session: z.uuid(), nonce: z.string().min(16).max(64), mac: z.string().max(64) }),
 };
 
 interface Session { id: string; secret: Secret; n: number; heard: number; sites: Set<string> | null }
@@ -78,6 +79,9 @@ const PATIENCE_MS = 30 * 60_000;
  * The dashboard's side of the browser. It passes the agent's requests to the paired extension, one at a time, and holds
  * them to the rules before they leave and when the answer is back. The extension checks the same rules by itself.
  */
+/** After this, a click on “Show window” no longer counts. */
+const SHOW_MS = 5000;
+
 export class Bridge {
   readonly #store: Store;
   readonly #recipes: ReadonlyMap<string, Recipe>;
@@ -113,6 +117,7 @@ export class Bridge {
   #nextId = 1;
   #tabs = new Map<number, string>();
   #closed = false;
+  #showUntil = 0;
   /** Closing or deleting everything: nothing the agent asked for may start any more. */
   #ending = false;
 
@@ -142,6 +147,7 @@ export class Bridge {
     if (what === 'prove') return this.#prove(bodies.prove.parse(body));
     if (what === 'turn') return this.#turn(bodies.turn.parse(body), gone);
     if (what === 'wanted') return this.#wanted(bodies.wanted.parse(body));
+    if (what === 'show') return this.#show(bodies.show.parse(body));
     throw new Refusal('unknown', 'Not found');
   }
 
@@ -202,7 +208,7 @@ export class Bridge {
     session.heard = Date.now();
     const job = this.#ready();
     if (job) job.sent = true;
-    const reply = JSON.stringify({ company: this.#others ? '' : this.#company(), ...(job && { command: { id: job.id, command: job.command } }) } satisfies FromDashboard);
+    const reply = JSON.stringify({ company: this.#others ? '' : this.#company(), ...(this.#takeShow() && { show: true as const }), ...(job && { command: { id: job.id, command: job.command } }) } satisfies FromDashboard);
     return { n, body: reply, mac: toText(await mix(session.secret, ['dashboard', n, reply])) };
   }
 
@@ -213,6 +219,18 @@ export class Bridge {
     session.heard = Date.now();
     if (!job?.sent || job.id !== number || this.#job !== job || !this.#mail.wants(this.#mailFor, job.command)) throw new Refusal('not_wanted', 'That isn’t needed any more');
     return { mac: toText(await mix(session.secret, ['still wanted', number, nonce])) };
+  }
+
+  /** The person asked to see the agent's window. The browser hears it with the next turn, or by asking when it is in the middle of something. */
+  show() { this.#showUntil = Date.now() + SHOW_MS; this.#release(); }
+  /** The agent has a page open, or is opening one. */
+  get hasTabs() { return this.state === 'connected' && (this.#tabs.size > 0 || (this.#job?.sent === true && ['open', 'mail'].includes(this.#job.command.do))); }
+  #takeShow() { const asked = this.#showUntil > Date.now(); this.#showUntil = 0; return asked; }
+  async #show({ session: id, nonce, mac }: z.infer<typeof bodies.show>) {
+    const session = this.#session;
+    if (!session || session.id !== id || !await fits(session.secret, ['show', nonce], mac)) throw new Refusal('not_proven', 'Connect again');
+    if (!this.#takeShow()) throw new Refusal('not_wanted', 'Nobody asked for that');
+    return { mac: toText(await mix(session.secret, ['yes, show', nonce])) };
   }
 
   #ready() { return this.#job && !this.#job.sent ? this.#job : null; }

@@ -48,7 +48,7 @@ export interface FromExtension {
   result?: { id: number; answer: Answer } | { id: number; code: string; message: string; /** It had already started, so it may have happened. */ maybe?: boolean };
 }
 /** The dashboard's half. `company` gets what the agent reads, so the extension can name it. Empty when that isn't known. */
-export interface FromDashboard { company: string; command?: { id: number; command: Command } }
+export interface FromDashboard { company: string; /** The person wants to see the agent's window. */ show?: true; command?: { id: number; command: Command } }
 
 /** A signed message. `n` goes up by one each time, so an old one can't be sent again. */
 export interface Envelope { n: number; body: string; mac: string }

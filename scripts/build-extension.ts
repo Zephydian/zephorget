@@ -20,7 +20,8 @@ export function manifest(sites: Record<string, SiteInfo>, version: string) {
   return {
     manifest_version: 3, name: 'Zephorget', version, description: 'Lets your own AI agent find and remove your listings on people-search sites, with your approval.',
     key: EXTENSION_KEY, minimum_chrome_version: '120', icons: { 128: 'icon.png' },
-    permissions: ['scripting', 'storage', 'alarms'],
+    // The groups are for marking the agent's tabs. Chrome shows no extra warning for any of these.
+    permissions: ['scripting', 'storage', 'alarms', 'tabGroups'],
     // The last one is Zephorget itself, on this computer.
     host_permissions: [...addresses(Object.entries(sites).filter(([id]) => !LATER.includes(id)).map(([, s]) => s)), 'http://127.0.0.1/*'],
     // Mail is off until the person turns it on, on the extension's own page.
