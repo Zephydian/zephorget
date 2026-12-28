@@ -32,7 +32,7 @@ interface Own {
 }
 interface State { port: number | null; tabs: Record<string, Own>; nextTab: number; /** The last command that arrived. */ last: number; /** The site the agent used last. */ broker: string | null; /** The group that marks the agent's tabs. */ group?: number; /** Their own window, when Zephorget's page isn't in this browser. */ window?: number; /** Saved, so it's undone if the browser stops us in the middle. */ moment?: Moment }
 /** A tab that shows for a moment: in place of `front`, or in a small window. Where it came from, and since when. */
-interface Moment { id: number; front?: number; windowId: number; index: number; group: number; from_user: boolean; at: number }
+interface Moment { id: number; front?: number; windowId: number; index: number; from_user: boolean; at: number; /** The group the person had it in. */ group?: { id: number; title?: string; color: string }; /** The person asked to see it, so it stays. */ stays?: true }
 /** What the extension's own pages show. */
 export interface Status { agreed: boolean; paired: boolean; connected: boolean; company: string; broker: string | null; /** Which Zephorget, when more than one is open. */ port: number | null; /** It may use the person's mail, whether or not it's connected. */ mail: boolean }
 export type FromPage = { do: 'status' } | { do: 'agree' } | { do: 'pair'; code: string } | { do: 'disconnect' } | { do: 'give' } | { do: 'mail_off' } | { do: 'mail_check'; box: number; domain: string; unread: boolean };
@@ -391,26 +391,36 @@ async function inFront<T>(tab: Own, work: () => Promise<T>): Promise<T | null> {
   // The person may have gone somewhere in the meantime, also to this tab.
   const { now, front } = await where();
   if (now.active) return run();
-  const mine: Moment = { id: tab.id, windowId: now.windowId!, index: now.index ?? -1, group: now.groupId ?? -1, from_user: tab.from_user, at: Date.now() };
+  const mine: Moment = { id: tab.id, windowId: now.windowId!, index: now.index ?? -1, from_user: tab.from_user, at: Date.now() };
+  if (tab.from_user && (now.groupId ?? -1) !== -1) mine.group = await chrome.tabGroups.get(now.groupId!).then(({ title, color }) => ({ id: now.groupId!, title, color }), () => undefined);
   const jump = free && front?.id === first.front!.id;
   if (jump) mine.front = front!.id!;
-  state.moment = mine; stays = false;
+  state.moment = mine;
   await save();
   try {
     if (jump) {
+      shielded = { tab, moment: mine };
       await inPage(tab, { do: 'shield', on: true });
-      await chrome.tabs.update(tab.id, { active: true });
+      if (!mine.stays) await chrome.tabs.update(tab.id, { active: true });
     } else if (!await chrome.windows.create({ tabId: tab.id, focused: false }).catch(() => undefined)) return null;
     return await run();
   } finally {
-    if (!stays) await putBack(mine).catch(() => {});
+    if (!mine.stays) await putBack(mine).catch(() => {});
+    // They asked just as the small window was being made: it's where they expect it only now.
+    else if (!jump && (await chrome.tabs.get(tab.id).catch(() => now)).windowId !== mine.windowId) { await moveBack(mine).catch(() => {}); await chrome.tabs.update(tab.id, { active: true }).catch(() => {}); }
+    shielded = null;
     if (jump) await inPage(tab, { do: 'shield', on: false }).catch(() => {});
     delete state.moment;
     await save();
   }
 }
-/** The person asked to see the tab in the middle of its moment, so it stays. */
-let stays = false;
+/** The tab that is in Zephorget's place right now. When another page loads there, that one needs the shield too. */
+let shielded: { tab: Own; moment: Moment } | null = null;
+const shieldAgain = async ({ tab, moment }: NonNullable<typeof shielded>) => {
+  await inPage(tab, { do: 'shield', on: true });
+  if (shielded?.moment !== moment || moment.stays) await inPage(tab, { do: 'shield', on: false }); // It ended in the meantime.
+};
+chrome.tabs.onUpdated.addListener((id) => { if (shielded?.tab.id === id && !shielded.moment.stays) void shieldAgain(shielded).catch(() => {}); });
 /** Ends a moment. A page that shows in Zephorget's place makes room for it again, unless the person went somewhere else. */
 async function putBack(m: Moment) {
   if (m.front === undefined) return moveBack(m);
@@ -420,7 +430,14 @@ async function putBack(m: Moment) {
 }
 async function moveBack(m: Moment) {
   await chrome.tabs.move(m.id, { windowId: m.windowId, index: m.index });
-  if (!m.from_user) await mark(m.id, m.windowId); else if (m.group !== -1) await chrome.tabs.group({ tabIds: [m.id], groupId: m.group });
+  if (!m.from_user) return mark(m.id, m.windowId);
+  if (!m.group) return;
+  const { id, title, color } = m.group;
+  // A group ends when its last tab leaves it.
+  await chrome.tabs.group({ tabIds: [m.id], groupId: id }).catch(async () => {
+    const again = await chrome.tabs.group({ tabIds: [m.id], createProperties: { windowId: m.windowId } });
+    await chrome.tabGroups.update(again, { ...(title && { title }), color });
+  });
 }
 /** The browser stopped us during a moment. After a while the person may be using that page, and then it isn't taken away. */
 async function afterStop() {
@@ -428,6 +445,10 @@ async function afterStop() {
   if (!m) return;
   delete state.moment;
   await save();
+  const tab = Object.values(state.tabs).find((t) => t.id === m.id);
+  try { if (!m.stays) await undo(m); } finally { if (tab && m.front !== undefined) await inPage(tab, { do: 'shield', on: false }).catch(() => {}); }
+}
+async function undo(m: Moment) {
   if (m.front === undefined) {
     const now = await chrome.tabs.get(m.id);
     if (now.windowId !== m.windowId && !(await chrome.windows.get(now.windowId!)).focused) await moveBack(m);
@@ -468,7 +489,8 @@ async function toFront() {
   const pick = all.findLast((x) => x.t.waiting) ?? all.at(-1);
   const m = state.moment;
   if (m && pick?.t.id === m.id) {
-    stays = true;
+    m.stays = true;
+    await save();
     if (m.front === undefined) await moveBack(m).catch(() => {}); else await inPage(pick.t, { do: 'shield', on: false }).catch(() => {});
     pick.now = await chrome.tabs.get(m.id).catch(() => pick.now);
   }

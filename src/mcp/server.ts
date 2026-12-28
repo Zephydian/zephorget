@@ -34,15 +34,16 @@ export function createServer(connect: () => Promise<Agent>, version: string, thr
    * they aren't there. A closed one counts until another page of that broker was shown.
    */
   const glimpsed = new Map<string, Map<number, 'open' | 'closed'>>();
-  const closed = (tab?: number) => { for (const tabs of glimpsed.values()) for (const t of tabs.keys()) if (tab === undefined || t === tab) tabs.set(t, 'closed'); };
+  const closed = (tab?: number, except?: string) => { for (const [id, tabs] of glimpsed) for (const t of tabs.keys()) if (id !== except && (tab === undefined || t === tab)) tabs.set(t, 'closed'); };
   const browser: BrowserCall | undefined = through && (async (tool, input, signal) => {
     const { tab: asked } = (input ?? {}) as { tab?: number };
-    const answer = await through(tool, input, signal).catch((error: unknown) => { if (error instanceof Refusal && error.code === 'unknown_tab') closed(asked); throw error; });
+    const answer = await through(tool, input, signal).catch((error: unknown) => { if (error instanceof Refusal && error.code === 'unknown_tab' && asked !== undefined) closed(asked); throw error; });
     if (tool === 'close') closed(asked);
     const { broker_id: id, tab, page_text, read_behind } = (answer ?? {}) as { broker_id?: string; tab?: number; page_text?: string; read_behind?: string };
     if (id && tab !== undefined && page_text !== undefined) {
       const tabs = glimpsed.get(id) ?? new Map<number, 'open' | 'closed'>();
       glimpsed.set(id, tabs);
+      closed(tab, id); // Another broker's page that was in this tab is gone.
       if (read_behind) tabs.set(tab, 'open'); else for (const [t, is] of tabs) if (t === tab || is === 'closed') tabs.delete(t);
     }
     return answer;

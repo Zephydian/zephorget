@@ -6,7 +6,8 @@ const MOST_MS = 25_000;
 const LOOK_MS = 50;
 const HOW = { capture: true, passive: false } as AddEventListenerOptions;
 let timer: ReturnType<typeof setTimeout> | undefined, looking: ReturnType<typeof setInterval> | undefined, cover: HTMLElement | undefined;
-const covered = new Set<Window>();
+/** A frame that loads again keeps its window and loses its listeners, so the page in it counts. */
+const covered = new Map<Window, Document>();
 
 /** Only what a person does. What the agent does here isn't trusted by the browser, so it passes. */
 const stop = (e: Event) => { if (!e.isTrusted) return; e.preventDefault(); e.stopImmediatePropagation(); };
@@ -14,7 +15,7 @@ const root = (el: Element) => (globalThis as { chrome?: { dom?: { openOrClosedSh
 
 /** What has the keyboard, also inside shadow roots and frames. A frame of another website can't be listened in, so it loses the keyboard. */
 function holdKeys(win: Window) {
-  if (!covered.has(win)) { covered.add(win); for (const kind of KINDS) win.addEventListener(kind, stop, HOW); }
+  if (covered.get(win) !== win.document) { covered.set(win, win.document); for (const kind of KINDS) win.addEventListener(kind, stop, HOW); }
   let el = win.document.activeElement;
   for (let inner; el && (inner = root(el)?.activeElement);) el = inner;
   if (el?.tagName !== 'IFRAME' && el?.tagName !== 'FRAME') return;
@@ -29,17 +30,28 @@ function layCover() {
   cover = document.createElement('div');
   cover.popover = 'manual';
   for (const [name, value] of Object.entries({ position: 'fixed', inset: '0', width: '100vw', height: '100vh', 'max-width': 'none', 'max-height': 'none', margin: '0', padding: '0', border: '0', background: 'rgb(0 0 0 / 0.4%)', opacity: '1', 'pointer-events': 'auto' })) cover.style.setProperty(name, value, 'important');
-  document.documentElement.append(cover);
+  onTop();
+}
+/** A dialog of the page can be on top of it, or make everything outside of that dialog count for nothing. Then it goes inside, on top again. */
+function onTop() {
+  if (!cover) return;
+  let at: Element | null = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+  for (let inner; at && at !== cover && (inner = root(at)?.elementFromPoint(innerWidth / 2, innerHeight / 2)) && inner !== at;) at = inner;
+  if (at === cover) return;
+  let dialog: Element | null = null;
+  for (let el = at; el && !(dialog = el.closest(':modal'));) el = (el.getRootNode() as ShadowRoot).host ?? null;
+  (dialog ?? document.documentElement).append(cover);
   try { cover.showPopover(); } catch { cover.style.setProperty('z-index', '2147483647', 'important'); }
 }
 export function shield(on: boolean) {
+  if (on && cover) return; // Asked again, for a page that may be new. This one isn't.
   clearTimeout(timer); clearInterval(looking);
   cover?.remove(); cover = undefined;
-  for (const win of covered) try { for (const kind of KINDS) win.removeEventListener(kind, stop, HOW); } catch { /* That frame is gone. */ }
+  for (const win of covered.keys()) try { for (const kind of KINDS) win.removeEventListener(kind, stop, HOW); } catch { /* That frame is gone. */ }
   covered.clear();
   if (!on) return;
   layCover();
   holdKeys(window);
-  looking = setInterval(holdKeys, LOOK_MS, window);
+  looking = setInterval(() => { onTop(); holdKeys(window); }, LOOK_MS);
   timer = setTimeout(shield, MOST_MS, false);
 }

@@ -42,7 +42,9 @@ test('everything on a page gets to the agent, or it hears what is missing', { ti
       const { chrome } = globalThis as unknown as Chrome;
       for (const x of await chrome.tabs.query({})) if (x.url?.endsWith(path)) await chrome.scripting.executeScript({ target: { tabId: x.id }, func: () => { const page = globalThis as unknown as { document: object }; Object.defineProperty(page.document, 'hidden', { value: true }); } });
     }, '/terms');
-    assert.match((await call('browser_read', { tab })).data.incomplete, /behind others.*Don’t decide that something isn’t there/);
+    const { incomplete, read_behind } = (await call('browser_read', { tab })).data;
+    assert.match(incomplete, /behind others.*Don’t decide that something isn’t there/);
+    assert.ok(read_behind, 'so it isn’t enough for “not listed” either');
   });
   await t.test('a window the browser stopped drawing gets one too, though the page thinks it shows', async () => {
     const { tab } = await open('/none');

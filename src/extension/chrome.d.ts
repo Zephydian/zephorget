@@ -31,6 +31,7 @@ declare namespace chrome {
   namespace tabs {
     interface Tab { id?: number; url?: string; pendingUrl?: string; title?: string; status?: string; active?: boolean; windowId?: number; groupId?: number; index?: number; discarded?: boolean }
     const onRemoved: Event<(tabId: number) => void>;
+    const onUpdated: Event<(tabId: number, what: { status?: string }) => void>;
     const onReplaced: Event<(added: number, removed: number) => void>;
     function create(options: { url: string; active?: boolean; windowId?: number; index?: number }): Promise<Tab>;
     function group(options: { tabIds: [number]; groupId?: number; createProperties?: { windowId: number } }): Promise<number>;
@@ -41,8 +42,8 @@ declare namespace chrome {
     function move(tabId: number, to: { windowId: number; index: number }): Promise<Tab>;
   }
   namespace tabGroups {
-    function get(groupId: number): Promise<{ windowId: number }>;
-    function update(groupId: number, options: { title: string; color: 'purple' }): Promise<unknown>;
+    function get(groupId: number): Promise<{ windowId: number; title?: string; color: string }>;
+    function update(groupId: number, options: { title?: string; color: string }): Promise<unknown>;
   }
   namespace windows {
     interface Window { id?: number; focused: boolean; state?: string; tabs?: tabs.Tab[] }

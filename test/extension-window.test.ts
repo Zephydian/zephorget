@@ -123,21 +123,22 @@ test('what the person types or clicks while a page is in front for a moment does
 test('nor in a frame inside that page, of the site itself or of another one', { timeout: 120_000 }, async (t) => {
   const inner = '<!doctype html><title>Inner</title><input name="inner" style="width:300px;height:100px" onclick="this.dataset.clicked = 1">';
   const { w, call, open, seen } = await watching(t, { more: (req, res) => {
-    const src = { '/framed-own': '/inner', '/framed-other': 'https://robot-check.test/inner', '/framed-closed': 'https://robot-check.test/inner' }[req.url!];
+    const src = { '/framed-own': '/inner', '/framed-other': 'https://robot-check.test/inner', '/framed-closed': 'https://robot-check.test/inner', '/framed-dialog': 'https://robot-check.test/inner', '/framed-later': 'https://robot-check.test/inner' }[req.url!];
     if (!src && req.url !== '/inner') return false;
     const frame = `<iframe src="${src}" style="width:600px;height:200px"></iframe>`;
     res.writeHead(200, { 'Content-Type': 'text/html' });
-    res.end(!src ? inner : `<!doctype html><title>Framed</title><p>Fill in the form below to opt out.</p>${req.url === '/framed-closed' ? `<div id="host"></div><script>host.attachShadow({ mode: 'closed' }).innerHTML = '${frame}'</script>` : frame}`);
+    res.end(!src ? inner : `<!doctype html><title>Framed</title><p>Fill in the form below to opt out.</p>${req.url === '/framed-closed' ? `<div id="host"></div><script>host.attachShadow({ mode: 'closed' }).innerHTML = '${frame}'</script>` : /dialog|later/.test(req.url!) ? `<dialog>${frame}</dialog><script>if (${req.url === '/framed-dialog'}) document.querySelector('dialog').showModal()</script>` : frame}`);
     return true;
   } });
-  for (const path of ['/framed-own', '/framed-other', '/framed-closed']) await t.test(path, async () => {
+  for (const path of ['/framed-own', '/framed-other', '/framed-closed', '/framed-dialog', '/framed-later']) await t.test(path, async () => {
     const { tab } = await open(path);
     await sleep(6500);
     await seen();
     const theirs = w.context.pages().find((p) => p.url().endsWith(path))!, box = theirs.frames().find((f) => f.url().endsWith('/inner'))!.locator('input');
-    await box.focus();
+    if (path !== '/framed-later') await box.focus();
     const read = call('browser_read', { tab });
     await inFront(seen);
+    if (path === '/framed-later') { await theirs.evaluate('document.querySelector("dialog").showModal()'); await sleep(100); }
     await theirs.keyboard.type('my secret');
     const at = (await box.boundingBox())!;
     await theirs.mouse.click(at.x + 20, at.y + 20);
@@ -149,6 +150,35 @@ test('nor in a frame inside that page, of the site itself or of another one', { 
     await theirs.keyboard.type('mine');
     assert.deepEqual([await box.inputValue(), await box.getAttribute('data-clicked')], ['mine', '1'], 'afterwards it works again');
     assert.equal(await theirs.evaluate('document.querySelectorAll("[popover]").length'), 0, 'nothing is left behind');
+  });
+});
+
+test('nor in a page or frame that only loads during that moment', { timeout: 90_000 }, async (t) => {
+  const { w, call, open, seen } = await watching(t, { more: (req, res) => {
+    const page = { '/moves': '<p>One moment, you are being sent on.</p>', '/arrived': '<p>Fill in your name.</p><input autofocus>', '/reloads': '<p>Fill in the form below.</p><iframe src="/arrived"></iframe>' }[req.url!];
+    if (page) { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end(`<!doctype html><title>Page</title>${page}`); }
+    return !!page;
+  } });
+  for (const [path, go] of [['/moves', 'location.href = "/arrived"'], ['/reloads', 'frames[0].location.reload()']] as const) await t.test(path, async () => {
+    const { tab } = await open(path);
+    await sleep(6500);
+    await seen();
+    const theirs = w.context.pages().find((p) => p.url().endsWith(path))!;
+    if (path === '/reloads') await theirs.frames()[1]!.locator('input').focus();
+    const read = call('browser_read', { tab });
+    await inFront(seen);
+    await Promise.all([theirs.waitForEvent('framenavigated'), theirs.evaluate(go).catch(() => {})]);
+    const box = (path === '/moves' ? theirs.mainFrame() : theirs.frames()[1]!).locator('input');
+    await box.waitFor();
+    await sleep(100);
+    await box.focus();
+    await theirs.keyboard.type('my secret');
+    assert.equal(await box.inputValue(), '');
+    await read;
+    assert.deepEqual(await seen(), ['Zephorget in front']);
+    await box.focus();
+    await theirs.keyboard.type('mine');
+    assert.equal(await box.inputValue(), 'mine');
   });
 });
 
@@ -172,7 +202,12 @@ test('a tab the person asks for stays, whatever the agent was doing with it', { 
   await w.page.getByRole('button', { name: 'Talk to Robin' }).click();
   const box = w.page.getByLabel('Message Robin');
   const front = async () => { const { tabs, groups } = await look(), x = tabs.find(ours)!; return { front: x.front, same: tabs.every((y) => y.window === x.window), marked: x.group === groups[0]?.id }; };
-  for (const [when, ready] of [['while it waits for the typing to stop', async () => { await sleep(1500); }], ['in its small window', async () => { while (!(await seen()).includes('moved')) await box.press('a'); }]] as const) await t.test(when, async () => {
+  for (const [when, ready] of [['while it waits for the typing to stop', async () => { await sleep(1500); }], ['in its small window', async () => { while (!(await seen()).includes('moved')) await box.press('a'); }],
+    ['just as that window is being made', async () => {
+      const worker = w.context.serviceWorkers()[0]!;
+      await worker.evaluate(() => { const g = globalThis as unknown as Chrome & { making?: boolean }, real = g.chrome.windows.create; g.chrome.windows.create = async (x: object) => { g.making = true; g.chrome.windows.create = real; await new Promise((r) => setTimeout(r, 1500)); return real.call(g.chrome.windows, x); }; });
+      while (!await worker.evaluate(() => (globalThis as { making?: boolean }).making === true)) await box.press('a');
+    }]] as const) await t.test(when, async () => {
     await w.page.bringToFront();
     await seen();
     await box.press('a');
@@ -202,4 +237,36 @@ test('a moment that was cut short when the browser stopped the worker is undone'
   for (let i = 0; i < 100 && !await back(); i++) { await sleep(300); await w.page.evaluate("chrome.runtime?.sendMessage?.('" + EXTENSION_ID + "', {})").catch(() => {}); }
   await sleep(1500);
   assert.match((await look()).tabs.find((x) => x.front)!.url, /^http:\/\/127\.0\.0\.1/);
+});
+
+test('a page the person handed over goes back into their own group', { timeout: 90_000 }, async (t) => {
+  const { w, call, open, seen, look } = await watching(t), worker = w.context.serviceWorkers()[0]!;
+  await open('/none'); // So there is a site being worked on.
+  const theirs = await w.context.newPage();
+  await theirs.goto(`${HOME}/terms`);
+  const popup = await w.context.newPage();
+  await popup.goto(w.extension('popup.html'));
+  await popup.getByRole('button', { name: 'Give this page to Zephorget' }).waitFor();
+  await theirs.bringToFront();
+  await popup.evaluate("[...document.querySelectorAll('button')].find((b) => b.textContent === 'Give this page to Zephorget').click()");
+  let tab: number | undefined;
+  for (let i = 0; i < 20 && !tab; i++) { await sleep(200); tab = (await call('browser_tabs')).data.tabs.find((x: { url: string }) => x.url.endsWith('/terms'))?.tab; }
+  await popup.close();
+  await worker.evaluate(async () => {
+    const { chrome } = globalThis as unknown as Chrome, [x] = await chrome.tabs.query({ url: '*://*.peoplespotter.test/terms' });
+    await chrome.tabGroups.update(await chrome.tabs.group({ tabIds: [x.id] }), { title: 'Mine', color: 'green' });
+  });
+  await w.page.bringToFront();
+  await w.page.getByRole('button', { name: 'Talk to Robin' }).click(); // Busy, so it gets the small window.
+  await seen();
+  const box = w.page.getByLabel('Message Robin'), typing = setInterval(() => void box.press('a').catch(() => {}), 300);
+  await sleep(1500);
+  const read = await call('browser_read', { tab });
+  clearInterval(typing);
+  assert.equal(read.error, false);
+  const during = await seen();
+  assert.equal(during.filter((x) => x === 'moved').length, 2, `out and back: ${during.join()}`);
+  const { tabs, groups } = await look(), x = tabs.find((y) => y.url.endsWith('/terms'))!, group = groups.find((g) => g.id === x.group);
+  assert.deepEqual([group?.title, group?.color], ['Mine', 'green']);
+  assert.ok(tabs.every((y) => y.window === x.window));
 });
