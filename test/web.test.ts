@@ -156,9 +156,10 @@ test('P3-11 the chat gets Chrome and Zephorget, and no command line, files or sa
   assert.match(after('--disallowedTools')!, /javascript_tool/);
   const { call, token } = await demo(t);
   await call('POST', '/api/chat', { body: { text: 'show args' } });
-  await sleep(700);
-  const shown = (await call('GET', '/api/chat')).text;
-  assert.ok(shown.includes('strict-mcp-config') && !shown.includes(token), 'P3-4 Claude is never given the token');
+  let shown = '';
+  for (let i = 0; i < 100 && !shown.includes('strict-mcp-config'); i++) { await sleep(100); shown = (await call('GET', '/api/chat')).text; }
+  assert.ok(shown.includes('strict-mcp-config'), 'it answered');
+  assert.ok(!shown.includes(token), 'P3-4 Claude is never given the token');
 });
 
 test('the chat answers, remembers the conversation, and recovers from a crash', async (t) => {
@@ -202,8 +203,9 @@ test('the chat explains a missing Claude Code and a missing sign-in', async (t) 
   t.after(() => { delete process.env.FAKE_CLAUDE; });
   const out = await demo(t);
   await out.call('POST', '/api/chat', { body: { text: 'hi' } });
-  await sleep(700);
-  assert.equal((await out.call('GET', '/api/chat')).data.state, 'not_signed_in');
+  let state = '';
+  for (let i = 0; i < 100 && ['', 'starting', 'working'].includes(state); i++) { await sleep(100); state = (await out.call('GET', '/api/chat')).data.state; }
+  assert.equal(state, 'not_signed_in');
 });
 
 test('another agent works through the same chat', async (t) => {
