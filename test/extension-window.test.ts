@@ -138,7 +138,7 @@ test('nor in a frame inside that page, of the site itself or of another one', { 
     if (path !== '/framed-later') await box.focus();
     const read = call('browser_read', { tab });
     await inFront(seen);
-    if (path === '/framed-later') { await theirs.evaluate('document.querySelector("dialog").showModal()'); await sleep(100); }
+    if (path === '/framed-later') { await theirs.evaluate('document.querySelector("dialog").showModal(); new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))'); await sleep(100); }
     await theirs.keyboard.type('my secret');
     const at = (await box.boundingBox())!;
     await theirs.mouse.click(at.x + 20, at.y + 20);
@@ -235,8 +235,10 @@ test('a moment that was cut short when the browser stopped the worker is undone'
   await inFront(seen);
   const back = await stopWorker(w);
   for (let i = 0; i < 100 && !await back(); i++) { await sleep(300); await w.page.evaluate("chrome.runtime?.sendMessage?.('" + EXTENSION_ID + "', {})").catch(() => {}); }
-  await sleep(1500);
-  assert.match((await look()).tabs.find((x) => x.front)!.url, /^http:\/\/127\.0\.0\.1/);
+  const from = Date.now(), front = async () => (await look()).tabs.find((x) => x.front)!.url;
+  while (!(await front()).startsWith('http://127.0.0.1') && Date.now() - from < 15_000) await sleep(100);
+  const saved = await w.context.serviceWorkers().at(-1)!.evaluate(async () => JSON.stringify((await (globalThis as unknown as Chrome).chrome.storage.session.get('state')).state.moment ?? 'nothing')).catch(String);
+  assert.match(await front(), /^http:\/\/127\.0\.0\.1/, `still in front, and saved about it: ${saved}`);
 });
 
 test('a page the person handed over goes back into their own group', { timeout: 90_000 }, async (t) => {

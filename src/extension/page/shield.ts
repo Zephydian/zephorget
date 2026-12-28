@@ -6,6 +6,8 @@ const MOST_MS = 25_000;
 const LOOK_MS = 50;
 const HOW = { capture: true, passive: false } as AddEventListenerOptions;
 let timer: ReturnType<typeof setTimeout> | undefined, looking: ReturnType<typeof setInterval> | undefined, cover: HTMLElement | undefined;
+/** A dialog that opens is dealt with before anything can be clicked in it. */
+const opened = new MutationObserver(() => onTop());
 /** A frame that loads again keeps its window and loses its listeners, so the page in it counts. */
 const covered = new Map<Window, Document>();
 
@@ -45,13 +47,14 @@ function onTop() {
 }
 export function shield(on: boolean) {
   if (on && cover) return; // Asked again, for a page that may be new. This one isn't.
-  clearTimeout(timer); clearInterval(looking);
+  clearTimeout(timer); clearInterval(looking); opened.disconnect();
   cover?.remove(); cover = undefined;
   for (const win of covered.keys()) try { for (const kind of KINDS) win.removeEventListener(kind, stop, HOW); } catch { /* That frame is gone. */ }
   covered.clear();
   if (!on) return;
   layCover();
   holdKeys(window);
+  opened.observe(document, { subtree: true, attributeFilter: ['open', 'popover'] });
   looking = setInterval(() => { onTop(); holdKeys(window); }, LOOK_MS);
   timer = setTimeout(shield, MOST_MS, false);
 }
