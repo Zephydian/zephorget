@@ -28,7 +28,17 @@ const writes = { readOnlyHint: false, destructiveHint: false, openWorldHint: fal
  * `connect` opens the store on first use, so the server can start, and explain itself, before setup.
  * With `browser`, the agent also gets Zephorget's own browser tools.
  */
-export function createServer(connect: () => Promise<Agent>, version: string, browser?: BrowserCall): McpServer {
+export function createServer(connect: () => Promise<Agent>, version: string, through?: BrowserCall): McpServer {
+  /** The brokers whose newest page was only read without showing it. That can miss someone, so it's not enough to say they aren't there. */
+  const glimpsed = new Set<string>();
+  const browser: BrowserCall | undefined = through && (async (tool, input, signal) => {
+    const answer = await through(tool, input, signal), { broker_id: id, page_text, read_behind } = (answer ?? {}) as { broker_id?: string; page_text?: string; read_behind?: string };
+    if (id && page_text !== undefined) { if (read_behind) glimpsed.add(id); else glimpsed.delete(id); }
+    return answer;
+  });
+  const sure = (broker: string, outcome: string) => {
+    if (outcome === 'not_listed' && glimpsed.has(broker)) throw new Refusal('read_again', 'You have only read that page without showing it, and that can miss someone. Read the results once more with browser_read, or open them again if you closed the tab, and then record what you see.');
+  };
   const server = new McpServer({ name: 'zephorget', version }, { instructions: browser ? RULES + BROWSER_RULES + MAIL_RULES : RULES });
 
   const answer = async (work: () => Promise<unknown>) => {
@@ -74,7 +84,7 @@ export function createServer(connect: () => Promise<Agent>, version: string, bro
         reason: z.string().max(500).describe('Why you think it is or may be this person'),
       })).max(20).default([]),
     }), annotations: writes,
-  }, ({ broker_id, outcome, listings }) => reply((a) => a.recordSearch(broker_id, outcome, listings)));
+  }, ({ broker_id, outcome, listings }) => reply((a) => { sure(broker_id, outcome); return a.recordSearch(broker_id, outcome, listings); }));
 
   server.registerTool('get_step_details', {
     description: 'Get the approved details for one step of an opt-out. Works once per step, so call it only when the form is open and ready.',
@@ -97,7 +107,7 @@ export function createServer(connect: () => Promise<Agent>, version: string, bro
   server.registerTool('record_check', {
     description: 'After an opt-out, record whether the listing still shows up in a new search, or that the site wrote back refusing it. Zephorget decides what that means for its status.',
     inputSchema: z.strictObject({ listing_id, seen: checked, note }), annotations: writes,
-  }, ({ listing_id, seen, note }) => reply((a) => a.recordCheck(listing_id, seen, note)));
+  }, ({ listing_id, seen, note }) => reply((a) => { sure(a.brokerOf(listing_id), seen); return a.recordCheck(listing_id, seen, note); }));
 
   if (browser) { addBrowserTools(server, browser, answer); addMailTool(server, browser, answer); }
 

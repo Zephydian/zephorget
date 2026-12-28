@@ -28,6 +28,7 @@ interface Own {
   /** What was pressed on this page. */ pressed?: { doc: string; all: Pressed[] };
   /** The person is asked to do a robot check here. */ waiting?: boolean;
   /** The page that was shown because of its robot check. Once is enough: after that it's up to the person. */ shown?: string;
+  /** The page whose first part was read in full view. Its other parts come from the same look. */ sure?: string;
 }
 interface State { port: number | null; tabs: Record<string, Own>; nextTab: number; /** The last command that arrived. */ last: number; /** The site the agent used last. */ broker: string | null; /** The group that marks the agent's tabs. */ group?: number; /** Their own window, when Zephorget's page isn't in this browser. */ window?: number }
 /** What the extension's own pages show. */
@@ -327,6 +328,7 @@ async function page(number: number, extra: { part?: number; /** The agent asked 
   });
   const now = await chrome.tabs.get(tab.id).catch(() => null), seen = await look(tab);
   if (tab.pressed && tab.pressed.doc !== p.doc) delete tab.pressed;
+  if ((extra.part ?? 1) === 1) tab.sure = p.behind ? undefined : p.doc;
   // The next page can still come after we decided that there was none. Then nothing about the old one is true for it.
   const { found, problems, after: did, popup } = extra.about && extra.about !== p.doc ? { ...extra, problems: undefined, after: 'new' as const, popup: false } : extra, here = !!tab.pressed;
   // Only waiting isn't enough to be sure. As long as it looks the way it did before the press, say so.
@@ -338,7 +340,7 @@ async function page(number: number, extra: { part?: number; /** The agent asked 
   await save();
   return { page: {
     tab: number, doc: p.doc, url: p.url, title: p.title!, text: p.text!, part: p.part!, parts: p.parts!, robot: p.robot!, hidden: !!p.hidden, faded: !!p.faded, left_out,
-    ...(found !== undefined && { found }), ...(problems?.length && { problems }), ...(after && { after }), ...(loading && { loading }), ...(popup && { popup }), ...(p.behind && { behind: true as const }),
+    ...(found !== undefined && { found }), ...(problems?.length && { problems }), ...(after && { after }), ...(loading && { loading }), ...(popup && { popup }), ...(p.behind && tab.sure !== p.doc && { behind: true as const }),
   } satisfies PageInfo };
 }
 

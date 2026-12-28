@@ -25,7 +25,7 @@ import { MAIL_RULES } from '../src/mcp/mail.ts';
 import { loadRecipes } from '../src/core/recipe.ts';
 import { createServer } from '../src/mcp/server.ts';
 import { startDemo } from './helpers/demo.ts';
-import { PERSON, tempDir, world } from './helpers/fixtures.ts';
+import { LISTING, PERSON, tempDir, world } from './helpers/fixtures.ts';
 
 // Whoever runs the tests may have their own agent set up in another way.
 for (const name of Object.keys(process.env)) if (/^(ANTHROPIC_.*BASE_URL|CLAUDE_CODE_USE_.*)$/.test(name)) delete process.env[name];
@@ -254,6 +254,27 @@ test('the agent gets eight browser tools, only when asked for, and no way to run
   await client.callTool({ name: 'browser_press', arguments: { tab: 1, control: 2 } });
   assert.deepEqual(calls, [['press', { tab: 1, control: 2 }]]);
   assert.ok((await client.callTool({ name: 'browser_press', arguments: { tab: 1, control: 2, selector: 'a' } })).isError);
+});
+
+test('“not listed” needs a page that was really shown', async (t) => {
+  const { agent, store } = await world(t);
+  let behind = true;
+  const client = new Client({ name: 'test', version: '0' }), [ours, theirs] = InMemoryTransport.createLinkedPair();
+  await createServer(async () => agent, '0', async (tool) => (tool === 'close' ? { closed: true } : { broker_id: 'fakebroker', page_text: 'No results', ...(behind && { read_behind: 'Read it once more' }) })).connect(ours);
+  await client.connect(theirs);
+  t.after(() => client.close());
+  const call = async (name: string, args: Record<string, unknown>) => (await client.callTool({ name, arguments: args })) as { isError?: boolean; content: { text: string }[] };
+  const { listing_id } = agent.recordSearch('fakebroker', 'listed', [LISTING])[0]!;
+  const gone = { listing_id, seen: 'not_listed', note: 'No results' };
+  await call('browser_open', { broker_id: 'fakebroker', url: 'https://fakebroker.test/' });
+  await call('browser_close', {});
+  for (const r of [await call('record_search', { broker_id: 'fakebroker', outcome: 'not_listed' }), await call('record_check', gone)]) assert.match(r.content[0]!.text, /read_again/);
+  assert.equal(store.listing(listing_id).status, 'found');
+  assert.doesNotMatch((await call('record_check', { ...gone, seen: 'blocked' })).content[0]!.text, /read_again/, 'only that one answer');
+  assert.ok(!(await call('record_search', { broker_id: 'otherbroker', outcome: 'not_listed' })).isError, 'and only that broker');
+  behind = false;
+  await call('browser_read', { tab: 1 });
+  assert.ok(!(await call('record_search', { broker_id: 'fakebroker', outcome: 'not_listed' })).isError);
 });
 
 test('the chat gives its agent a file name, never a secret, and only when that is switched on', async (t) => {

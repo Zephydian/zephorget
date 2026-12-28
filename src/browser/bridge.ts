@@ -404,7 +404,7 @@ export class Bridge {
       ...(p.after === 'held' && !p.loading && { held_back: HELD }),
       ...(p.robot === 'waiting' && { needs_user: ROBOT }), ...(p.robot === 'done' && { robot_check: 'The user has done it.' }),
       ...(p.found !== undefined && { found: p.found }), ...(p.problems?.length && { form_problems: p.problems.slice(0, 11).map((x) => x.slice(0, 300)) }),
-      ...(p.behind && !missing.length && { read_behind: BEHIND }),
+      ...(p.behind && { read_behind: BEHIND }),
       ...(missing.length && { incomplete: `${missing.join(' ')} Don’t decide that something isn’t there before that.` }), note: `${FROM_SITE} What is in [square brackets] was added by Zephorget, and the numbers are controls. The website’s own brackets are shown as (round) ones.`, page_text: p.text.slice(0, PART_CHARS + 100), ...(p.parts > 1 && { part: p.part, parts: p.parts }),
     };
   }

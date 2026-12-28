@@ -145,6 +145,8 @@ export class Agent {
     });
   }
 
+  brokerOf(listingId: string) { return this.#store.listing(listingId).broker_id; }
+
   /** Looking at a listing again after an opt-out. Claude reports what it saw, never the status. */
   recordCheck(listingId: string, seen: 'listed' | 'not_listed' | 'blocked' | 'denied', note: string) {
     // denied: the site wrote back that it won't remove the listing.

@@ -46,6 +46,17 @@ test('the agent works behind Zephorget’s page, in marked tabs, and shows one o
   assert.deepEqual([sure.read_behind, sure.incomplete], [undefined, undefined]);
   assert.deepEqual(await seen(), ['agent in front', 'Zephorget in front'], 'for a moment, and back again');
 
+  const { tab: long, ...start } = (await call('browser_open', { broker_id: 'peoplespotter', url: `${HOME}/cards` })).data;
+  assert.ok(start.parts > 1);
+  const refused = await call('record_search', { broker_id: 'peoplespotter', outcome: 'not_listed' });
+  assert.ok(refused.error && refused.text.includes('read_again'), 'a page nobody saw isn’t enough to say that');
+  let rest = (await call('browser_read', { tab: long })).data;
+  while (rest.part < rest.parts) rest = (await call('browser_read', { tab: long, part: rest.part + 1 })).data;
+  assert.deepEqual([rest.read_behind, rest.incomplete], [undefined, undefined], 'the other parts come from the same look');
+  assert.equal((await call('record_search', { broker_id: 'peoplespotter', outcome: 'not_listed' })).error, false);
+  await call('browser_close', { tab: long });
+  await seen();
+
   // The person can look whenever they like, also while the agent is busy. Then it stays there.
   let over = false;
   const waiting = call('browser_wait', { tab, text: 'never there', seconds: 12 }).then(() => { over = true; });
