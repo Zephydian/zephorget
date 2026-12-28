@@ -14,6 +14,10 @@ test('pages that are done, and pages that are still at it', { timeout: 120_000 }
     assert.equal(page.incomplete, undefined);
     assert.equal((await call('browser_read', { tab: page.tab })).data.incomplete, undefined);
   });
+});
+
+test('a page that shows it’s still working isn’t done yet', { timeout: 240_000 }, async (t) => {
+  const { call, open } = await start(t);
   for (const how of ['style', 'words', 'busy', 'bar']) await t.test(`the ${how} says it isn’t done yet`, async () => {
     const page = await open(`/p-works-${how}`) as Page;
     assert.ok(!page.page_text.includes('Quillon'));
