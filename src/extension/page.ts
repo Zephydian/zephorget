@@ -8,6 +8,7 @@ import { cut, plain } from './text.ts';
 import { check, fill, leaveLast, listTime, lookOf, lower, press, wentOff } from './page/acting.ts';
 import { partsOf, readPage, remember, spins, sumOf } from './page/reading.ts';
 import { guard } from './page/rules.ts';
+import { shield } from './page/shield.ts';
 import { drawn, step, stepsBack, unread } from './page/scrolling.ts';
 import { memory, No, watch } from './page/state.ts';
 
@@ -17,7 +18,8 @@ export type Ask =
   | { do: 'read'; next: number; part: number }
   | { do: 'fill'; values: Entry[] } | { do: 'leave' } | { do: 'holds'; values: Entry[] }
   | { do: 'press'; control: number; /** Pressed before, and nobody knows what that did. */ locked: Locked[] } | { do: 'back' }
-  | { do: 'has'; text: string } | { do: 'scroll'; /** Everything to where it was. */ back?: boolean } | { do: 'drawn' };
+  | { do: 'has'; text: string } | { do: 'scroll'; /** Everything to where it was. */ back?: boolean } | { do: 'drawn' }
+  | { do: 'shield'; on: boolean };
 /** `look`: what it looks like, made short, because a page can draw the same button again. */
 export interface Locked { control: number; look: string }
 export type Request = Ask & { domains: string[] };
@@ -86,6 +88,7 @@ function answer(q: Request): PageAnswer | Promise<PageAnswer> {
         }
         return { url: cut(url, 500), filled: check(q.values) };
       }
+      case 'shield': shield(q.on); return { url };
       case 'drawn': return drawn().then((drawn) => ({ url, drawn }));
       case 'press': { const before = sum(); return { url, sum: before, ...press(q.control, q.locked, q.domains) }; }
       case 'back': { const before = sum(); history.back(); return { url, sum: before }; }

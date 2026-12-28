@@ -10,6 +10,7 @@ import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { LEFT_OUT, manifest, sitesFrom } from '../scripts/build-extension.ts';
+import { Refusal } from '../src/core/errors.ts';
 import { Bridge } from '../src/browser/bridge.ts';
 import { Owner } from '../src/core/owner.ts';
 import { Agent } from '../src/core/agent.ts';
@@ -25,7 +26,7 @@ import { MAIL_RULES } from '../src/mcp/mail.ts';
 import { loadRecipes } from '../src/core/recipe.ts';
 import { createServer } from '../src/mcp/server.ts';
 import { startDemo } from './helpers/demo.ts';
-import { PERSON, tempDir, world } from './helpers/fixtures.ts';
+import { LISTING, PERSON, tempDir, world } from './helpers/fixtures.ts';
 
 // Whoever runs the tests may have their own agent set up in another way.
 for (const name of Object.keys(process.env)) if (/^(ANTHROPIC_.*BASE_URL|CLAUDE_CODE_USE_.*)$/.test(name)) delete process.env[name];
@@ -254,6 +255,37 @@ test('the agent gets eight browser tools, only when asked for, and no way to run
   await client.callTool({ name: 'browser_press', arguments: { tab: 1, control: 2 } });
   assert.deepEqual(calls, [['press', { tab: 1, control: 2 }]]);
   assert.ok((await client.callTool({ name: 'browser_press', arguments: { tab: 1, control: 2, selector: 'a' } })).isError);
+});
+
+test('“not listed” needs a page that was really shown', async (t) => {
+  const { agent, store } = await world(t);
+  let behind = true;
+  let broker = 'fakebroker', lost = false;
+  const client = new Client({ name: 'test', version: '0' }), [ours, theirs] = InMemoryTransport.createLinkedPair();
+  await createServer(async () => agent, '0', async (tool, input) => { if (lost) throw new Refusal('unknown_tab', 'That tab was closed.'); return (tool === 'close' ? { closed: true } : { broker_id: broker, tab: (input as { tab?: number }).tab ?? 1, page_text: 'No results', ...(behind && { read_behind: 'Read it once more' }) }); }).connect(ours);
+  await client.connect(theirs);
+  t.after(() => client.close());
+  const call = async (name: string, args: Record<string, unknown>) => (await client.callTool({ name, arguments: args })) as { isError?: boolean; content: { text: string }[] };
+  const { listing_id } = agent.recordSearch('fakebroker', 'listed', [LISTING])[0]!;
+  const gone = { listing_id, seen: 'not_listed', note: 'No results' };
+  await call('browser_open', { broker_id: 'fakebroker', url: 'https://fakebroker.test/' });
+  await call('browser_close', {});
+  for (const r of [await call('record_search', { broker_id: 'fakebroker', outcome: 'not_listed' }), await call('record_check', gone)]) assert.match(r.content[0]!.text, /read_again/);
+  assert.equal(store.listing(listing_id).status, 'found');
+  assert.doesNotMatch((await call('record_check', { ...gone, seen: 'blocked' })).content[0]!.text, /read_again/, 'only that one answer');
+  assert.ok(!(await call('record_search', { broker_id: 'otherbroker', outcome: 'not_listed' })).isError, 'and only that broker');
+  await call('browser_open', { broker_id: 'fakebroker', url: 'https://fakebroker.test/', tab: 2 });
+  lost = true;
+  await call('browser_open', { broker_id: 'fakebroker', url: 'https://fakebroker.test/' }); // A new tab that went away says nothing about the others.
+  lost = false; behind = false;
+  await call('browser_read', { tab: 3 });
+  assert.match((await call('record_search', { broker_id: 'fakebroker', outcome: 'not_listed' })).content[0]!.text, /Read tab 2 once more/, 'another tab says nothing about this one');
+  broker = 'otherbroker';
+  await call('browser_open', { broker_id: 'otherbroker', url: 'https://otherbroker.test/', tab: 2 });
+  assert.match((await call('record_search', { broker_id: 'fakebroker', outcome: 'not_listed' })).content[0]!.text, /Open the results again/, 'that tab shows something else now');
+  broker = 'fakebroker';
+  await call('browser_read', { tab: 3 });
+  assert.ok(!(await call('record_search', { broker_id: 'fakebroker', outcome: 'not_listed' })).isError);
 });
 
 test('the chat gives its agent a file name, never a secret, and only when that is switched on', async (t) => {
@@ -939,7 +971,7 @@ test('something given up while the browser was between two questions is never ha
   assert.equal(handed, null);
 });
 
-test('the agent’s window is only brought forward for the person, once, and only for the paired browser', async (t) => {
+test('the agent’s tab is only brought forward for the person, once, and only for the paired browser', async (t) => {
   const d = await demo(t), s = await meet(d, 'pair', (await d.newCode()).secret), nonce = toText(random());
   const ask = async (secret: Secret, word = 'show') => (await d.asExtension('show', { session: s.id, nonce, mac: toText(await mix(secret, [word, nonce])) })).data;
   assert.equal((await ask(s.secret!)).code, 'not_wanted', 'nobody pressed the button');
@@ -947,5 +979,11 @@ test('the agent’s window is only brought forward for the person, once, and onl
   assert.deepEqual([(await ask(random())).code, (await ask(s.secret!, 'wanted')).code], ['not_proven', 'not_proven']);
   assert.ok(await fits(s.secret!, ['yes, show', nonce], (await ask(s.secret!)).mac));
   assert.equal((await ask(s.secret!)).code, 'not_wanted', 'one press, once');
-  assert.equal((await d.send('/api/extension/show', {})).status, 401);
+  for (const path of ['show', 'busy']) assert.equal((await d.send(`/api/extension/${path}`, {})).status, 401);
+
+  const free = async (secret = s.secret!) => (await d.asExtension('free', { session: s.id, nonce, mac: toText(await mix(secret, ['free', nonce])) })).data;
+  assert.ok(await fits(s.secret!, ['yes, free', nonce], (await free()).mac));
+  await d.own('/api/extension/busy');
+  assert.equal((await free()).code, 'not_wanted', 'not while the person is typing');
+  assert.equal((await free(random())).code, 'not_proven');
 });

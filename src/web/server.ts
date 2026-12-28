@@ -81,6 +81,7 @@ export async function startDashboard(options: DashboardOptions) {
       const { broker_id, outcome, url } = bodies.search.parse(b);
       return owner.recordSearch(broker_id, outcome, outcome === 'listed' ? [{ url, shown: 'Added by hand', reason: 'You said this is you', match: 'strong' }] : []);
     },
+    'POST /api/extension/busy': () => { bridge.busy(); return {}; },
     'POST /api/extension/show': () => { bridge.show(); return {}; },
     'POST /api/extension/code': () => ({ code: bridge.newCode() }),
     'POST /api/delete-everything': async (b) => {

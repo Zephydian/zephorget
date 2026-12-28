@@ -29,25 +29,27 @@ declare namespace chrome {
     function remove(what: Some): Promise<boolean>;
   }
   namespace tabs {
-    interface Tab { id?: number; url?: string; pendingUrl?: string; title?: string; status?: string; active?: boolean; windowId?: number; groupId?: number; discarded?: boolean }
+    interface Tab { id?: number; url?: string; pendingUrl?: string; title?: string; status?: string; active?: boolean; windowId?: number; groupId?: number; index?: number; discarded?: boolean }
     const onRemoved: Event<(tabId: number) => void>;
+    const onUpdated: Event<(tabId: number, what: { status?: string }) => void>;
     const onReplaced: Event<(added: number, removed: number) => void>;
-    function create(options: { url: string; active?: boolean; windowId?: number }): Promise<Tab>;
+    function create(options: { url: string; active?: boolean; windowId?: number; index?: number }): Promise<Tab>;
     function group(options: { tabIds: [number]; groupId?: number; createProperties?: { windowId: number } }): Promise<number>;
     function get(tabId: number): Promise<Tab>;
     function update(tabId: number, options: { url?: string; active?: boolean; autoDiscardable?: boolean }): Promise<Tab | undefined>;
     function remove(tabId: number): Promise<void>;
-    function query(filter: { active: boolean; currentWindow: boolean }): Promise<Tab[]>;
+    function query(filter: { active?: true; currentWindow?: true; windowId?: number; url?: string }): Promise<Tab[]>;
+    function move(tabId: number, to: { windowId: number; index: number }): Promise<Tab>;
   }
   namespace tabGroups {
-    function get(groupId: number): Promise<{ windowId: number }>;
-    function update(groupId: number, options: { title: string; color: 'purple' }): Promise<unknown>;
+    function get(groupId: number): Promise<{ windowId: number; title?: string; color: string }>;
+    function update(groupId: number, options: { title?: string; color: string }): Promise<unknown>;
   }
   namespace windows {
     interface Window { id?: number; focused: boolean; state?: string; tabs?: tabs.Tab[] }
     function get(windowId: number): Promise<Window>;
     function update(windowId: number, options: { focused: true; state?: 'normal' }): Promise<Window>;
-    function create(options: { url: string; focused: boolean }): Promise<Window | undefined>;
+    function create(options: { url?: string; tabId?: number; focused: boolean }): Promise<Window | undefined>;
   }
   namespace scripting {
     type Injection = { target: { tabId: number; documentIds?: string[] }; injectImmediately: boolean };

@@ -2,14 +2,14 @@
 import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { test } from 'node:test';
-import { fill, HOME, numberOf, press, start } from './extension/world.ts';
+import { fill, numberOf, press, start } from './extension/world.ts';
 
 type Chrome = { chrome: any };
 
 test('everything on a page gets to the agent, or it hears what is missing', { timeout: 120_000 }, async (t) => {
   const { w, call, open, change } = await start(t);
   const whole = async (path: string) => {
-    const first = await open(path) as unknown as { tab: number; page_text: string; parts?: number; incomplete?: string };
+    const first = (await call('browser_read', { tab: (await open(path)).tab })).data as { tab: number; page_text: string; parts?: number; incomplete?: string };
     let text = first.page_text;
     for (let part = 2; part <= (first.parts ?? 1); part++) text += `\n${(await call('browser_read', { tab: first.tab, part })).data.page_text}`;
     return { ...first, text };
@@ -42,7 +42,9 @@ test('everything on a page gets to the agent, or it hears what is missing', { ti
       const { chrome } = globalThis as unknown as Chrome;
       for (const x of await chrome.tabs.query({})) if (x.url?.endsWith(path)) await chrome.scripting.executeScript({ target: { tabId: x.id }, func: () => { const page = globalThis as unknown as { document: object }; Object.defineProperty(page.document, 'hidden', { value: true }); } });
     }, '/terms');
-    assert.match((await call('browser_read', { tab })).data.incomplete, /behind others.*Don’t decide that something isn’t there/);
+    const { incomplete, read_behind } = (await call('browser_read', { tab })).data;
+    assert.match(incomplete, /behind others.*Don’t decide that something isn’t there/);
+    assert.ok(read_behind, 'so it isn’t enough for “not listed” either');
   });
   await t.test('a window the browser stopped drawing gets one too, though the page thinks it shows', async () => {
     const { tab } = await open('/none');
@@ -52,12 +54,11 @@ test('everything on a page gets to the agent, or it hears what is missing', { ti
     }, '/none');
     assert.match((await call('browser_read', { tab })).data.incomplete, /its window is covered/);
   });
-  await t.test('its tabs have a window of their own, and stay awake', async () => {
+  await t.test('its tabs are in Zephorget’s window, and stay awake', async () => {
     await open('/terms');
-    const all = await w.context.serviceWorkers()[0]!.evaluate(async () => (await (globalThis as unknown as Chrome).chrome.tabs.query({})).map((x: any) => ({ window: x.windowId, url: x.url, active: x.active, sleeps: x.autoDiscardable }))) as { window: number; url?: string; active: boolean; sleeps: boolean }[];
+    const all = await w.context.serviceWorkers()[0]!.evaluate(async () => (await (globalThis as unknown as Chrome).chrome.tabs.query({})).map((x: any) => ({ window: x.windowId, url: x.url, sleeps: x.autoDiscardable }))) as { window: number; url?: string; sleeps: boolean }[];
     const theirs = all.find((x) => x.url?.startsWith('http://127.0.0.1'))!, ours = all.filter((x) => x.url?.includes('peoplespotter'));
-    assert.ok(ours.length > 0 && ours.every((x) => x.window !== theirs.window && !x.sleeps));
-    assert.ok(ours.some((x) => x.active));
+    assert.ok(ours.length > 0 && ours.every((x) => x.window === theirs.window && !x.sleeps));
   });
   await t.test('waiting sees frames, shadow roots and styles', async () => {
     const { tab, page_text: text } = await open('/waits');
@@ -110,44 +111,4 @@ test('closing Zephorget closes the agent’s tabs, also in the middle of somethi
   for (let i = 0; i < 100 && w.context.pages().some((p) => p.url().includes('peoplespotter')); i++) await sleep(200);
   assert.ok(!w.context.pages().some((p) => p.url().includes('peoplespotter')));
   assert.ok(!w.page.isClosed());
-});
-
-test('the agent’s tabs are marked, and the person can get to them from Zephorget', { timeout: 90_000 }, async (t) => {
-  const { w, call, open } = await start(t);
-  const notice = w.page.getByText('Your agent works in a separate window.');
-  await w.page.bringToFront();
-  assert.equal(await notice.count(), 0, 'not before there is one');
-  const { tab } = await open('/terms');
-  await call('browser_open', { broker_id: 'peoplespotter', url: `${HOME}/none` });
-  await notice.waitFor();
-  const look = () => w.context.serviceWorkers()[0]!.evaluate(async () => {
-    const { chrome } = globalThis as unknown as Chrome;
-    const [tabs, groups] = await Promise.all([chrome.tabs.query({}), chrome.tabGroups.query({})]);
-    return { groups: groups.map((g: any) => ({ id: g.id, title: g.title, color: g.color })), tabs: tabs.map((x: any) => ({ url: x.url ?? '', group: x.groupId, window: x.windowId })) };
-  }) as Promise<{ groups: { id: number; title: string; color: string }[]; tabs: { url: string; group: number; window: number }[] }>;
-  const { groups, tabs } = await look(), ours = tabs.filter((x) => x.url.includes('peoplespotter')), others = tabs.filter((x) => !x.url.includes('peoplespotter'));
-  assert.deepEqual(groups.map(({ title, color }) => [title, color]), [['Zephorget', 'purple']], 'one group for all of them');
-  assert.ok(ours.length === 2 && ours.every((x) => x.group === groups[0]!.id) && others.every((x) => x.group === -1), 'only the agent’s own');
-
-  // Without a screen the browser can't say which window is in front, so this looks at what it's asked to do.
-  const asked = () => w.context.serviceWorkers()[0]!.evaluate(() => (globalThis as { asked?: number[] }).asked ?? []);
-  await w.context.serviceWorkers()[0]!.evaluate(() => {
-    const { chrome } = globalThis as unknown as Chrome, real = chrome.windows.update, all: number[] = (globalThis as { asked?: number[] }).asked = [];
-    chrome.windows.update = (id: number, options: { focused?: boolean }) => { if (options.focused) all.push(id); return real.call(chrome.windows, id, options); };
-  });
-  const shows = async (times: number) => { for (let i = 0; i < 40 && (await asked()).length < times; i++) await sleep(100); await sleep(300); return asked(); };
-  await sleep(1000);
-  assert.deepEqual(await asked(), [], 'it doesn’t come forward by itself');
-  await w.page.getByRole('button', { name: 'Show window' }).click();
-  assert.deepEqual(await shows(1), [ours[0]!.window], 'the button brings it forward, once');
-
-  // The same while the agent is busy, long before that is over.
-  let over = false;
-  const waiting = call('browser_wait', { tab, text: 'never there', seconds: 15 }).then(() => { over = true; });
-  await sleep(500);
-  await w.page.getByRole('button', { name: 'Show window' }).click();
-  assert.deepEqual([await shows(2), over], [[ours[0]!.window, ours[0]!.window], false], 'also in the middle of something');
-  await waiting;
-  await call('browser_close');
-  await notice.waitFor({ state: 'detached' });
 });

@@ -36,7 +36,16 @@ export async function api<T = unknown>(path: string, body?: unknown): Promise<T>
   return data as T;
 }
 
-/** Brings the agent's window to the front. Zephorget passes it on; the greeting reaches the extension even when it's busy. */
+/** While the person types or clicks here, the agent's tab doesn't come forward. */
+export function tellBusy(): () => void {
+  let told = 0;
+  const tell = () => { if (Date.now() - told > 1000) { told = Date.now(); void api('extension/busy', {}).catch(() => {}); } };
+  const kinds = ['keydown', 'input', 'pointerdown'];
+  for (const kind of kinds) addEventListener(kind, tell, true);
+  return () => { for (const kind of kinds) removeEventListener(kind, tell, true); };
+}
+
+/** Brings the agent's tab to the front. Zephorget passes it on; the greeting reaches the extension even when it's busy. */
 export const showAgent = () => api('extension/show', {}).then(greetExtension);
 
 /** Tells our browser extension, if it's there, that Zephorget is open here. It finds out by itself whether that's true. */

@@ -82,7 +82,7 @@ export async function formPages(): Promise<{ more: RequestListener extends (...a
       <a href="/terms" aria-label="View details"><b>Quillon Testerby</b> <span>55, Faketonville</span></a> <a href="/terms">${'Has lived in many places. '.repeat(30)} Also known as Quill Testerby</a>
       <label><input type="checkbox" aria-label="I agree"> I agree that you may sell my data to your partners</label>`,
     '/huge': `<h1>Huge</h1><script>const all = document.createDocumentFragment(); for (let i = 0; i < 35000; i++) { const p = document.createElement('b'); p.textContent = i % 100 ? '' : 'x'; all.append(p, ' '); } document.body.append(all);</script><p>The very end</p>`,
-    '/lazy': `<h1>Lazy</h1><div style="height:3000px"></div><div id="far">Waiting</div><script>new IntersectionObserver((all, me) => { if (all.some((e) => e.isIntersecting)) { me.disconnect(); requestAnimationFrame(() => { far.textContent = 'Quillon Testerby, far down'; }); } }).observe(far);</script>`,
+    '/lazy': `<h1>Results further down</h1><div style="height:3000px"></div><div id="far">Waiting</div><script>new IntersectionObserver((all, me) => { if (all.some((e) => e.isIntersecting)) { me.disconnect(); requestAnimationFrame(() => { far.textContent = 'Quillon Testerby, far down'; }); } }).observe(far);</script>`,
     '/endless': `<h1>Endless</h1><div id="list"></div><script>let n = 0; const more = () => { for (let i = 0; i < 20; i++) { const p = document.createElement('p'); p.style.height = '100px'; p.textContent = 'Row ' + n++; list.append(p); } }; more(); addEventListener('scroll', () => { if (scrollY + innerHeight > document.body.scrollHeight - 300) more(); });</script>`,
     '/lists': `<h1>Lists</h1><style>.pick { cursor: pointer } ul { margin: 0 }</style>
       <label>Town <input id="town" autocomplete="off"></label><ul id="towns"></ul><p id="chose"></p>
@@ -136,12 +136,12 @@ export async function formPages(): Promise<{ more: RequestListener extends (...a
     '/p-full-tip': `<h1>Results</h1><div><div role="progressbar" aria-valuenow="100" aria-valuemax="100" style="width:120px;height:8px;background:#ccc"></div><p>No records found. Try searching with another name.</p></div>`,
     '/p-step-busy': `<h1>Results</h1><div><div role="progressbar" aria-valuenow="2" aria-valuemax="3" style="width:120px;height:8px;background:#ccc"></div><p>Step 2 of 3: Searching public records…</p></div>`,
     '/p-lazyimg': `<h1>Results</h1><img class="loading" style="width:40px;height:40px" alt=""><p>No records found.</p>`,
-    // And in these there really is, for ten seconds. Only the style moves, only the words say so, or only the bar does.
+    // And in these there really is, for 25 seconds. Only the style moves, only the words say so, or only the bar does.
     ...Object.fromEntries(Object.entries({
       style: '<style>@keyframes turn { to { rotate: 1turn } } .loader { width: 20px; height: 20px; animation: turn 1s linear infinite }</style><div class="loader"></div>',
       words: '<div class="loading">Looking up your results…</div>', busy: '<div aria-busy="true" style="width:20px;height:20px"></div>',
       bar: '<div role="progressbar" aria-valuenow="1" id="bar" style="width:20px;height:20px"></div><script>setInterval(() => { bar.ariaValueNow = Number(bar.ariaValueNow) + 1; }, 700);</script>',
-    }).map(([how, html]) => [`/p-works-${how}`, `<h1>Results</h1><div id="out">${html}</div><script>if (!location.search) setTimeout(() => { out.innerHTML = 'Quillon Testerby, 55'; }, 10000);</script>`])),
+    }).map(([how, html]) => [`/p-works-${how}`, `<h1>Results</h1><div id="out">${html}</div><script>if (!location.search) setTimeout(() => { out.innerHTML = 'Quillon Testerby, 55'; }, 25000);</script>`])),
     // More that only comes when a box inside the page is scrolled: in the page, in a frame, after a while, and in a list that keeps few rows.
     '/p-inner': `<h1>Results</h1><div id="box" style="height:200px;overflow:auto">${PEOPLE}<p id="far">Loading more…</p></div><script>new IntersectionObserver((all, me) => { if (all.some((e) => e.isIntersecting)) { me.disconnect(); setTimeout(() => { far.textContent = 'Quillon Testerby, 55, Faketonville'; }, 600); } }, { root: box }).observe(far);</script>`,
     '/p-framed': '<h1>Framed</h1><div style="height:2000px">Tall</div><iframe src="/p-inner" width="400" height="300"></iframe>',
