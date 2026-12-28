@@ -36,6 +36,9 @@ export async function api<T = unknown>(path: string, body?: unknown): Promise<T>
   return data as T;
 }
 
+/** Brings the agent's window to the front. Zephorget passes it on; the greeting reaches the extension even when it's busy. */
+export const showAgent = () => api('extension/show', {}).then(greetExtension);
+
 /** Tells our browser extension, if it's there, that Zephorget is open here. It finds out by itself whether that's true. */
 export function greetExtension(): Promise<boolean> {
   const { runtime } = (globalThis as { chrome?: { runtime?: { lastError?: unknown; sendMessage?(id: string, message: unknown, reply: (answer?: { here?: boolean }) => void): void } } }).chrome ?? {};

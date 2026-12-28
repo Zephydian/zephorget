@@ -320,7 +320,7 @@ test('the extension asks for the sites agents work on, this computer, and nothin
   const m = manifest(sitesFrom(recipes.values()), '1.0.0');
   const allowed = [...recipes.values()].filter((r) => r.tier === 'agent' && !LEFT_OUT.includes(r.id)).flatMap((r) => r.allowed_domains);
   assert.deepEqual(new Set(m.host_permissions), new Set([...allowed.map((d) => `https://*.${d}/*`), 'http://127.0.0.1/*']));
-  assert.deepEqual(m.permissions, ['scripting', 'storage', 'alarms']);
+  assert.deepEqual(m.permissions, ['scripting', 'storage', 'alarms', 'tabGroups']);
   assert.deepEqual(m.optional_host_permissions, ['https://mail.google.com/*'], 'one mail site, and only once the person turns it on');
   assert.ok(!m.host_permissions.some((h) => h.includes('google')));
   assert.ok(!('content_scripts' in m) && !('web_accessible_resources' in m));
@@ -937,4 +937,15 @@ test('something given up while the browser was between two questions is never ha
   void turn().then((c) => { handed = c?.command; }, () => {});
   await soon();
   assert.equal(handed, null);
+});
+
+test('the agent’s window is only brought forward for the person, once, and only for the paired browser', async (t) => {
+  const d = await demo(t), s = await meet(d, 'pair', (await d.newCode()).secret), nonce = toText(random());
+  const ask = async (secret: Secret, word = 'show') => (await d.asExtension('show', { session: s.id, nonce, mac: toText(await mix(secret, [word, nonce])) })).data;
+  assert.equal((await ask(s.secret!)).code, 'not_wanted', 'nobody pressed the button');
+  await d.own('/api/extension/show');
+  assert.deepEqual([(await ask(random())).code, (await ask(s.secret!, 'wanted')).code], ['not_proven', 'not_proven']);
+  assert.ok(await fits(s.secret!, ['yes, show', nonce], (await ask(s.secret!)).mac));
+  assert.equal((await ask(s.secret!)).code, 'not_wanted', 'one press, once');
+  assert.equal((await d.send('/api/extension/show', {})).status, 401);
 });

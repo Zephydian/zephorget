@@ -25,6 +25,8 @@ export interface View {
   can_remind: boolean;
   /** Zephorget's own browser extension: never paired, paired but not there right now, there for another Zephorget, or there for us. */
   extension: 'none' | 'paired' | 'connected' | 'elsewhere';
+  /** The agent has pages open through the extension, in a window of their own. */
+  agent_tabs: boolean;
 }
 
 const STALE_DAYS = 120;
@@ -39,7 +41,7 @@ export function groupOf(l: Pick<Listing, 'status' | 'data'>): Group | null {
 }
 
 /** Everything the dashboard shows, read in one go. */
-export function buildView(store: Store, owner: Owner, recipes: ReadonlyMap<string, Recipe>): Omit<View, 'logos' | 'can_remind' | 'extension'> {
+export function buildView(store: Store, owner: Owner, recipes: ReadonlyMap<string, Recipe>): Omit<View, 'logos' | 'can_remind' | 'extension' | 'agent_tabs'> {
   const now = store.now();
   const changed = new Map(store.db.prepare('SELECT listing_id, max(at) AS at FROM events WHERE listing_id IS NOT NULL GROUP BY listing_id').all().map((r) => [r.listing_id, r.at as string]));
   const searched = new Map(store.db.prepare('SELECT * FROM brokers').all().map((r) => [r.broker_id, r]));
