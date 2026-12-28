@@ -25,7 +25,7 @@ export interface View {
   can_remind: boolean;
   /** Zephorget's own browser extension: never paired, paired but not there right now, there for another Zephorget, or there for us. */
   extension: 'none' | 'paired' | 'connected' | 'elsewhere';
-  /** The agent has pages open through the extension, in a window of their own. */
+  /** The agent has pages open through the extension. */
   agent_tabs: boolean;
 }
 

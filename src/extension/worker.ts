@@ -27,8 +27,9 @@ interface Own {
   /** What the agent saw last, in short. */ sum?: string;
   /** What was pressed on this page. */ pressed?: { doc: string; all: Pressed[] };
   /** The person is asked to do a robot check here. */ waiting?: boolean;
+  /** The page that was shown because of its robot check. Once is enough: after that it's up to the person. */ shown?: string;
 }
-interface State { port: number | null; tabs: Record<string, Own>; nextTab: number; /** The last command that arrived. */ last: number; /** The site the agent used last. */ broker: string | null; /** The window the agent's tabs are in, and the group that marks them there. */ window?: number; group?: number }
+interface State { port: number | null; tabs: Record<string, Own>; nextTab: number; /** The last command that arrived. */ last: number; /** The site the agent used last. */ broker: string | null; /** The group that marks the agent's tabs. */ group?: number; /** Their own window, when Zephorget's page isn't in this browser. */ window?: number }
 /** What the extension's own pages show. */
 export interface Status { agreed: boolean; paired: boolean; connected: boolean; company: string; broker: string | null; /** Which Zephorget, when more than one is open. */ port: number | null; /** It may use the person's mail, whether or not it's connected. */ mail: boolean }
 export type FromPage = { do: 'status' } | { do: 'agree' } | { do: 'pair'; code: string } | { do: 'disconnect' } | { do: 'give' } | { do: 'mail_off' } | { do: 'mail_check'; box: number; domain: string; unread: boolean };
@@ -43,6 +44,7 @@ const TIME = {
   /** A page that shows it's working gets this long. Some do that forever. */ working: 8000,
   /** Some pages never stop moving. */ moving: 4000,
   /** Until a page has settled: usually, for a new address, after a press, and after something small. */ settle: 12_000, address: 22_000, next: 9000, small: 4000, scrolled: 2500, again: 5000,
+  /** In front for a moment. */ front: 6000, robot: 5000, /** Waiting for the person to stop typing. */ free: 6000,
   /** What a press does: at most, and when nothing seems to happen. */ outcome: 15_000, nothing: 5000,
 };
 /** This many looks in a row without a change count as still. After scrolling the page may first have to ask for more. */
@@ -305,7 +307,7 @@ async function scrollThrough(tab: Own) {
   await inPage(tab, { do: 'scroll', back: true });
 }
 
-async function page(number: number, extra: { part?: number; found?: boolean; problems?: string[]; after?: After; /** The page that `after`, `problems` and `popup` are about. */ about?: string; popup?: boolean } = {}): Promise<Answer> {
+async function page(number: number, extra: { part?: number; /** The agent asked to read it, so nothing may be missed. */ thorough?: boolean; found?: boolean; problems?: string[]; after?: After; /** The page that `after`, `problems` and `popup` are about. */ about?: string; popup?: boolean } = {}): Promise<Answer> {
   const tab = own(number);
   await show(tab);
   const read = () => inPage(tab, { do: 'read', next: tab.next, part: extra.part ?? 1 });
@@ -314,13 +316,14 @@ async function page(number: number, extra: { part?: number; found?: boolean; pro
     const now = await inPage(tab, { do: 'changes', further: true });
     if (now.further && !now.hidden && !now.typing && (extra.part ?? 1) === 1) { await scrollThrough(tab); await settle(tab, TIME.scrolled, STILL.scrolled); }
     const { drawn } = await inPage(tab, { do: 'drawn' }), answer = await read();
-    return { ...answer, hidden: answer.hidden || !drawn };
+    return { ...answer, hidden: answer.hidden || !drawn, behind: false };
   };
-  const p = await full().catch(async (error: unknown) => {
+  const once = async () => (await isBehind(tab) ? readBehind(tab, read, full, !!extra.thorough) : full());
+  const p = await once().catch(async (error: unknown) => {
     if (error instanceof No && error.code !== 'page_changed') throw error;
     // The page moved on while it was being read. Reading is harmless, so once more.
     await settle(tab, TIME.again);
-    return full().catch((e: unknown) => { throw e instanceof No ? e : new No('page_failed', 'The page didn’t load. The site may be down, or it may be blocking the browser.'); });
+    return once().catch((e: unknown) => { throw e instanceof No ? e : new No('page_failed', 'The page didn’t load. The site may be down, or it may be blocking the browser.'); });
   });
   const now = await chrome.tabs.get(tab.id).catch(() => null), seen = await look(tab);
   if (tab.pressed && tab.pressed.doc !== p.doc) delete tab.pressed;
@@ -335,12 +338,76 @@ async function page(number: number, extra: { part?: number; found?: boolean; pro
   await save();
   return { page: {
     tab: number, doc: p.doc, url: p.url, title: p.title!, text: p.text!, part: p.part!, parts: p.parts!, robot: p.robot!, hidden: !!p.hidden, faded: !!p.faded, left_out,
-    ...(found !== undefined && { found }), ...(problems?.length && { problems }), ...(after && { after }), ...(loading && { loading }), ...(popup && { popup }),
+    ...(found !== undefined && { found }), ...(problems?.length && { problems }), ...(after && { after }), ...(loading && { loading }), ...(popup && { popup }), ...(p.behind && { behind: true as const }),
   } satisfies PageInfo };
 }
 
-/** The agent's tabs share a window of their own, where they can be in front without taking the person's place. */
+type Read = PageAnswer & { doc: string; behind: boolean };
+/** Zephorget's own page, if it's in this browser. */
+async function home(): Promise<chrome.tabs.Tab | undefined> {
+  const all = (await chrome.tabs.query({ url: 'http://127.0.0.1/*' })).filter((t) => t.url?.startsWith(`http://127.0.0.1:${state.port}/`));
+  return all.find((t) => t.active) ?? all[0];
+}
+/** Another tab is in front of it. In a window of our own, `show` has already seen to that. */
+const isBehind = async (tab: Own) => { const now = await chrome.tabs.get(tab.id).catch(() => null); return !!now && !now.active && (state.window === undefined || now.windowId !== state.window); };
+
+/**
+ * Most pages can be read without showing them. The rest come to the front for a moment: when something on them waits for being
+ * seen, and when the agent wants to be sure.
+ */
+async function readBehind(tab: Own, read: () => Promise<PageAnswer & { doc: string }>, full: () => Promise<Read>, thorough: boolean): Promise<Read> {
+  let p = await read();
+  // Many robot checks clear by themselves.
+  for (const until = Date.now() + TIME.robot; p.robot === 'waiting' && tab.shown !== p.doc && Date.now() < until;) { await sleep(TIME.wait); p = await read(); }
+  const robot = p.robot === 'waiting' && tab.shown !== p.doc, left = p.left_out!.filter((x) => x !== 'further_down'), busy = (await look(tab))?.spins;
+  if (!(thorough || robot || p.faded || busy || left.includes('dropped') || p.text!.trim().length < 15)) return { ...p, hidden: false, left_out: left, behind: true };
+  if (robot) tab.shown = p.doc;
+  return await inFront(tab, full) ?? { ...p, hidden: true, behind: false };
+}
+/** Whether the person has stopped typing and clicking in Zephorget. */
+async function isFree(): Promise<boolean> {
+  for (const until = Date.now() + TIME.free; ;) {
+    if (await askHome('free').catch(() => false)) return true;
+    if (Date.now() > until) return false;
+    await sleep(1000);
+  }
+}
+const frontOf = async (windowId: number) => (await chrome.tabs.query({ active: true, windowId }))[0];
+/**
+ * Shows the tab while `work` runs, and puts everything back. It takes Zephorget's place only when the person isn't busy there.
+ * When they are, or are in a tab of their own, it gets a small window for that moment instead. Null when neither works.
+ */
+async function inFront<T>(tab: Own, work: () => Promise<T>): Promise<T | null> {
+  const { windowId, index = -1 } = await chrome.tabs.get(tab.id), front = await frontOf(windowId!), zephorget = await home();
+  if (front?.id === tab.id) return work();
+  const run = async () => { await sleep(300); await settle(tab, TIME.front); return work(); };
+  if (front?.id !== undefined && front.id === zephorget?.id && await isFree() && (await frontOf(windowId!))?.id === front.id) {
+    await inPage(tab, { do: 'shield', on: true });
+    try {
+      await chrome.tabs.update(tab.id, { active: true });
+      return await run();
+    } finally {
+      // Unless the person went somewhere else in the meantime.
+      if ((await frontOf(windowId!).catch(() => undefined))?.id === tab.id) await chrome.tabs.update(front.id, { active: true }).catch(() => {});
+      await inPage(tab, { do: 'shield', on: false }).catch(() => {});
+    }
+  }
+  if (!await chrome.windows.create({ tabId: tab.id, focused: false }).catch(() => undefined)) return null;
+  try { return await run(); } finally {
+    await chrome.tabs.move(tab.id, { windowId: windowId!, index }).then(() => mark(tab.id, windowId!)).catch(() => {});
+  }
+}
+
+/** The agent's tabs are next to Zephorget's, behind it. */
 async function newTab(url: string): Promise<number> {
+  const zephorget = await home();
+  if (!zephorget) return apart(url);
+  const { id } = await chrome.tabs.create({ windowId: zephorget.windowId, index: zephorget.index! + 1, url, active: false });
+  await mark(id!, zephorget.windowId!).catch(() => {}); // Only looks: the work goes on without it.
+  return id!;
+}
+/** In a window of their own, where they can be in front without taking the person's place. For mail, and when Zephorget's page is in another browser. */
+async function apart(url: string): Promise<number> {
   const mine = state.window === undefined ? null : await chrome.windows.get(state.window).catch(() => null);
   let id: number | undefined;
   if (mine) ({ id } = await chrome.tabs.create({ windowId: mine.id, url, active: !mine.focused }));
@@ -349,33 +416,35 @@ async function newTab(url: string): Promise<number> {
     state.window = made?.id;
     id = made?.tabs?.[0]?.id ?? (await chrome.tabs.create({ url, active: false })).id;
   }
-  await mark(id!).catch(() => {}); // Only looks: the work goes on without it.
+  if (state.window !== undefined) await mark(id!, state.window).catch(() => {});
   return id!;
 }
 /** Puts the tab in the group with our name and color, so the person sees whose it is. */
-async function mark(id: number) {
-  if (state.window === undefined) return;
-  const there = state.group !== undefined && await chrome.tabGroups.get(state.group).then((g) => g.windowId === state.window, () => false);
-  const group = await chrome.tabs.group({ tabIds: [id], ...(there ? { groupId: state.group! } : { createProperties: { windowId: state.window } }) });
+async function mark(id: number, windowId: number) {
+  const there = state.group !== undefined && await chrome.tabGroups.get(state.group).then((g) => g.windowId === windowId, () => false);
+  const group = await chrome.tabs.group({ tabIds: [id], ...(there ? { groupId: state.group! } : { createProperties: { windowId } }) });
   state.group = group;
   await chrome.tabGroups.update(group, { title: 'Zephorget', color: 'purple' });
 }
-/** The person wants to see what the agent is doing: first a page that waits for them, then whichever of ours is in front, then the newest. */
+/** The person wants to see what the agent is doing: first a page that waits for them, then the newest. */
 async function toFront() {
   const all = (await Promise.all(Object.values(state.tabs).map(async (t) => ({ t, now: await chrome.tabs.get(t.id).catch(() => null) })))).filter((x) => x.now);
-  const pick = all.findLast((x) => x.t.waiting) ?? all.find((x) => x.now!.active && x.now!.windowId === state.window) ?? all.at(-1);
+  const pick = all.findLast((x) => x.t.waiting) ?? all.at(-1);
   const id = pick?.now!.windowId ?? state.window;
   if (pick && !pick.now!.active) await chrome.tabs.update(pick.t.id, { active: true }).catch(() => {});
   if (id === undefined) return;
   const minimized = await chrome.windows.get(id).then((w) => w.state === 'minimized', () => false);
   await chrome.windows.update(id, { focused: true, ...(minimized && { state: 'normal' as const }) }).catch(() => {});
 }
-/** Our Zephorget's page says something while we may be busy. Whether the person really asked is up to Zephorget, and it signs its yes. */
-async function askShow(port: number) {
-  if (!session) return;
+/**
+ * A question to our Zephorget in the middle of something, and it signs its yes. `show`: its page says that the person wants to see
+ * the agent's tab; is that so? `free`: may a tab come to the front now?
+ */
+async function askHome(what: 'show' | 'free'): Promise<boolean> {
+  if (!session || state.port === null) return false;
   const nonce = toText(random()), { id, secret } = session;
-  const { mac } = await post(port, 'show', { session: id, nonce, mac: toText(await mix(secret, ['show', nonce])) });
-  if (await fits(secret, ['yes, show', nonce], String(mac))) await toFront();
+  const { mac } = await post(state.port, what, { session: id, nonce, mac: toText(await mix(secret, [what, nonce])) });
+  return fits(secret, [`yes, ${what}`, nonce], String(mac));
 }
 /** Puts a tab in front in the agent's window, unless the person is using that one right now. */
 async function show(tab: Own) {
@@ -425,7 +494,7 @@ async function perform(c: Command, still: () => Promise<boolean>): Promise<Answe
     return { tabs: tabs.filter((t) => t !== null) };
   }
   // The site counts as the one being worked on, so the person can hand over the page that its link opens.
-  if (c.do === 'mail') { const from = site(c.broker); state.broker = c.broker; await save(); return readMail(c, from, newTab, still); }
+  if (c.do === 'mail') { const from = site(c.broker); state.broker = c.broker; await save(); return readMail(c, from, apart, still); }
   if (c.do === 'forget') { await inTurn(() => endNow('pairing')); return { done: true }; }
   if (c.do === 'close') {
     await closeTabs((number) => c.tab === undefined || c.tab === number);
@@ -435,7 +504,7 @@ async function perform(c: Command, still: () => Promise<boolean>): Promise<Answe
   const tab = own(c.tab);
   state.broker = tab.broker;
   switch (c.do) {
-    case 'read': return page(c.tab, { part: c.part }).then((answer) => looked(tab, answer));
+    case 'read': return page(c.tab, { part: c.part, thorough: (c.part ?? 1) === 1 }).then((answer) => looked(tab, answer));
     case 'fill': return fill(tab, c.values);
     case 'press': return press(tab, c);
     case 'back': {
@@ -501,7 +570,8 @@ async function press(tab: Own, c: Command & { do: 'press' }): Promise<Answer> {
 async function fill(tab: Own, values: Entry[]): Promise<Answer> {
   await show(tab);
   const { filled = [], url, doc, sum: before, wait = 200 } = await inPage(tab, { do: 'fill', values });
-  await sleep(wait);
+  // A list of suggestions often waits for being seen.
+  if (wait > 200 && await isBehind(tab)) await inFront(tab, () => sleep(wait)); else await sleep(wait);
   const { list } = await inPage(tab, { do: 'leave' }).catch(begun);
   await sleep(150);
   const wrong = new Map(filled.filter((f) => !f.ok).map((f) => [f.control, f]));
@@ -552,7 +622,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       if (m.do === 'agree') await chrome.storage.local.set({ agreed: new Date().toISOString() });
       if (m.do === 'pair') await pair(m.code);
       if (m.do === 'mail_off') await mailOff();
-      if (m.do === 'mail_check') return { ...await checkMail(m.box, m.domain, m.unread, newTab), status: await status() };
+      if (m.do === 'mail_check') return { ...await checkMail(m.box, m.domain, m.unread, apart), status: await status() };
       if (m.do === 'disconnect') await inTurn(() => endNow('consent'));
       if (m.do === 'give') await give();
       return { status: await status() };
@@ -568,7 +638,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
 chrome.runtime.onMessageExternal.addListener((_, sender, reply) => {
   reply({ here: true });
   const port = /^http:\/\/127\.0\.0\.1:(\d+)$/.exec(sender.origin ?? '')?.[1];
-  if (port) void started.then(async () => { if (connected && Number(port) === state.port) await askShow(state.port).catch(() => {}); else await connect(Number(port)); });
+  if (port) void started.then(async () => { if (connected && Number(port) === state.port) { if (await askHome('show').catch(() => false)) await toFront(); } else await connect(Number(port)); });
 });
 
 const wake = () => void started.then(finish).then(() => { if (state.port && !connected) void connect(state.port).then((ok) => { if (!ok && state.port) void gone(); }); });

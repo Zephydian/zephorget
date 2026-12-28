@@ -88,9 +88,9 @@ test('what a press did, or may have done', { timeout: 240_000 }, async (t) => {
     const once = (kind: 'lost' | 'slow') => worker.evaluate((how) => {
       const g = globalThis as unknown as Chrome, real = g.chrome.scripting.executeScript;
       let done = false;
-      g.chrome.scripting.executeScript = async (x: { args?: { do: string; text?: boolean; control?: number; further?: boolean }[] }) => {
+      g.chrome.scripting.executeScript = async (x: { args?: { do: string; text?: boolean; control?: number }[] }) => {
         const q = x.args?.[0];
-        if (!done && q?.do === 'changes' && (how === 'lost' ? q.text && q.control === undefined : q.further)) {
+        if (!done && (how === 'lost' ? q?.do === 'changes' && q.text && q.control === undefined : q?.do === 'read')) {
           done = true;
           if (how === 'lost') throw new Error('The frame was removed.');
           await new Promise((r) => setTimeout(r, 4000));

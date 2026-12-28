@@ -939,7 +939,7 @@ test('something given up while the browser was between two questions is never ha
   assert.equal(handed, null);
 });
 
-test('the agent’s window is only brought forward for the person, once, and only for the paired browser', async (t) => {
+test('the agent’s tab is only brought forward for the person, once, and only for the paired browser', async (t) => {
   const d = await demo(t), s = await meet(d, 'pair', (await d.newCode()).secret), nonce = toText(random());
   const ask = async (secret: Secret, word = 'show') => (await d.asExtension('show', { session: s.id, nonce, mac: toText(await mix(secret, [word, nonce])) })).data;
   assert.equal((await ask(s.secret!)).code, 'not_wanted', 'nobody pressed the button');
@@ -947,5 +947,11 @@ test('the agent’s window is only brought forward for the person, once, and onl
   assert.deepEqual([(await ask(random())).code, (await ask(s.secret!, 'wanted')).code], ['not_proven', 'not_proven']);
   assert.ok(await fits(s.secret!, ['yes, show', nonce], (await ask(s.secret!)).mac));
   assert.equal((await ask(s.secret!)).code, 'not_wanted', 'one press, once');
-  assert.equal((await d.send('/api/extension/show', {})).status, 401);
+  for (const path of ['show', 'busy']) assert.equal((await d.send(`/api/extension/${path}`, {})).status, 401);
+
+  const free = async (secret = s.secret!) => (await d.asExtension('free', { session: s.id, nonce, mac: toText(await mix(secret, ['free', nonce])) })).data;
+  assert.ok(await fits(s.secret!, ['yes, free', nonce], (await free()).mac));
+  await d.own('/api/extension/busy');
+  assert.equal((await free()).code, 'not_wanted', 'not while the person is typing');
+  assert.equal((await free(random())).code, 'not_proven');
 });

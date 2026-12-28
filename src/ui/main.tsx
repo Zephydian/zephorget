@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { api, ApiError, greetExtension, type View } from './api.ts';
+import { api, ApiError, greetExtension, tellBusy, type View } from './api.ts';
 import { Brokers } from './brokers.tsx';
-import { AgentWindow, ChatPanel, useChat } from './chat.tsx';
+import { AgentTabs, ChatPanel, useChat } from './chat.tsx';
 import { AgentContext, Hero, Icon, Logos, Wordmark, type IconName } from './parts.tsx';
 import { ProfileScreen } from './profile.tsx';
 import { Home, ReviewScreen } from './screens.tsx';
@@ -32,6 +32,8 @@ function App() {
   // The agent writes to the same database, so look again every couple of seconds.
   useEffect(() => { refresh(); const t = setInterval(refresh, 2000); document.addEventListener('visibilitychange', refresh); return () => { clearInterval(t); document.removeEventListener('visibilitychange', refresh); }; }, [refresh]);
   useEffect(() => { const go = () => { setRoute(readRoute()); scrollTo(0, 0); }; addEventListener('hashchange', go); return () => removeEventListener('hashchange', go); }, []);
+  const working = !!view?.agent_tabs;
+  useEffect(() => (working ? tellBusy() : undefined), [working]);
   const theme = view?.settings.theme ?? 'system';
   useEffect(() => {
     const light = matchMedia('(prefers-color-scheme: light)');
@@ -62,7 +64,7 @@ function App() {
       </div>
       <main><div className="page">
         <div className="top"><h1>{title}</h1>{route.screen === 'home' && searched && <p>Last search {day(searched)}</p>}<button className="btn talkto" type="button" onClick={() => { setOpen(true); setTimeout(() => document.getElementById('say')?.focus()); }}>Talk to {talk.view.agent.name}</button></div>
-        {view.agent_tabs && !open && <AgentWindow />}
+        {view.agent_tabs && !open && <AgentTabs />}
         {route.screen === 'home' && <Home {...props} />}
         {route.screen === 'review' && <ReviewScreen {...props} />}
         {route.screen === 'brokers' && <Brokers {...props} open={route.detail} />}

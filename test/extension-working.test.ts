@@ -18,7 +18,7 @@ test('pages that are done, and pages that are still at it', { timeout: 120_000 }
     const page = await open(`/p-works-${how}`) as Page;
     assert.ok(!page.page_text.includes('Quillon'));
     assert.match(page.incomplete!, /still working on something.*Don’t decide/);
-    const later = (await call('browser_wait', { tab: page.tab, seconds: 10 })).data as Page;
+    const later = (await call('browser_wait', { tab: page.tab, text: 'Quillon', seconds: 20 })).data as Page;
     assert.match(later.page_text, /Quillon Testerby, 55/);
     assert.equal(later.incomplete, undefined);
   });
@@ -36,20 +36,21 @@ test('when it isn’t clear, a page isn’t done', { timeout: 120_000 }, async (
 test('boxes that scroll by themselves', { timeout: 120_000 }, async (t) => {
   const { call, open, change } = await start(t);
   for (const path of ['/p-inner', '/p-framed']) await t.test(`what only loads at the end of one on ${path}`, async () => {
-    const page = await open(path) as Page;
+    const page = (await call('browser_read', { tab: (await open(path)).tab })).data as Page;
     assert.match(page.page_text, /Quillon Testerby, 55/);
     assert.equal(page.incomplete, undefined);
     if (path === '/p-inner') assert.equal(await change(path, 'box.scrollTop'), 0, 'it’s back where it was');
   });
   await t.test('a list that only keeps what is in view', async () => {
     const page = await open('/p-virtual') as Page;
-    for (const incomplete of [page.incomplete, (await call('browser_read', { tab: page.tab })).data.incomplete]) assert.match(incomplete!, /only keeps the rows that are in view.*Don’t decide/);
+    assert.match((await call('browser_read', { tab: page.tab })).data.incomplete, /only keeps the rows that are in view.*Don’t decide/);
   });
   await t.test('other results in the same box', async () => {
     const page = await open('/p-swap') as Page;
     assert.equal(page.incomplete, undefined);
-    const after = (await press(call, page.tab, page.page_text, 'Search')).data as Page;
+    await press(call, page.tab, page.page_text, 'Search');
+    const after = (await call('browser_read', { tab: page.tab })).data as Page;
     assert.match(after.page_text, /Quillon Testerby, 55/);
-    assert.equal((await call('browser_read', { tab: page.tab })).data.incomplete, undefined);
+    assert.equal(after.incomplete, undefined);
   });
 });

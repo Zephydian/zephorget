@@ -25,9 +25,9 @@ export function useChat(): Talk {
 }
 
 /** Where the agent's pages are, and the way there. */
-export function AgentWindow() {
+export function AgentTabs() {
   const { error, run } = useAction(() => {});
-  return <div className="away" role="status"><p>{error || <><b>Your agent works in a separate window.</b> Its tabs are marked “Zephorget”.</>}</p><button className="btn calm" type="button" onClick={() => void run(showAgent)}>Show window</button></div>;
+  return <div className="away" role="status"><p>{error || <><b>Your agent works in the purple “Zephorget” tabs.</b> One may come to the front for a few seconds.</>}</p><button className="btn calm" type="button" onClick={() => void run(showAgent)}>Show tab</button></div>;
 }
 
 export function ChatPanel({ talk, view, away, width, onWidth, onClose }: { talk: Talk; view: ChatView; away: boolean; width: number; onWidth: (w: number, done: boolean) => void; onClose: () => void }) {
@@ -49,7 +49,7 @@ export function ChatPanel({ talk, view, away, width, onWidth, onClose }: { talk:
         {busy && <button className="x" type="button" onClick={() => void run(() => api('chat/stop', {})).then(talk.refresh)}>Stop</button>}
         <button className="x" type="button" onClick={onClose}>Close</button>
       </header>
-      {away && <AgentWindow />}
+      {away && <AgentTabs />}
       <ol className="msgs" ref={list} aria-live="polite">
         {!messages.length && <li className="hello"><b>What should we do first?</b>I can find your listings, send the opt-outs you approve, and check that you’re gone.</li>}
         {messages.map((m) => <li key={m.id} className={m.from === 'agent' ? 'reply' : m.from}>{m.from === 'agent' ? <>{m.text && <p>{rich(m.text)}</p>}{m.tasks && <Tasks tasks={m.tasks} now={m.id === latest} away={away} done={() => send('Done. Please continue.')} />}</> : m.text}</li>)}
