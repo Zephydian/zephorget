@@ -2,12 +2,13 @@
 import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
-import { HOME, start, type World } from './extension/world.ts';
+import { EXTENSION_ID } from '../src/browser/protocol.ts';
+import { HOME, start, stopWorker, type World } from './extension/world.ts';
 
 type Chrome = { chrome: any };
 /** What happened to the tabs since the last time, in order: which came to the front, and which got a window of their own. */
-async function watching(t: TestContext) {
-  const { w, call, open } = await start(t);
+async function watching(t: TestContext, options: Parameters<typeof start>[1] = {}) {
+  const { w, call, open } = await start(t, options);
   await w.own.close();
   await w.page.bringToFront();
   const inWorker = <T>(f: () => T | Promise<T>) => w.context.serviceWorkers()[0]!.evaluate(f) as Promise<T>;
@@ -25,6 +26,8 @@ async function watching(t: TestContext) {
   });
   return { w: w as World, call, open, seen, look };
 }
+/** Waits for the agent's tab to be in front. */
+const inFront = async (seen: () => Promise<string[]>) => { let shown: string[] = []; for (let i = 0; i < 60 && !shown.length; i++) shown = await seen(); assert.deepEqual(shown, ['agent in front']); };
 const ours = (x: { url: string }) => x.url.includes('peoplespotter');
 
 test('the agent works behind Zephorget’s page, in marked tabs, and shows one only to be sure', { timeout: 90_000 }, async (t) => {
@@ -46,6 +49,7 @@ test('the agent works behind Zephorget’s page, in marked tabs, and shows one o
   assert.deepEqual([sure.read_behind, sure.incomplete], [undefined, undefined]);
   assert.deepEqual(await seen(), ['agent in front', 'Zephorget in front'], 'for a moment, and back again');
 
+  await call('browser_read', { tab: tab + 1 });
   const { tab: long, ...start } = (await call('browser_open', { broker_id: 'peoplespotter', url: `${HOME}/cards` })).data;
   assert.ok(start.parts > 1);
   const refused = await call('record_search', { broker_id: 'peoplespotter', outcome: 'not_listed' });
@@ -114,4 +118,88 @@ test('what the person types or clicks while a page is in front for a moment does
   assert.deepEqual(await seen(), ['Zephorget in front']);
   await theirs.keyboard.type('now it works');
   assert.equal(await box.inputValue(), 'now it works', 'the page is the person’s again');
+});
+
+test('nor in a frame inside that page, of the site itself or of another one', { timeout: 120_000 }, async (t) => {
+  const inner = '<!doctype html><title>Inner</title><input name="inner" style="width:300px;height:100px" onclick="this.dataset.clicked = 1">';
+  const { w, call, open, seen } = await watching(t, { more: (req, res) => {
+    const src = { '/framed-own': '/inner', '/framed-other': 'https://robot-check.test/inner', '/framed-closed': 'https://robot-check.test/inner' }[req.url!];
+    if (!src && req.url !== '/inner') return false;
+    const frame = `<iframe src="${src}" style="width:600px;height:200px"></iframe>`;
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end(!src ? inner : `<!doctype html><title>Framed</title><p>Fill in the form below to opt out.</p>${req.url === '/framed-closed' ? `<div id="host"></div><script>host.attachShadow({ mode: 'closed' }).innerHTML = '${frame}'</script>` : frame}`);
+    return true;
+  } });
+  for (const path of ['/framed-own', '/framed-other', '/framed-closed']) await t.test(path, async () => {
+    const { tab } = await open(path);
+    await sleep(6500);
+    await seen();
+    const theirs = w.context.pages().find((p) => p.url().endsWith(path))!, box = theirs.frames().find((f) => f.url().endsWith('/inner'))!.locator('input');
+    await box.focus();
+    const read = call('browser_read', { tab });
+    await inFront(seen);
+    await theirs.keyboard.type('my secret');
+    const at = (await box.boundingBox())!;
+    await theirs.mouse.click(at.x + 20, at.y + 20);
+    await theirs.keyboard.type('my secret');
+    assert.deepEqual([await box.inputValue(), await box.getAttribute('data-clicked')], ['', null]);
+    assert.doesNotMatch((await read).text, /my secret/);
+    assert.deepEqual(await seen(), ['Zephorget in front']);
+    await theirs.mouse.click(at.x + 20, at.y + 20);
+    await theirs.keyboard.type('mine');
+    assert.deepEqual([await box.inputValue(), await box.getAttribute('data-clicked')], ['mine', '1'], 'afterwards it works again');
+    assert.equal(await theirs.evaluate('document.querySelectorAll("[popover]").length'), 0, 'nothing is left behind');
+  });
+});
+
+test('a tab that is closed while it shows makes room for Zephorget, not for another one of the agent’s', { timeout: 90_000 }, async (t) => {
+  const { w, call, seen, look } = await watching(t);
+  await call('browser_open', { broker_id: 'peoplespotter', url: `${HOME}/terms` });
+  const { tab } = (await call('browser_open', { broker_id: 'peoplespotter', url: `${HOME}/none` })).data;
+  await sleep(6500);
+  const read = call('browser_read', { tab });
+  await inFront(seen);
+  await w.context.pages().find((p) => p.url().endsWith('/none'))!.close();
+  assert.equal((await read).error, true);
+  await sleep(300);
+  assert.match((await look()).tabs.find((x) => x.front)!.url, /^http:\/\/127\.0\.0\.1/);
+});
+
+test('a tab the person asks for stays, whatever the agent was doing with it', { timeout: 120_000 }, async (t) => {
+  const { w, call, open, seen, look } = await watching(t);
+  const { tab } = await open('/opt-out'), show = w.page.getByRole('button', { name: 'Show tab' });
+  await show.waitFor();
+  await w.page.getByRole('button', { name: 'Talk to Robin' }).click();
+  const box = w.page.getByLabel('Message Robin');
+  const front = async () => { const { tabs, groups } = await look(), x = tabs.find(ours)!; return { front: x.front, same: tabs.every((y) => y.window === x.window), marked: x.group === groups[0]?.id }; };
+  for (const [when, ready] of [['while it waits for the typing to stop', async () => { await sleep(1500); }], ['in its small window', async () => { while (!(await seen()).includes('moved')) await box.press('a'); }]] as const) await t.test(when, async () => {
+    await w.page.bringToFront();
+    await seen();
+    await box.press('a');
+    const typing = setInterval(() => void box.press('a').catch(() => {}), 400);
+    const read = call('browser_read', { tab });
+    await ready();
+    clearInterval(typing);
+    await show.click();
+    assert.equal((await read).error, false);
+    await sleep(500);
+    assert.deepEqual(await front(), { front: true, same: true, marked: true });
+    const theirs = w.context.pages().find((p) => p.url().endsWith('/opt-out'))!, name = theirs.locator('input[name=first]');
+    await name.fill('');
+    await name.click();
+    await theirs.keyboard.type('mine');
+    assert.equal(await name.inputValue(), 'mine', 'and it’s theirs to use');
+  });
+});
+
+test('a moment that was cut short when the browser stopped the worker is undone', { timeout: 120_000 }, async (t) => {
+  const { w, call, open, seen, look } = await watching(t);
+  const { tab } = await open('/terms');
+  await sleep(6500);
+  void call('browser_read', { tab }).catch(() => {});
+  await inFront(seen);
+  const back = await stopWorker(w);
+  for (let i = 0; i < 100 && !await back(); i++) { await sleep(300); await w.page.evaluate("chrome.runtime?.sendMessage?.('" + EXTENSION_ID + "', {})").catch(() => {}); }
+  await sleep(1500);
+  assert.match((await look()).tabs.find((x) => x.front)!.url, /^http:\/\/127\.0\.0\.1/);
 });

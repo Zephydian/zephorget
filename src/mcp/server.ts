@@ -29,15 +29,27 @@ const writes = { readOnlyHint: false, destructiveHint: false, openWorldHint: fal
  * With `browser`, the agent also gets Zephorget's own browser tools.
  */
 export function createServer(connect: () => Promise<Agent>, version: string, through?: BrowserCall): McpServer {
-  /** The brokers whose newest page was only read without showing it. That can miss someone, so it's not enough to say they aren't there. */
-  const glimpsed = new Set<string>();
+  /**
+   * Tabs whose newest page was only read without showing it, for each broker. That can miss someone, so it's not enough to say
+   * they aren't there. A closed one counts until another page of that broker was shown.
+   */
+  const glimpsed = new Map<string, Map<number, 'open' | 'closed'>>();
+  const closed = (tab?: number) => { for (const tabs of glimpsed.values()) for (const t of tabs.keys()) if (tab === undefined || t === tab) tabs.set(t, 'closed'); };
   const browser: BrowserCall | undefined = through && (async (tool, input, signal) => {
-    const answer = await through(tool, input, signal), { broker_id: id, page_text, read_behind } = (answer ?? {}) as { broker_id?: string; page_text?: string; read_behind?: string };
-    if (id && page_text !== undefined) { if (read_behind) glimpsed.add(id); else glimpsed.delete(id); }
+    const { tab: asked } = (input ?? {}) as { tab?: number };
+    const answer = await through(tool, input, signal).catch((error: unknown) => { if (error instanceof Refusal && error.code === 'unknown_tab') closed(asked); throw error; });
+    if (tool === 'close') closed(asked);
+    const { broker_id: id, tab, page_text, read_behind } = (answer ?? {}) as { broker_id?: string; tab?: number; page_text?: string; read_behind?: string };
+    if (id && tab !== undefined && page_text !== undefined) {
+      const tabs = glimpsed.get(id) ?? new Map<number, 'open' | 'closed'>();
+      glimpsed.set(id, tabs);
+      if (read_behind) tabs.set(tab, 'open'); else for (const [t, is] of tabs) if (t === tab || is === 'closed') tabs.delete(t);
+    }
     return answer;
   });
   const sure = (broker: string, outcome: string) => {
-    if (outcome === 'not_listed' && glimpsed.has(broker)) throw new Refusal('read_again', 'You have only read that page without showing it, and that can miss someone. Read the results once more with browser_read, or open them again if you closed the tab, and then record what you see.');
+    const tabs = outcome === 'not_listed' ? [...glimpsed.get(broker) ?? []] : [], open = tabs.filter(([, is]) => is === 'open').map(([t]) => t);
+    if (tabs.length) throw new Refusal('read_again', `You have only read some of this without showing it, and that can miss someone. ${open.length ? `Read tab ${open.join(' and ')} once more with browser_read` : 'Open the results again and read them with browser_read'}, and then record what you see.`);
   };
   const server = new McpServer({ name: 'zephorget', version }, { instructions: browser ? RULES + BROWSER_RULES + MAIL_RULES : RULES });
 

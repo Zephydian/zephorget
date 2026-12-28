@@ -30,7 +30,9 @@ interface Own {
   /** The page that was shown because of its robot check. Once is enough: after that it's up to the person. */ shown?: string;
   /** The page whose first part was read in full view. Its other parts come from the same look. */ sure?: string;
 }
-interface State { port: number | null; tabs: Record<string, Own>; nextTab: number; /** The last command that arrived. */ last: number; /** The site the agent used last. */ broker: string | null; /** The group that marks the agent's tabs. */ group?: number; /** Their own window, when Zephorget's page isn't in this browser. */ window?: number }
+interface State { port: number | null; tabs: Record<string, Own>; nextTab: number; /** The last command that arrived. */ last: number; /** The site the agent used last. */ broker: string | null; /** The group that marks the agent's tabs. */ group?: number; /** Their own window, when Zephorget's page isn't in this browser. */ window?: number; /** Saved, so it's undone if the browser stops us in the middle. */ moment?: Moment }
+/** A tab that shows for a moment: in place of `front`, or in a small window. Where it came from, and since when. */
+interface Moment { id: number; front?: number; windowId: number; index: number; group: number; from_user: boolean; at: number }
 /** What the extension's own pages show. */
 export interface Status { agreed: boolean; paired: boolean; connected: boolean; company: string; broker: string | null; /** Which Zephorget, when more than one is open. */ port: number | null; /** It may use the person's mail, whether or not it's connected. */ mail: boolean }
 export type FromPage = { do: 'status' } | { do: 'agree' } | { do: 'pair'; code: string } | { do: 'disconnect' } | { do: 'give' } | { do: 'mail_off' } | { do: 'mail_check'; box: number; domain: string; unread: boolean };
@@ -68,6 +70,7 @@ const save = () => chrome.storage.session.set({ state });
 const started = (async () => {
   await Promise.all([chrome.storage.local, chrome.storage.session].map((s) => s.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })));
   state = { ...state, ...(await chrome.storage.session.get('state')).state as State | undefined };
+  await afterStop().catch(() => {});
   await finish();
 })();
 const kept = async <T>(key: 'agreed' | 'secret' | 'company') => (await chrome.storage.local.get(key))[key] as T | undefined;
@@ -380,24 +383,55 @@ const frontOf = async (windowId: number) => (await chrome.tabs.query({ active: t
  * When they are, or are in a tab of their own, it gets a small window for that moment instead. Null when neither works.
  */
 async function inFront<T>(tab: Own, work: () => Promise<T>): Promise<T | null> {
-  const { windowId, index = -1 } = await chrome.tabs.get(tab.id), front = await frontOf(windowId!), zephorget = await home();
-  if (front?.id === tab.id) return work();
   const run = async () => { await sleep(300); await settle(tab, TIME.front); return work(); };
-  if (front?.id !== undefined && front.id === zephorget?.id && await isFree() && (await frontOf(windowId!))?.id === front.id) {
-    await inPage(tab, { do: 'shield', on: true });
-    try {
+  const where = async () => { const now = await chrome.tabs.get(tab.id).catch(() => { throw new No('unknown_tab', 'That tab was closed.'); }); return { now, front: await frontOf(now.windowId!) }; };
+  const first = await where(), zephorget = await home();
+  if (first.now.active) return work();
+  const free = first.front?.id !== undefined && first.front.id === zephorget?.id && await isFree();
+  // The person may have gone somewhere in the meantime, also to this tab.
+  const { now, front } = await where();
+  if (now.active) return run();
+  const mine: Moment = { id: tab.id, windowId: now.windowId!, index: now.index ?? -1, group: now.groupId ?? -1, from_user: tab.from_user, at: Date.now() };
+  const jump = free && front?.id === first.front!.id;
+  if (jump) mine.front = front!.id!;
+  state.moment = mine; stays = false;
+  await save();
+  try {
+    if (jump) {
+      await inPage(tab, { do: 'shield', on: true });
       await chrome.tabs.update(tab.id, { active: true });
-      return await run();
-    } finally {
-      // Unless the person went somewhere else in the meantime.
-      if ((await frontOf(windowId!).catch(() => undefined))?.id === tab.id) await chrome.tabs.update(front.id, { active: true }).catch(() => {});
-      await inPage(tab, { do: 'shield', on: false }).catch(() => {});
-    }
+    } else if (!await chrome.windows.create({ tabId: tab.id, focused: false }).catch(() => undefined)) return null;
+    return await run();
+  } finally {
+    if (!stays) await putBack(mine).catch(() => {});
+    if (jump) await inPage(tab, { do: 'shield', on: false }).catch(() => {});
+    delete state.moment;
+    await save();
   }
-  if (!await chrome.windows.create({ tabId: tab.id, focused: false }).catch(() => undefined)) return null;
-  try { return await run(); } finally {
-    await chrome.tabs.move(tab.id, { windowId: windowId!, index }).then(() => mark(tab.id, windowId!)).catch(() => {});
-  }
+}
+/** The person asked to see the tab in the middle of its moment, so it stays. */
+let stays = false;
+/** Ends a moment. A page that shows in Zephorget's place makes room for it again, unless the person went somewhere else. */
+async function putBack(m: Moment) {
+  if (m.front === undefined) return moveBack(m);
+  const there = await chrome.tabs.get(m.id).then(() => true, () => false);
+  // When the tab was closed, the browser picked what shows now, not the person.
+  if (!there || (await frontOf(m.windowId))?.id === m.id) await chrome.tabs.update(m.front, { active: true });
+}
+async function moveBack(m: Moment) {
+  await chrome.tabs.move(m.id, { windowId: m.windowId, index: m.index });
+  if (!m.from_user) await mark(m.id, m.windowId); else if (m.group !== -1) await chrome.tabs.group({ tabIds: [m.id], groupId: m.group });
+}
+/** The browser stopped us during a moment. After a while the person may be using that page, and then it isn't taken away. */
+async function afterStop() {
+  const m = state.moment;
+  if (!m) return;
+  delete state.moment;
+  await save();
+  if (m.front === undefined) {
+    const now = await chrome.tabs.get(m.id);
+    if (now.windowId !== m.windowId && !(await chrome.windows.get(now.windowId!)).focused) await moveBack(m);
+  } else if (Date.now() - m.at < 25_000) await putBack(m);
 }
 
 /** The agent's tabs are next to Zephorget's, behind it. */
@@ -432,6 +466,12 @@ async function mark(id: number, windowId: number) {
 async function toFront() {
   const all = (await Promise.all(Object.values(state.tabs).map(async (t) => ({ t, now: await chrome.tabs.get(t.id).catch(() => null) })))).filter((x) => x.now);
   const pick = all.findLast((x) => x.t.waiting) ?? all.at(-1);
+  const m = state.moment;
+  if (m && pick?.t.id === m.id) {
+    stays = true;
+    if (m.front === undefined) await moveBack(m).catch(() => {}); else await inPage(pick.t, { do: 'shield', on: false }).catch(() => {});
+    pick.now = await chrome.tabs.get(m.id).catch(() => pick.now);
+  }
   const id = pick?.now!.windowId ?? state.window;
   if (pick && !pick.now!.active) await chrome.tabs.update(pick.t.id, { active: true }).catch(() => {});
   if (id === undefined) return;
