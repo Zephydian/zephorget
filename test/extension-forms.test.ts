@@ -126,7 +126,7 @@ test('the agent’s tabs are marked, and the person can get to them from Zephorg
     return { groups: groups.map((g: any) => ({ id: g.id, title: g.title, color: g.color })), tabs: tabs.map((x: any) => ({ url: x.url ?? '', group: x.groupId, window: x.windowId })) };
   }) as Promise<{ groups: { id: number; title: string; color: string }[]; tabs: { url: string; group: number; window: number }[] }>;
   const { groups, tabs } = await look(), ours = tabs.filter((x) => x.url.includes('peoplespotter')), others = tabs.filter((x) => !x.url.includes('peoplespotter'));
-  assert.deepEqual(groups.map(({ title, color }) => [title, color]), [['Zephorget', 'yellow']], 'one group for all of them');
+  assert.deepEqual(groups.map(({ title, color }) => [title, color]), [['Zephorget', 'purple']], 'one group for all of them');
   assert.ok(ours.length === 2 && ours.every((x) => x.group === groups[0]!.id) && others.every((x) => x.group === -1), 'only the agent’s own');
 
   // Without a screen the browser can't say which window is in front, so this looks at what it's asked to do.

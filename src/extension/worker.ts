@@ -358,7 +358,7 @@ async function mark(id: number) {
   const there = state.group !== undefined && await chrome.tabGroups.get(state.group).then((g) => g.windowId === state.window, () => false);
   const group = await chrome.tabs.group({ tabIds: [id], ...(there ? { groupId: state.group! } : { createProperties: { windowId: state.window } }) });
   state.group = group;
-  await chrome.tabGroups.update(group, { title: 'Zephorget', color: 'yellow' });
+  await chrome.tabGroups.update(group, { title: 'Zephorget', color: 'purple' });
 }
 /** The person wants to see what the agent is doing: first a page that waits for them, then whichever of ours is in front, then the newest. */
 async function toFront() {

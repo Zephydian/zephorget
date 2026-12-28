@@ -41,7 +41,7 @@ declare namespace chrome {
   }
   namespace tabGroups {
     function get(groupId: number): Promise<{ windowId: number }>;
-    function update(groupId: number, options: { title: string; color: 'yellow' }): Promise<unknown>;
+    function update(groupId: number, options: { title: string; color: 'purple' }): Promise<unknown>;
   }
   namespace windows {
     interface Window { id?: number; focused: boolean; state?: string; tabs?: tabs.Tab[] }
