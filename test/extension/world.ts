@@ -12,9 +12,9 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { chromium, type Page } from 'playwright-core';
 import { buildExtension } from '../../scripts/build-extension.ts';
 import { EXTENSION_ID } from '../../src/browser/protocol.ts';
-import type { AgentSetup, Driver } from '../../src/chat/driver.ts';
+import type { AgentSetup, Driver, McpCommand } from '../../src/chat/driver.ts';
 import { Owner } from '../../src/core/owner.ts';
-import { openStore, setUp } from '../../src/core/store.ts';
+import { openStore, setUp, type Clock } from '../../src/core/store.ts';
 import { Reminders } from '../../src/remind/schedule.ts';
 import { startDashboard } from '../../src/web/server.ts';
 import { fileKeychain, PERSON } from '../helpers/fixtures.ts';
@@ -31,7 +31,7 @@ export function testBrowser(): string {
   return found;
 }
 
-export async function startWorld({ headless = true, ...options }: SiteOptions & { headless?: boolean } = {}) {
+export async function startWorld({ headless = true, clock, agent: real, ...options }: SiteOptions & { headless?: boolean; clock?: Clock; /** A real agent for the chat, instead of one that does nothing. */ agent?: Driver } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'zephorget-extension-')), data = join(dir, 'data');
   const file = (name: string) => join(dir, name);
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', file('key.pem'), '-out', file('cert.pem'), '-days', '2', '-subj', '/CN=peoplespotter.test'], { stdio: 'ignore' });
@@ -41,23 +41,24 @@ export async function startWorld({ headless = true, ...options }: SiteOptions & 
   await buildExtension([recipe], file('extension')); // Built before "Newcomer" was added.
   const keychain = fileKeychain(data);
   await setUp(data, keychain);
-  const store = await openStore(data, keychain);
+  const store = await openStore(data, keychain, clock);
   new Owner(store, recipes).saveProfile(PERSON);
 
   let setup: AgentSetup | null = null;
-  const driver: Driver = { info: { name: 'Robin', app: 'Robin CLI', company: 'Example Inc', install: '', sign_in: '' }, start: (given, on) => { setup = given; return { send: () => on.state('idle'), stop() {} }; } };
-  const dashboard = await startDashboard({ dir: data, keychain, recipes, idleMs: 30 * 60_000, ownBrowser: true, chat: { driver }, reminders: new Reminders(data, { agentsDir: file('LaunchAgents'), run: async () => {}, platform: 'darwin' }) });
+  /** The MCP server the way the chat starts it, except for the keychain and the list of sites. */
+  const testServer = (env: Record<string, string> = {}): Required<McpCommand> => ({ command: process.execPath, args: ['--disable-warning=ExperimentalWarning', fileURLToPath(new URL('../live/mcp.ts', import.meta.url))], env: { PATH: process.env.PATH!, LIVE_DIR: data, LIVE_RECIPE: JSON.stringify(recipe), ...(clock && { LIVE_DAYS: String(Math.round((clock().getTime() - Date.now()) / 86_400_000)) }), ...env } });
+  const driver: Driver = { info: { name: 'Robin', app: 'Robin CLI', company: 'Example Inc', install: '', sign_in: '' }, start: (given, on) => { setup = given; if (real) return real.start({ ...given, mcp: testServer(given.mcp.env) }, on); return { send: () => on.state('idle'), stop() {} }; } };
+  const dashboard = await startDashboard({ dir: data, keychain, recipes, clock, idleMs: 30 * 60_000, ownBrowser: true, chat: { driver }, reminders: new Reminders(data, { agentsDir: file('LaunchAgents'), run: async () => {}, platform: 'darwin' }) });
   const flags = [`--disable-extensions-except=${file('extension')}`, `--load-extension=${file('extension')}`, `--host-resolver-rules=MAP * 127.0.0.1:${site.port}, EXCLUDE 127.0.0.1`, '--ignore-certificate-errors'];
   const context = await chromium.launchPersistentContext(file('profile'), { executablePath: testBrowser(), headless, viewport: null, reducedMotion: 'reduce', ignoreDefaultArgs: ['--disable-popup-blocking'], args: flags });
   const page = context.pages()[0] ?? await context.newPage();
   await page.goto(dashboard.url);
 
   const clients: Client[] = [];
-  /** Starts the MCP server the way the chat told its agent to, except for the keychain. */
   async function agent(env: Record<string, string> = setup?.mcp.env ?? {}) {
     const client = new Client({ name: 'scripted agent', version: '0' });
     clients.push(client);
-    await client.connect(new StdioClientTransport({ command: process.execPath, args: ['--disable-warning=ExperimentalWarning', fileURLToPath(new URL('../live/mcp.ts', import.meta.url))], env: { PATH: process.env.PATH!, LIVE_DIR: data, LIVE_RECIPE: JSON.stringify(recipe), ...env } }));
+    await client.connect(new StdioClientTransport(testServer(env)));
     const call = async (name: string, args: Record<string, unknown> = {}) => {
       const result = await client.callTool({ name, arguments: args });
       const text = (result.content as { text: string }[])[0]!.text;

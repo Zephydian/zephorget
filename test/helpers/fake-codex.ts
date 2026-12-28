@@ -20,7 +20,7 @@ const out = (m: unknown) => console.log(JSON.stringify(m));
 const threadId = 'thread-1';
 const item = (what: unknown, thread = threadId, method = 'item/completed') => out({ method, params: { threadId: thread, item: what } });
 const ended = (id: string, status = 'completed', error: unknown = null, thread = threadId) => out({ method: 'turn/completed', params: { threadId: thread, turn: { id, status, error } } });
-const tool = (name: string, status = 'completed', server = 'zephorget_chat') => item({ type: 'mcpToolCall', server, tool: name, status, arguments: { street: 'secret' } });
+const tool = (name: string, status = 'completed', server = 'zephorget_chat') => item({ type: 'mcpToolCall', server, tool: name, status, arguments: { street: 'secret', url: 'https://www.radaris.example/?name=secret' } });
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let servers: string[] = [];
 let busy = false;
@@ -44,7 +44,7 @@ async function turn(text: string, id: string) {
   if (text === 'hang') return;
   const problem = { limit: 'usageLimitExceeded', expired: 'unauthorized', overloaded: 'serverOverloaded', full: 'contextWindowExceeded' }[text];
   if (text === 'ask') { out({ id: 'q1', method: 'item/tool/requestUserInput', params: { threadId } }); out({ id: 7, method: 'item/commandExecution/requestApproval', params: { threadId } }); await wait(50); }
-  if (text === 'tools') { tool('get_pending_actions'); tool('get_step_details', 'failed'); tool('list_mcp_resources', 'completed', 'codex'); item({ type: 'reasoning', summary: [] }); }
+  if (text === 'tools') { tool('get_pending_actions'); tool('browser_open'); tool('browser_open', 'failed'); tool('get_step_details', 'failed'); tool('list_mcp_resources', 'completed', 'codex'); item({ type: 'reasoning', summary: [] }); }
   if (text === 'noise') { process.stdout.write('null\n7\n"x"\n[]\nnot json\n{"method":"warning"}\n{"id":99999}\n'); ended(id, 'completed', null, 'thread-2'); ended('turn-0'); await wait(50); }
   if (odd[text]) { odd[text](); await wait(100); }
   const said = text === 'lines' ? 'One\u2028two\u2029three\u0085four' : `You said: ${text}`;

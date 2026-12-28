@@ -1,16 +1,17 @@
 import { spawn } from 'node:child_process';
-import { didWithZephorget, type AgentEvents, type AgentSetup, type Driver } from './driver.ts';
+import { didWithZephorget, opened, type AgentEvents, type AgentSetup, type Driver } from './driver.ts';
 
 export interface ClaudeOptions { command?: string; commandArgs?: string[]; /** For tests and debugging: every line Claude Code prints. */ onLine?: (message: Record<string, unknown>) => void }
 
 /** Chrome tools the chat never needs: running code in pages and uploading files. */
 const BLOCKED = ['javascript_tool', 'file_upload', 'upload_image', 'read_console_messages', 'read_network_requests', 'gif_creator', 'shortcuts_execute'].map((t) => `mcp__claude-in-chrome__${t}`);
 
-export function claudeArgs({ mcp, instructions }: Pick<AgentSetup, 'mcp' | 'instructions'>): string[] {
+/** With Zephorget's own browser, Claude in Chrome is turned off by name: leaving it out could still bring it back from a saved choice. */
+export function claudeArgs({ mcp, instructions, ownBrowser }: Omit<AgentSetup, 'cwd'>): string[] {
   return [
-    '-p', '--chrome', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
+    '-p', ownBrowser ? '--no-chrome' : '--chrome', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
     '--tools', '', '--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: { zephorget: mcp } }),
-    '--allowedTools', 'mcp__zephorget,mcp__claude-in-chrome', '--disallowedTools', BLOCKED.join(','),
+    '--allowedTools', ownBrowser ? 'mcp__zephorget' : 'mcp__zephorget,mcp__claude-in-chrome', '--disallowedTools', ownBrowser ? 'mcp__claude-in-chrome' : BLOCKED.join(','),
     '--permission-prompts', 'none', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence',
     '--append-system-prompt', instructions,
   ];
@@ -30,7 +31,7 @@ export const claudeCode = ({ command = 'claude', commandArgs = [], onLine }: Cla
     child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
       const lines = (rest + chunk).split('\n');
       rest = lines.pop()!;
-      for (const line of lines) if (line.trim()) read(line, events, onLine);
+      for (const line of lines) if (line.trim()) read(line, setup.ownBrowser, events, onLine);
     });
     child.stderr.resume();
     child.stdin.on('error', () => {});
@@ -43,7 +44,7 @@ export const claudeCode = ({ command = 'claude', commandArgs = [], onLine }: Cla
   },
 });
 
-function read(line: string, events: AgentEvents, onLine: ClaudeOptions['onLine']) {
+function read(line: string, ownBrowser: boolean, events: AgentEvents, onLine: ClaudeOptions['onLine']) {
   let m: { type?: string; subtype?: string; is_error?: boolean; result?: string; parent_tool_use_id?: string | null; message?: { content?: { type: string; text?: string; name?: string; input?: Record<string, unknown> }[] | string } };
   try { m = JSON.parse(line); } catch { return; }
   onLine?.(m as Record<string, unknown>);
@@ -58,7 +59,7 @@ function read(line: string, events: AgentEvents, onLine: ClaudeOptions['onLine']
   if (m.type === 'system' && m.subtype === 'permission_denied') {
     // Ours: a tool the chat is never given. Otherwise usually Chrome asking for one step at a time; Claude retries.
     const tool = typeof (m as { tool_name?: unknown }).tool_name === 'string' ? (m as { tool_name: string }).tool_name : '';
-    events.did(BLOCKED.includes(tool) ? 'Skipped a browser tool Zephorget doesn’t allow' : 'Chrome turned a step down, so it tried another way');
+    events.did(ownBrowser ? 'Skipped a tool Zephorget doesn’t allow' : BLOCKED.includes(tool) ? 'Skipped a browser tool Zephorget doesn’t allow' : 'Chrome turned a step down, so it tried another way');
   }
   if (m.type === 'result') {
     events.state(m.is_error && /log ?in|auth|credential/i.test(m.result ?? '') ? 'not_signed_in' : 'idle');
@@ -72,9 +73,5 @@ export function describe(tool: string, input: Record<string, unknown>): string |
     for (const a of input.actions as { name?: string; input?: Record<string, unknown> }[]) { const d = describe(a.name ?? '', a.input ?? {}); if (d) return d; }
     return null;
   }
-  if (name === 'navigate' && typeof input.url === 'string') {
-    const link = /^https?:/.test(input.url) ? input.url : `https://${input.url}`;
-    return URL.canParse(link) && link.includes('.') ? `Opened ${new URL(link).hostname.replace(/^www\./, '')}` : null;
-  }
-  return didWithZephorget(name);
+  return name === 'navigate' ? opened(input.url) : didWithZephorget(name, input);
 }

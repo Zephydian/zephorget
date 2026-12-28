@@ -102,7 +102,7 @@ command = ${JSON.stringify(`echo hook >> '${log}'`)}
     const { thread, instructionSources } = await codex.request<{ thread: { id: string }; instructionSources: string[] }>('thread/start', { model, cwd });
     return { thread, instructionSources, servers: await serverStatus(codex, thread.id) };
   };
-  const { thread, instructionSources, servers } = locked ? await openThread(codex, { cwd, mcp, instructions: 'OUR-INSTRUCTIONS' }, serverNames((await readConfig(codex, cwd)).config), model) : await open();
+  const { thread, instructionSources, servers } = locked ? await openThread(codex, { cwd, mcp, instructions: 'OUR-INSTRUCTIONS', ownBrowser: false }, serverNames((await readConfig(codex, cwd)).config), model) : await open();
   return { dir, fake, codex, thread, instructionSources, servers, reports, log: () => readFileSync(log, 'utf8') };
 }
 
@@ -364,7 +364,7 @@ test('only finished work with Zephorget is shown, never details, and every quest
   chat.send('tools');
   chat.send('ask');
   await settled(chat);
-  assert.deepEqual(texts(chat).slice(2), ['did: Checked what needs doing', 'agent: You said: tools', 'agent: You said: ask']);
+  assert.deepEqual(texts(chat).slice(2), ['did: Checked what needs doing', 'did: Opened radaris.example', 'agent: You said: tools', 'agent: You said: ask']);
   assert.deepEqual(heard().filter((m) => m.error).map((m) => [m.id, m.error.message]), [['q1', 'Not allowed'], [7, 'Not allowed']]);
 });
 
