@@ -11,9 +11,9 @@
     <h2>Where that goes</h2>
     <p>To Zephorget on this computer, and from there to the AI company behind your agent. Once you’re connected, you’ll see its name here if Zephorget knows it. If you set up your agent yourself, its settings decide which company that is.</p>
     <h2>What it fills in</h2>
-    <p>Searches use your name, other names, birth year and the places you’ve lived. Zephorget checks what your agent types and the addresses it opens, and refuses your email, phone, street address, ZIP code or birth date when it finds them before you approved them for that site. It can’t recognize every way of writing or splitting them. What a site does with what it gets is up to that site.</p>
+    <p>Searches use your name, other names, birth year and the places you’ve lived. Zephorget checks what your agent types and the addresses it opens, and refuses your email, phone, street address, ZIP code or birth date when it finds them before you approved them for that site. Addresses the site already knows are an exception, such as a page your agent was on before. So is a link from a site’s own confirmation email, if you let your agent get those: it opens exactly as the site wrote it, whatever is in it. Zephorget can’t recognize every way of writing or splitting them. What a site does with what it gets is up to that site.</p>
     <h2>What it leaves alone</h2>
-    <p>It can’t use other websites or your other tabs. It’s built to leave passwords, payments and robot checks to you.</p>
+    <p>It can’t use other websites or your other tabs. Confirmation emails are a separate choice, and stay off until you turn them on. It’s built to leave passwords, payments and robot checks to you.</p>
     <details><summary>The <span id="count"></span> sites it works on</summary><ul id="sites"></ul></details>
     <div class="acts"><button id="agree">I agree</button><button id="later" class="calm">Not now</button></div>
   </section>
@@ -29,6 +29,7 @@
     <form><label for="typed">Code from Zephorget</label><input id="typed" autocomplete="off" spellcheck="false" required><button>Connect</button></form>
     <p class="small">Only use a code from the Zephorget page you opened yourself.</p>
   </section>
+  <section id="mail" hidden><h2>Gmail</h2><p id="mail_says"></p><p><a href="emails.html">Confirmation emails</a></p><button id="mail_off" class="calm" hidden>Turn off for Gmail</button></section>
   <p id="problem" role="alert"></p>
 </main>
 </body>

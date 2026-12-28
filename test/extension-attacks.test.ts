@@ -238,7 +238,7 @@ test('deleting everything while the browser is busy tells the person, and the br
   await w.page.getByLabel(/to confirm/).fill('delete everything');
   await w.page.getByRole('button', { name: 'Delete everything' }).click();
   await w.page.getByRole('heading', { name: 'Everything is deleted' }).waitFor();
-  await w.page.getByText(/press Disconnect, or remove the extension/).waitFor();
+  await w.page.getByText(/Press Disconnect and “Turn off for Gmail” if you see them there, or remove the extension/).waitFor();
   assert.ok((await busy).error);
   await w.own.getByRole('heading', { name: 'Connect to Zephorget' }).waitFor({ timeout: 25_000 });
   // That shows as soon as the connection is gone. The pairing goes when the browser asks again and hears that it's over.

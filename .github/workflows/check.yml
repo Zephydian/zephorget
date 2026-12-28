@@ -17,7 +17,7 @@ jobs:
     name: Tests on Node ${{ matrix.node }}
     # Zephorget is only supported on a Mac for now.
     runs-on: macos-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:

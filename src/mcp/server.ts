@@ -4,6 +4,7 @@ import type { BrowserCall } from '../browser/door.ts';
 import type { Agent } from '../core/agent.ts';
 import { Refusal } from '../core/errors.ts';
 import { addBrowserTools, BROWSER_RULES } from './browser.ts';
+import { addMailTool, MAIL_RULES } from './mail.ts';
 
 const RULES = `Zephorget helps one person remove their own details from people-search sites. You do the browsing; Zephorget keeps the recipes, approvals and progress.
 - Only act for the person in the stored profile. Never search for anyone else.
@@ -28,7 +29,7 @@ const writes = { readOnlyHint: false, destructiveHint: false, openWorldHint: fal
  * With `browser`, the agent also gets Zephorget's own browser tools.
  */
 export function createServer(connect: () => Promise<Agent>, version: string, browser?: BrowserCall): McpServer {
-  const server = new McpServer({ name: 'zephorget', version }, { instructions: browser ? RULES + BROWSER_RULES : RULES });
+  const server = new McpServer({ name: 'zephorget', version }, { instructions: browser ? RULES + BROWSER_RULES + MAIL_RULES : RULES });
 
   const answer = async (work: () => Promise<unknown>) => {
     try {
@@ -98,7 +99,7 @@ export function createServer(connect: () => Promise<Agent>, version: string, bro
     inputSchema: z.strictObject({ listing_id, seen: checked, note }), annotations: writes,
   }, ({ listing_id, seen, note }) => reply((a) => a.recordCheck(listing_id, seen, note)));
 
-  if (browser) addBrowserTools(server, browser, answer);
+  if (browser) { addBrowserTools(server, browser, answer); addMailTool(server, browser, answer); }
 
   return server;
 }

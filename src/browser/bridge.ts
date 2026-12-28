@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { Refusal } from '../core/errors.ts';
-import { hostAllowed } from '../core/hosts.ts';
+import { hostAllowed, MOST_URL } from '../core/hosts.ts';
 import type { Recipe } from '../core/recipe.ts';
 import type { Field } from '../core/fields.ts';
 import type { Store } from '../core/store.ts';
 import { partsOfAddress, unapproved } from './approved.ts';
+import { Mail } from './mail.ts';
 import {
   fits, fromText, HOLD_MS, makeCode, mix, PAGE_MS, PART_CHARS, proofOf, random, secretOf, sessionOf, toText,
   UNSURE, type Answer, type Command, type FromDashboard, type FromExtension, type Meeting, type OwnTab, type PageInfo,
@@ -21,7 +22,7 @@ const PAIRING = 'browser_pairing';
 const tab = z.number().int().positive();
 /** What the agent may send. The MCP server checks the same things, but it isn't the one that has to hold. */
 const inputs = {
-  open: z.strictObject({ broker_id: z.string(), url: z.string().max(2000), tab: tab.optional() }),
+  open: z.strictObject({ broker_id: z.string(), url: z.string().max(MOST_URL), tab: tab.optional() }),
   read: z.strictObject({ tab, part: z.number().int().positive().optional() }),
   fill: z.strictObject({ tab, values: z.array(z.strictObject({ control: tab, value: z.union([z.string().max(1000), z.boolean()]) })).min(1).max(40) }),
   press: z.strictObject({ tab, control: tab }),
@@ -29,11 +30,13 @@ const inputs = {
   wait: z.strictObject({ tab, text: z.string().min(1).max(200).optional(), seconds: z.number().min(1).max(20).default(5) }),
   close: z.strictObject({ tab: tab.optional() }),
   tabs: z.strictObject({}),
+  mail: z.strictObject({ listing_id: z.string().max(100) }),
 };
 const bodies = {
   open: z.strictObject({ how: z.enum(['pair', 'connect']), nonce: z.string().min(16).max(64) }),
   prove: z.strictObject({ opening: z.uuid(), proof: z.string().max(64) }),
   turn: z.strictObject({ session: z.uuid(), n: z.number().int(), body: z.string(), mac: z.string().max(64) }),
+  wanted: z.strictObject({ session: z.uuid(), job: z.number().int(), nonce: z.string().min(16).max(64), mac: z.string().max(64) }),
 };
 
 interface Session { id: string; secret: Secret; n: number; heard: number; sites: Set<string> | null }
@@ -80,6 +83,7 @@ export class Bridge {
   readonly #recipes: ReadonlyMap<string, Recipe>;
   readonly #port: () => number;
   readonly #company: () => string;
+  readonly #mail: Mail;
   /** An agent the chat didn't start has used the browser too, so there is more than one possible receiver. */
   #others = false;
   #secret: Secret | null;
@@ -103,6 +107,8 @@ export class Bridge {
   /** Answers the extension's held request. */
   #waiter: (() => void) | null = null;
   #job: Job | null = null;
+  /** The listing an email is looked for. */
+  #mailFor = '';
   #line: Promise<unknown> = Promise.resolve();
   #nextId = 1;
   #tabs = new Map<number, string>();
@@ -112,6 +118,7 @@ export class Bridge {
 
   constructor({ store, recipes, port, company }: { store: Store; recipes: ReadonlyMap<string, Recipe>; port: () => number; company: () => string }) {
     [this.#store, this.#recipes, this.#port, this.#company] = [store, recipes, port, company];
+    this.#mail = new Mail(store, recipes);
     this.#secret = this.#saved();
   }
 
@@ -134,6 +141,7 @@ export class Bridge {
     if (what === 'open') return this.#open(bodies.open.parse(body));
     if (what === 'prove') return this.#prove(bodies.prove.parse(body));
     if (what === 'turn') return this.#turn(bodies.turn.parse(body), gone);
+    if (what === 'wanted') return this.#wanted(bodies.wanted.parse(body));
     throw new Refusal('unknown', 'Not found');
   }
 
@@ -198,6 +206,15 @@ export class Bridge {
     return { n, body: reply, mac: toText(await mix(session.secret, ['dashboard', n, reply])) };
   }
 
+  /** The browser asks this while it looks for an email. It stops unless it hears yes: not after a change in Settings, and not once everything is being deleted. */
+  async #wanted({ session: id, job: number, nonce, mac }: z.infer<typeof bodies.wanted>) {
+    const session = this.#session, job = this.#job;
+    if (!session || session.id !== id || !await fits(session.secret, ['wanted', number, nonce], mac)) throw new Refusal('not_proven', 'Connect again');
+    session.heard = Date.now();
+    if (!job?.sent || job.id !== number || this.#job !== job || !this.#mail.wants(this.#mailFor, job.command)) throw new Refusal('not_wanted', 'That isn’t needed any more');
+    return { mac: toText(await mix(session.secret, ['still wanted', number, nonce])) };
+  }
+
   #ready() { return this.#job && !this.#job.sent ? this.#job : null; }
 
   #wait(gone: AbortSignal) {
@@ -215,7 +232,7 @@ export class Bridge {
   #interrupted(last: number) {
     const job = this.#job;
     if (!job?.sent) return;
-    if (job.id !== last || ['read', 'wait', 'tabs', 'close', 'forget'].includes(job.command.do)) job.sent = false;
+    if (job.id !== last || ['read', 'wait', 'tabs', 'mail', 'close', 'forget'].includes(job.command.do)) job.sent = false;
     else { this.#job = null; job.fail(new Refusal('interrupted', `The browser stopped in the middle of that. ${UNSURE}`)); }
   }
 
@@ -230,22 +247,36 @@ export class Bridge {
         if (recipe.tier !== 'agent') throw new Refusal('manual_broker', `The user handles ${recipe.name} by hand`);
         if (!hostAllowed(url, recipe.allowed_domains)) throw new Refusal('wrong_site', `That address isn’t on ${recipe.name}’s own site, so it wasn’t opened. Allowed: ${recipe.allowed_domains.join(', ')}`);
         if (tab !== undefined) await this.#brokerOf(tab);
-        let goes: Said['all'] = [];
+        // A link from an email is opened once. Only when it surely wasn't opened may it be tried again.
+        let goes: Said['all'] = [], undo = () => {};
         const answer = await this.#ask({ do: 'open', broker: broker_id, url, tab }, gone, async () => {
           const links = this.#approvedLinks(broker_id), parts = partsOfAddress(url, links).map((text) => ({ control: this.#part++, text }));
-          // The site knows this very address already. That says nothing about what is typed there.
-          const known = !partsOfAddress(url, links, this.#visited.get(broker_id)).length;
+          // The site knows this very address already: a tab was there, or it's a link from the site's own email. That says nothing about what is typed there.
+          const known = this.#mail.given(url, recipe) || !partsOfAddress(url, links, this.#visited.get(broker_id)).length;
           const secret = known ? [] : this.#givesAway(broker_id, this.#soFar(tab), parts);
           if (secret.length) throw new Refusal('not_approved', `That address holds details the user hasn’t approved for ${recipe.name}: ${secret.join(', ')}. It wasn’t opened. Use the site’s own search or links instead.`);
-          // It counts together with what is typed there, unless a whole detail is in it: then every other box would be refused.
-          goes = known && this.#givesAway(broker_id, [], parts).length ? [] : parts;
+          undo = this.#mail.opening(url, recipe);
+          // It counts together with what is typed there, except for a whole detail: with that in it, the same one typed in pieces would be nothing new.
+          // When only several parts together make one, nobody can say which, so then none of them count.
+          const rest = parts.filter((p) => !this.#unapproved(broker_id, [p.text], true).length);
+          goes = this.#unapproved(broker_id, rest.map((p) => p.text), true).length ? [] : rest;
           if (tab === undefined) this.#newTab = [...this.#newTab ?? [], ...goes]; else this.#coming.set(tab, [...this.#coming.get(tab) ?? [], ...goes]);
         }).catch((error: unknown) => {
           // No tab came of it, so the next new one has nothing to do with this.
           if (error instanceof Refusal && NOT_OPENED.has(error.code)) this.#newTab = this.#newTab?.filter((s) => !goes.includes(s)) ?? null;
+          if (error instanceof Refusal && !error.message.endsWith(UNSURE)) undo();
           throw error;
         });
         return this.#page(answer, broker_id, true);
+      }
+      case 'mail': {
+        const { listing_id } = inputs.mail.parse(body);
+        const command = { do: 'mail' } as Extract<Command, { do: 'mail' }>;
+        const answer = await this.#ask(command, gone, async () => { Object.assign(command, this.#mail.request(listing_id)); this.#mailFor = listing_id; })
+          // Stopped because of a change here: then that is what the agent hears.
+          .catch((error: unknown) => { if (error instanceof Refusal && error.code === 'mail_stopped') this.#mail.request(listing_id); throw error; });
+        if (!('mail' in answer)) throw oddAnswer();
+        return this.#mail.answer(listing_id, command, answer.mail);
       }
       case 'read': { const { tab, part } = inputs.read.parse(body); return this.#onPage(tab, { do: 'read', tab, part }, gone); }
       case 'press': { const { tab, control } = inputs.press.parse(body); return this.#onPage(tab, { do: 'press', tab, control }, gone); }
@@ -304,18 +335,18 @@ export class Bridge {
   #givesAway(broker: string, said: Said['all'], more: Said['all']): Field[] {
     // As the boxes hold it now, from top to bottom, and in the order it was typed, for pieces typed over each other.
     const inBoxes = (all: Said['all']) => [...new Map(all.map((s) => [s.control, s])).values()].sort((a, b) => a.control - b.control);
-    const found = (all: Said['all']) => [inBoxes(all), all].flatMap((list) => this.#unapproved(broker, list.map((s) => s.text)));
-    // What was approved when it was typed may not be any more. That is no reason to stop here.
-    const before = new Set(said.length ? found(said) : []), together = said.length ? found([...said, ...more]) : [];
+    const found = (all: Said['all'], whole = false) => [inBoxes(all), all].flatMap((list) => this.#unapproved(broker, list.map((s) => s.text), whole));
+    // What was approved when it was typed may not be any more. That is no reason to stop here. A piece that is there already is one, once the rest of it comes.
+    const before = new Set(said.length ? found(said, true) : []), together = said.length ? found([...said, ...more], true) : [];
     return [...new Set([...found(more), ...together.filter((f) => !before.has(f))])];
   }
-  /** Details of the person in this text that weren't handed out for this broker. */
-  #unapproved(broker: string, texts: string[]): Field[] {
+  /** Details of the person in this text that weren't handed out for this broker. `whole`: not for what is only a piece of one. */
+  #unapproved(broker: string, texts: string[], whole = false): Field[] {
     const store = this.#store;
     if (!store.hasProfile()) return [];
     const listings = store.listings().filter((l) => l.broker_id === broker);
     const released = listings.flatMap((l) => { const a = store.liveApproval(l.id); return a ? a.steps.filter((s) => a.released.includes(s.id)).flatMap((s) => s.fields) : []; });
-    return unapproved(texts, store.profile(), new Set(released), this.#approvedLinks(broker));
+    return unapproved(texts, store.profile(), new Set(released), this.#approvedLinks(broker), whole);
   }
   async #onPage(tab: number, command: Command, gone?: AbortSignal) {
     let broker = '';
@@ -368,6 +399,7 @@ export class Bridge {
   async #send(command: Command, gone?: AbortSignal, timeoutMs = PAGE_MS + 15_000): Promise<Answer> {
     const sites = await this.#connected();
     if (command.do === 'open' && !sites.has(command.broker)) throw new Refusal('extension_too_old', `The browser extension can’t be used for ${this.#recipes.get(command.broker)?.name ?? 'this site'} yet. A newer version may be able to. Leave this site for now and tell the user.`);
+    if (command.do === 'mail' && !sites.has(command.broker)) throw new Refusal('mail_left_out', `The browser extension can’t be used for ${this.#recipes.get(command.broker)?.name ?? 'this site'}, so it doesn’t look for its emails either. Ask the user to look for the email and open it themselves.`);
     if (gone?.aborted) throw CANCELLED();
     let timer: NodeJS.Timeout | undefined, cancel: (() => void) | undefined;
     return new Promise<Answer>((done, fail) => {

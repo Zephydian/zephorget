@@ -12,7 +12,7 @@ declare namespace chrome {
     function sendMessage(message: unknown): Promise<unknown>;
   }
   namespace storage {
-    interface Area { get(key: string): Promise<Record<string, unknown>>; set(items: Record<string, unknown>): Promise<void>; remove(key: string | string[]): Promise<void>; setAccessLevel(options: { accessLevel: 'TRUSTED_CONTEXTS' }): Promise<void> }
+    interface Area { get(key: string | string[]): Promise<Record<string, unknown>>; set(items: Record<string, unknown>): Promise<void>; remove(key: string | string[]): Promise<void>; setAccessLevel(options: { accessLevel: 'TRUSTED_CONTEXTS' }): Promise<void> }
     const local: Area;
     const session: Area;
   }
@@ -21,7 +21,13 @@ declare namespace chrome {
     function create(name: string, info: { periodInMinutes: number }): Promise<void>;
     function clear(name: string): Promise<boolean>;
   }
-  namespace permissions { function contains(wanted: { origins: string[] }): Promise<boolean> }
+  namespace permissions {
+    interface Some { origins: string[] }
+    const onRemoved: Event<(what: Some) => void>;
+    function contains(wanted: Some): Promise<boolean>;
+    function request(wanted: Some): Promise<boolean>;
+    function remove(what: Some): Promise<boolean>;
+  }
   namespace tabs {
     interface Tab { id?: number; url?: string; pendingUrl?: string; title?: string; status?: string; active?: boolean; windowId?: number; discarded?: boolean }
     const onRemoved: Event<(tabId: number) => void>;

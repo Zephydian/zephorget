@@ -36,7 +36,7 @@ export async function startWorld({ headless = true, ...options }: SiteOptions & 
   const file = (name: string) => join(dir, name);
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', file('key.pem'), '-out', file('cert.pem'), '-days', '2', '-subj', '/CN=peoplespotter.test'], { stdio: 'ignore' });
   const pages = await formPages();
-  const site = await startSite({ ...options, more: pages.more, at: { host: 'www.peoplespotter.test', key: readFileSync(file('key.pem'), 'utf8'), cert: readFileSync(file('cert.pem'), 'utf8') } });
+  const site = await startSite({ ...options, more: (req, res) => !!options.more?.(req, res) || pages.more(req, res), at: { host: 'www.peoplespotter.test', key: readFileSync(file('key.pem'), 'utf8'), cert: readFileSync(file('cert.pem'), 'utf8') } });
   const { recipe } = site, recipes = new Map([[recipe.id, recipe], ['newcomer', { ...recipe, id: 'newcomer', name: 'Newcomer', allowed_domains: ['newcomer.test'], search_url: 'https://newcomer.test/', optout_url: 'https://newcomer.test/' }]]);
   await buildExtension([recipe], file('extension')); // Built before "Newcomer" was added.
   const keychain = fileKeychain(data);

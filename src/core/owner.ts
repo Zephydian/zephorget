@@ -2,9 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { Agent, type SeenListing } from './agent.ts';
 import { Refusal } from './errors.ts';
 import { profileSchema, type Field, type Profile } from './fields.ts';
+import { WEBMAIL } from './hosts.ts';
 import type { Recipe } from './recipe.ts';
 import { NOT_IN_STATE, removesIn } from './states.ts';
-import { NUMBER_SETTINGS, SETTINGS, WEBMAIL, type GrantedStep, type Listing, type Settings, type Store } from './store.ts';
+import { NUMBER_SETTINGS, SETTINGS, type GrantedStep, type Listing, type Settings, type Store } from './store.ts';
 
 export const APPROVAL_DAYS = 7;
 

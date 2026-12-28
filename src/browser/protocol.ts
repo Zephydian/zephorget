@@ -3,9 +3,11 @@
 /** The public half of a key, which fixes the extension's id. The other half was never saved: nothing here has to be signed. */
 export const EXTENSION_KEY = 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3KYbFzTIXEGsrRKkgFQR7DkDU5jakrqjbgm7GiPDVroxIUlthryk5v6VBOn4Y5j1gqroXitW81aLNrYqpOx5Avr036cdsL3Xt8pcIrNYNa4VC6QY5ukFCcvkpZaSUHRrfbPr+cNBOIfGPJNKHDdxfH8HSYaneTgnFQ90L+x4V4f03Kq/e1xuwdwaedvrJPuhwW4pHy1qlAMJjj4InBqJNu5RerzXDuCORnSK3P42GyiOeTes3cGh1s5czdWhOXqdat5iMgYtLkiiRCSlIpPRncX7MWASmygF6SUItdOjM0BrZEn/ZOCg5t3hNS3BEXG5EQrxjt3E6sgmAC6p7TI6yQIDAQAB';
 export const EXTENSION_ID = 'ljkfebnbjblnigpdjgbfeacifbhheffn';
+/** What the person can allow later, with a click on the extension's own page: their mail site. */
+export const MAIL_PERMISSION = 'https://mail.google.com/*';
 
 /** A site the extension was built with. It never takes a site list from the dashboard. */
-export interface SiteInfo { name: string; domains: string[] }
+export interface SiteInfo { name: string; domains: string[]; /** Where its emails come from. */ emails: string[] }
 
 /** What goes in one control: text for a box, an option for a dropdown, true or false for a checkbox or choice. */
 export interface Entry { control: number; value: string | boolean }
@@ -20,6 +22,8 @@ export type Command =
   | { do: 'wait'; tab: number; text?: string; seconds: number }
   | { do: 'close'; tab?: number }
   | { do: 'tabs' }
+  /** The newest email of one site, for one person. `box` is the number in Gmail's own address, for people with several accounts. */
+  | { do: 'mail'; broker: string; box: number; address: string; since: string }
   /** "Delete everything" was used: close the tabs and forget the pairing. */
   | { do: 'forget' };
 
@@ -32,7 +36,9 @@ export type LeftOut = 'long_text' | 'rest' | 'further_down' | 'dropped' | 'unfin
 export type After = 'new' | 'changed' | 'same' | 'still' | 'held';
 export interface PageInfo { tab: number; /** Different for every page that was loaded, and the same for as long as it stays. */ doc: string; url: string; title: string; text: string; part: number; parts: number; /** A robot check, still waiting or already done by the person. */ robot: 'waiting' | 'done' | null; /** The tab is behind others, so what only shows in front may be missing. */ hidden: boolean; /** Some of it is there, but doesn't show yet. */ faded: boolean; left_out: LeftOut[]; /** After a press or going back: whether this is another page, and if not, whether anything changed. */ after?: After; /** The next page hasn't come yet, so this is still the one from before. */ loading?: boolean; /** What was pressed opens a new window, and browsers block that. */ popup?: boolean; /** For `wait`: whether the text showed up. */ found?: boolean; /** What the page says is wrong with the form. */ problems?: string[] }
 export interface Filled { control: number; label: string; holds: string | boolean; ok: boolean; problem?: string }
-export type Answer = { page: PageInfo } | { filled: Filled[]; doc: string; url: string; /** A list of suggestions opened under the last box. */ list?: boolean } | { tabs: TabInfo[] } | { done: true };
+/** One email. `from` is the domain in From, and `proof` is the same one once the mail service confirmed it. `elsewhere`: it has links to other websites, which are left out. */
+export interface MailInfo { from: string; proof: string; at: string; text: string; links: { link: number; label: string; url: string }[]; elsewhere: boolean }
+export type Answer = { mail: MailInfo } | { page: PageInfo } | { filled: Filled[]; doc: string; url: string; /** A list of suggestions opened under the last box. */ list?: boolean } | { tabs: TabInfo[] } | { done: true };
 
 /** The extension's half of one turn, inside a signed envelope. */
 export interface FromExtension {

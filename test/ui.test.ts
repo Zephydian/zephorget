@@ -62,6 +62,8 @@ test('P3-1 review: uncertain starts unticked, approve sends the rest, a missing 
   await box('ThatsThem').uncheck();
   await page.getByRole('button', { name: 'Approve 1 opt-out' }).click();
   await page.getByText('One opt-out is approved').waitFor();
+  // The list follows a moment later.
+  await box('Radaris').waitFor({ state: 'detached' });
   assert.equal(await box('Radaris').count(), 0);
   await page.getByRole('button', { name: 'Ask Claude to start' }).click();
   await page.getByText('I’ve approved some opt-outs').waitFor();
