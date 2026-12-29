@@ -481,8 +481,9 @@ async function apart(url: string): Promise<number> {
 async function mark(id: number, windowId: number) {
   const look = { title: 'Zephorget', color: 'purple' };
   // Also one from before the extension or the browser started again, which we no longer know by its number.
-  const all = await chrome.tabGroups.query({ ...look, windowId }), there = all.find((g) => g.id === state.group) ?? all[0];
-  const group = await chrome.tabs.group({ tabIds: [id], ...(there ? { groupId: there.id } : { createProperties: { windowId } }) });
+  const known = state.group !== undefined && await chrome.tabGroups.get(state.group).then((g) => g.windowId === windowId, () => false);
+  const there = known ? state.group : (await chrome.tabGroups.query({ ...look, windowId }))[0]?.id;
+  const group = await chrome.tabs.group({ tabIds: [id], ...(there !== undefined ? { groupId: there } : { createProperties: { windowId } }) });
   state.group = group;
   await chrome.tabGroups.update(group, look);
 }

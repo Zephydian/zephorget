@@ -250,7 +250,9 @@ test('there is one group, and none is left when its tabs are closed', { timeout:
     await chrome.tabGroups.update(group, { title: 'Zephorget', color: 'purple' });
     return { id, group };
   });
-  for (const path of ['/terms', '/none']) await call('browser_open', { broker_id: 'peoplespotter', url: `${HOME}${path}` });
+  await call('browser_open', { broker_id: 'peoplespotter', url: `${HOME}/terms` });
+  await worker.evaluate((group) => (globalThis as unknown as Chrome).chrome.tabGroups.update(group, { title: 'My name for it', color: 'green' }), before.group);
+  await call('browser_open', { broker_id: 'peoplespotter', url: `${HOME}/none` });
   let now = await look();
   assert.deepEqual([now.groups.map((g) => g.id), now.tabs.filter(ours).map((x) => x.group)], [[before.group], [before.group, before.group]]);
   await call('browser_close');
