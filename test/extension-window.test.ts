@@ -241,6 +241,37 @@ test('a moment that was cut short when the browser stopped the worker is undone'
   assert.match(await front(), /^http:\/\/127\.0\.0\.1/, `still in front, and saved about it: ${saved}`);
 });
 
+test('there is one group, and none is left when its tabs are closed', { timeout: 90_000 }, async (t) => {
+  const { w, call, look } = await watching(t), worker = w.context.serviceWorkers()[0]!;
+  // One that was still open when the extension started again.
+  const before = await worker.evaluate(async () => {
+    const { chrome } = globalThis as unknown as Chrome, [home] = await chrome.tabs.query({ url: 'http://127.0.0.1/*' });
+    const { id } = await chrome.tabs.create({ windowId: home.windowId, url: 'about:blank', active: false }), group = await chrome.tabs.group({ tabIds: [id] });
+    await chrome.tabGroups.update(group, { title: 'Zephorget', color: 'purple' });
+    return { id, group };
+  });
+  for (const path of ['/terms', '/none']) await call('browser_open', { broker_id: 'peoplespotter', url: `${HOME}${path}` });
+  let now = await look();
+  assert.deepEqual([now.groups.map((g) => g.id), now.tabs.filter(ours).map((x) => x.group)], [[before.group], [before.group, before.group]]);
+  await call('browser_close');
+  await worker.evaluate((id) => (globalThis as unknown as Chrome).chrome.tabs.remove(id), before.id);
+
+  // In a window of its own. The browser saves a group that closes together with its window, and shows a button for it from then on.
+  await w.page.goto('about:blank');
+  await call('browser_open', { broker_id: 'peoplespotter', url: `${HOME}/terms` });
+  now = await look();
+  assert.equal(now.groups.length, 1);
+  assert.notEqual(now.tabs.find(ours)!.window, now.tabs.find((x) => !ours(x))!.window);
+  await worker.evaluate(() => {
+    const g = globalThis as unknown as Chrome & { order?: string[] }, order: string[] = g.order = [];
+    g.chrome.tabs.onUpdated.addListener((_: number, x: { groupId?: number }) => { if (x.groupId === -1) order.push('left the group'); });
+    g.chrome.tabs.onRemoved.addListener(() => order.push('closed'));
+  });
+  await call('browser_close');
+  await sleep(300);
+  assert.deepEqual(await worker.evaluate(() => (globalThis as { order?: string[] }).order), ['left the group', 'closed']);
+});
+
 test('a page the person handed over goes back into their own group', { timeout: 90_000 }, async (t) => {
   const { w, call, open, seen, look } = await watching(t), worker = w.context.serviceWorkers()[0]!;
   await open('/none'); // So there is a site being worked on.

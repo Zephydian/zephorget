@@ -34,11 +34,19 @@ type NewTab = (url: string) => Promise<number>;
 let running: { stop(why: No): void } | null = null;
 
 export const mailOn = () => chrome.permissions.contains(ORIGINS);
+/**
+ * Closes one of our tabs. The browser saves every group, and when one closes together with its window, its button stays in the
+ * bookmarks bar for good. Not when the group was empty by then.
+ */
+export async function shut(id: number) {
+  await chrome.tabs.ungroup(id).catch(() => {});
+  await chrome.tabs.remove(id).catch(() => {});
+}
 /** Closes a mail tab, also one that was left behind when the browser stopped the worker. */
 async function closeTab() {
   const { mailTab } = await chrome.storage.session.get('mailTab');
   await chrome.storage.session.remove('mailTab');
-  if (typeof mailTab === 'number') await chrome.tabs.remove(mailTab).catch(() => {});
+  if (typeof mailTab === 'number') await shut(mailTab);
 }
 const STOPPED = () => new No('mail_stopped', 'That was stopped, and nothing was passed on.');
 export async function stopMail(why = STOPPED()) { running?.stop(why); await closeTab(); }
@@ -93,7 +101,7 @@ async function visit<T>(url: string, newTab: NewTab, work: (tabId: number) => Pr
     const tabId = await newTab(url);
     if (!stopped) await chrome.storage.session.set({ mailTab: tabId });
     // Stopped while it was opening: by its number, because the noted one can be somebody else's by now.
-    if (stopped) { await chrome.tabs.remove(tabId).catch(() => {}); throw STOPPED(); }
+    if (stopped) { await shut(tabId); throw STOPPED(); }
     return work(tabId);
   };
   try { return await Promise.race([stop, all()]); } finally { try { await closeTab(); } finally { running = null; } }

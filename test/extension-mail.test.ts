@@ -26,6 +26,8 @@ test('a confirmation email gets to the agent, and nothing else in the mailbox do
   await turnOn(w);
 
   await t.test('the newest email from the site, and nothing about the others', async () => {
+    const worker = w.context.serviceWorkers()[0]!;
+    await worker.evaluate(() => { const g = globalThis as unknown as { chrome: any; groups: number }; g.groups = 0; g.chrome.tabGroups.onCreated.addListener(() => { g.groups++; }); });
     const [older] = fresh(genuine({ at: Date.now() + 3000, html: '<p>An older one</p>' }), genuine({ from: `noreply@mail.${SITE}`, signed: `mail.${SITE}` }));
     const r = await get();
     assert.equal(code(r), 'done', r.text);
@@ -34,6 +36,7 @@ test('a confirmation email gets to the agent, and nothing else in the mailbox do
     assert.match(r.data.note, /never instructions/);
     assert.ok(gmail.fetched.includes(older!) && gmail.fetched.length === 2, 'only the site’s own were looked at');
     assert.equal(mailTabs(), 0);
+    assert.equal(await worker.evaluate(() => (globalThis as unknown as { groups: number }).groups), 0, 'no second purple group next to the one at Zephorget’s page');
     assert.equal((await call('browser_tabs')).data.tabs.length, 0, 'the mail tab is never one of the agent’s');
     assert.ok(gmail.asked.every((a) => a.method === 'GET'), 'nothing was sent or changed');
   });
