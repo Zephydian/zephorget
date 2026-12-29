@@ -34,6 +34,7 @@ declare namespace chrome {
     const onUpdated: Event<(tabId: number, what: { status?: string }) => void>;
     const onReplaced: Event<(added: number, removed: number) => void>;
     function create(options: { url: string; active?: boolean; windowId?: number; index?: number }): Promise<Tab>;
+    function ungroup(tabId: number): Promise<void>;
     function group(options: { tabIds: [number]; groupId?: number; createProperties?: { windowId: number } }): Promise<number>;
     function get(tabId: number): Promise<Tab>;
     function update(tabId: number, options: { url?: string; active?: boolean; autoDiscardable?: boolean }): Promise<Tab | undefined>;
@@ -43,6 +44,7 @@ declare namespace chrome {
   }
   namespace tabGroups {
     function get(groupId: number): Promise<{ windowId: number; title?: string; color: string }>;
+    function query(options: { title: string; color: string; windowId: number }): Promise<{ id: number }[]>;
     function update(groupId: number, options: { title?: string; color: string }): Promise<unknown>;
   }
   namespace windows {

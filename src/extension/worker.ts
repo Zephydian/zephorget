@@ -7,7 +7,7 @@ import {
   type After, type Answer, type Command, type Entry, type Envelope, type Filled, type FromDashboard, type FromExtension, type Meeting, type PageInfo, type SiteInfo, type TabInfo,
 } from '../browser/protocol.ts';
 import { hostAllowed } from '../core/hosts.ts';
-import { begin as note, checkMail, finished, mailOff, mailOn, readMail, stopMail } from './mail.ts';
+import { begin as note, checkMail, finished, mailOff, mailOn, readMail, shut, stopMail } from './mail.ts';
 import { No } from './no.ts';
 import type { Ask, Locked, PageAnswer, Request } from './page.ts';
 import type { NotEmpty } from './gmail.ts';
@@ -176,7 +176,7 @@ async function closeTabs(which: (number: number, tab: Own) => boolean = () => tr
   for (const [number, t] of Object.entries(state.tabs)) {
     if (!which(Number(number), t)) continue;
     delete state.tabs[number];
-    if (!t.from_user) await chrome.tabs.remove(t.id).catch(() => {}); // A page the person opened is theirs to close.
+    if (!t.from_user) await shut(t.id); // A page the person opened is theirs to close.
   }
 }
 /** One after the other, so that finishing an old one never meets a new pairing. */
@@ -473,15 +473,19 @@ async function apart(url: string): Promise<number> {
     state.window = made?.id;
     id = made?.tabs?.[0]?.id ?? (await chrome.tabs.create({ url, active: false })).id;
   }
-  if (state.window !== undefined) await mark(id!, state.window).catch(() => {});
+  // One group is enough: next to Zephorget's page, or here when that is in another browser.
+  if (state.window !== undefined && !await home()) await mark(id!, state.window).catch(() => {});
   return id!;
 }
 /** Puts the tab in the group with our name and color, so the person sees whose it is. */
 async function mark(id: number, windowId: number) {
-  const there = state.group !== undefined && await chrome.tabGroups.get(state.group).then((g) => g.windowId === windowId, () => false);
-  const group = await chrome.tabs.group({ tabIds: [id], ...(there ? { groupId: state.group! } : { createProperties: { windowId } }) });
+  const look = { title: 'Zephorget', color: 'purple' };
+  // Also one from before the extension or the browser started again, which we no longer know by its number.
+  const known = state.group !== undefined && await chrome.tabGroups.get(state.group).then((g) => g.windowId === windowId, () => false);
+  const there = known ? state.group : (await chrome.tabGroups.query({ ...look, windowId }))[0]?.id;
+  const group = await chrome.tabs.group({ tabIds: [id], ...(there !== undefined ? { groupId: there } : { createProperties: { windowId } }) });
   state.group = group;
-  await chrome.tabGroups.update(group, { title: 'Zephorget', color: 'purple' });
+  await chrome.tabGroups.update(group, look);
 }
 /** The person wants to see what the agent is doing: first a page that waits for them, then the newest. */
 async function toFront() {
